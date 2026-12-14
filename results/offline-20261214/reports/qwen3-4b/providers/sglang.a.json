@@ -1,0 +1,32 @@
+{
+  "engine": "sglang",
+  "model": "Qwen3-4B",
+  "dtype": "bfloat16",
+  "tp": 1,
+  "temperature": 0,
+  "prefix_cache": false,
+  "batch": 256,
+  "context": 2048,
+  "warmup": 2,
+  "repeat": 3,
+  "version": "1.0.0",
+  "results": {
+    "mixed": {
+      "input_tokens": 142827,
+      "output_tokens": 133966,
+      "workload_sha256": "199c6f016a1bff739fe399ef430e2e67b723ccc922222a34259e5aaa10a10243",
+      "completion_sha256": [
+        "e641fe65472e4c4bab12469bb1cb25f60aa4c022a4f677472c19eac5de7f1533"
+      ],
+      "fact_hits": null,
+      "first_words": null,
+      "median_batch_ms": 13247.452070005238,
+      "output_tokens_s": 10112.586125397247,
+      "seconds": [
+        13.258808235055767,
+        13.247452070005238,
+        13.23322775599081
+      ]
+    }
+  }
+}

@@ -1,0 +1,368 @@
+{
+  "engine": "nano",
+  "model": "Qwen3-1.7B",
+  "dtype": "bfloat16",
+  "tp": 1,
+  "temperature": 0,
+  "prefix_cache": false,
+  "batch": 8,
+  "context": 2048,
+  "warmup": 5,
+  "repeat": 10,
+  "version": "0.2.0",
+  "adapted": "token IDs, reset prefix index, greedy argmax",
+  "results": {
+    "64x1": {
+      "input_tokens": 512,
+      "output_tokens": 8,
+      "workload_sha256": "3f6f603c6ef4741d31b786515b1098876c0387997bbc8e6c5c8d59cf52127ada",
+      "completion_sha256": [
+        "09210d6bbed927fbbbc2a4833a3efbea1abdf7ad4aa6587a9623776f59f756de"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris",
+        " Tokyo",
+        " Rome",
+        " Berlin",
+        " Ottawa",
+        " Madrid",
+        " Beijing",
+        " Canberra"
+      ],
+      "median_batch_ms": 20.629724022001028,
+      "output_tokens_s": 387.7899671109619,
+      "seconds": [
+        0.020111626945436,
+        0.020094861974939704,
+        0.020958665991201997,
+        0.021105719031766057,
+        0.023889794945716858,
+        0.02164671290665865,
+        0.02078421099577099,
+        0.020475237048231065,
+        0.020455932011827826,
+        0.020233690971508622
+      ]
+    },
+    "512x1": {
+      "input_tokens": 4096,
+      "output_tokens": 8,
+      "workload_sha256": "e28060c2de62fe827110178b474bf1d7ae2dcbb9a7472d7b3491901c078c276f",
+      "completion_sha256": [
+        "09210d6bbed927fbbbc2a4833a3efbea1abdf7ad4aa6587a9623776f59f756de"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris",
+        " Tokyo",
+        " Rome",
+        " Berlin",
+        " Ottawa",
+        " Madrid",
+        " Beijing",
+        " Canberra"
+      ],
+      "median_batch_ms": 24.655003973748535,
+      "output_tokens_s": 324.4777412535815,
+      "seconds": [
+        0.02436528296675533,
+        0.02439157501794398,
+        0.024446575087495148,
+        0.02446882496587932,
+        0.024077518959529698,
+        0.024900791002437472,
+        0.024908033083193004,
+        0.02509992104023695,
+        0.02484118298161775,
+        0.025366378016769886
+      ]
+    },
+    "1024x1": {
+      "input_tokens": 8192,
+      "output_tokens": 8,
+      "workload_sha256": "c517d7363231313c865ed6f2c24b848566f52add384ce7e4e8cdc83402f91297",
+      "completion_sha256": [
+        "09210d6bbed927fbbbc2a4833a3efbea1abdf7ad4aa6587a9623776f59f756de"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris",
+        " Tokyo",
+        " Rome",
+        " Berlin",
+        " Ottawa",
+        " Madrid",
+        " Beijing",
+        " Canberra"
+      ],
+      "median_batch_ms": 48.83790545864031,
+      "output_tokens_s": 163.80718879877057,
+      "seconds": [
+        0.04845004400704056,
+        0.04837555601261556,
+        0.048668293049559,
+        0.0504050690215081,
+        0.048820480005815625,
+        0.04876310902182013,
+        0.04973281500861049,
+        0.04885533091146499,
+        0.051704953075386584,
+        0.0503296289825812
+      ]
+    },
+    "64x32": {
+      "input_tokens": 512,
+      "output_tokens": 256,
+      "workload_sha256": "80fc285792601979bc29108751ab503551682ccf18d92788f7ffb151208cc34c",
+      "completion_sha256": [
+        "8e25f0dd6b0b04f6afecd0d4fe6ed64cbad34350870a09758d6aed0b54d33fab"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris. The capital of Germany is Berlin. The capital of",
+        " Tokyo. The capital of Japan is Tokyo. The capital of",
+        " Rome. The capital of France is Paris. The capital of",
+        " Berlin. The capital of Germany is Berlin. The capital of",
+        " Ottawa. The capital of the United States is Washington, D",
+        " Madrid. The capital of Spain is Madrid. The capital of",
+        " Beijing. The capital of China is Beijing. The capital of",
+        " Canberra. The capital of Australia is Canberra. The capital of"
+      ],
+      "median_batch_ms": 100.15115549322218,
+      "output_tokens_s": 2556.1362596293266,
+      "seconds": [
+        0.10023674194235355,
+        0.10100165300536901,
+        0.10050162393599749,
+        0.1009420519694686,
+        0.09976397803984582,
+        0.0997659059939906,
+        0.09970648097805679,
+        0.10018376994412392,
+        0.10011854104232043,
+        0.09969923400785774
+      ]
+    },
+    "64x128": {
+      "input_tokens": 512,
+      "output_tokens": 1024,
+      "workload_sha256": "805cade0b8f2e2f4d7b6d6b8ee3104d59b42fc345a40e0ce677708f2525e6c39",
+      "completion_sha256": [
+        "418f44b26d035fbca42c19f6a8e36e68dfb21b5776a9ff84a57c7350943a0675"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris. The capital of Germany is Berlin. The capital of",
+        " Tokyo. The capital of Japan is Tokyo. The capital of",
+        " Rome. The capital of France is Paris. The capital of",
+        " Berlin. The capital of Germany is Berlin. The capital of",
+        " Ottawa. The capital of the United States is Washington, D",
+        " Madrid. The capital of Spain is Madrid. The capital of",
+        " Beijing. The capital of China is Beijing. The capital of",
+        " Canberra. The capital of Australia is Canberra. The capital of"
+      ],
+      "median_batch_ms": 348.40943600283936,
+      "output_tokens_s": 2939.0708005728493,
+      "seconds": [
+        0.3494798759929836,
+        0.34800039103720337,
+        0.3482369569828734,
+        0.3485166080063209,
+        0.3481529320124537,
+        0.3532703249948099,
+        0.3483022639993578,
+        0.34805290796794,
+        0.3533340779831633,
+        0.34941596898715943
+      ]
+    },
+    "1024x128": {
+      "input_tokens": 8192,
+      "output_tokens": 1024,
+      "workload_sha256": "7e5ba1c4f99c5fa31bfc051e37dc678a81051299c247e4458aaff18e72f23a98",
+      "completion_sha256": [
+        "d9226f8e259e28bafc577a17347eff70f1cb9735a921079f63757546f12bb597"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris.  The capital of France is Paris.  The",
+        " Tokyo. The capital of Japan is Tokyo. The capital of",
+        " Rome. The capital of Italy is Rome. The capital of",
+        " Berlin. The capital of Germany is Berlin. The capital of",
+        " Ottawa. The capital of Canada is Ottawa. The capital of",
+        " Madrid.  The capital of Spain is Madrid.  The",
+        " Beijing. The capital of China is Beijing. The capital of",
+        " Canberra.  The capital of Australia is Canberra.  The"
+      ],
+      "median_batch_ms": 414.0234780497849,
+      "output_tokens_s": 2473.289690776588,
+      "seconds": [
+        0.41214901802595705,
+        0.41639588901307434,
+        0.4128538479562849,
+        0.4128992580808699,
+        0.4158602920360863,
+        0.4163902699947357,
+        0.41418888804037124,
+        0.41296273295301944,
+        0.41385806805919856,
+        0.4151437059044838
+      ]
+    },
+    "64x512": {
+      "input_tokens": 512,
+      "output_tokens": 4096,
+      "workload_sha256": "caf26c1f059a528ab0f798094ed552664bb8c4571de81fab0bfd994785338ede",
+      "completion_sha256": [
+        "c6d8dd1bbd3c7ba832bdd5b3ae79567c5eea9003a02b6fde0cb2febe4ffffb7d"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris. The capital of Germany is Berlin. The capital of",
+        " Tokyo. The capital of Japan is Tokyo. The capital of",
+        " Rome. The capital of France is Paris. The capital of",
+        " Berlin. The capital of Germany is Berlin. The capital of",
+        " Ottawa. The capital of the United States is Washington, D",
+        " Madrid. The capital of Spain is Madrid. The capital of",
+        " Beijing. The capital of China is Beijing. The capital of",
+        " Canberra. The capital of Australia is Canberra. The capital of"
+      ],
+      "median_batch_ms": 1324.7653094585985,
+      "output_tokens_s": 3091.868401712559,
+      "seconds": [
+        1.3252468659775332,
+        1.326721047051251,
+        1.32552365004085,
+        1.3259438800159842,
+        1.3243007669225335,
+        1.3215138349914923,
+        1.318331028916873,
+        1.3175886570243165,
+        1.3252298519946635,
+        1.3185836509801447
+      ]
+    },
+    "1024x512": {
+      "input_tokens": 8192,
+      "output_tokens": 4096,
+      "workload_sha256": "c71a41105c8f23be59f2cb84d320cbebf1896caf4818016edc23fd0867f54e55",
+      "completion_sha256": [
+        "dffbcf12934d65c3b5ebc54198d0f8f4c67d02eec4829dea20a3262553f35b5e"
+      ],
+      "fact_hits": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "first_words": [
+        " Paris.  The capital of France is Paris.  The",
+        " Tokyo. The capital of Japan is Tokyo. The capital of",
+        " Rome. The capital of Italy is Rome. The capital of",
+        " Berlin. The capital of Germany is Berlin. The capital of",
+        " Ottawa. The capital of Canada is Ottawa. The capital of",
+        " Madrid.  The capital of Spain is Madrid.  The",
+        " Beijing. The capital of China is Beijing. The capital of",
+        " Canberra.  The capital of Australia is Canberra.  The"
+      ],
+      "median_batch_ms": 1441.6916414629668,
+      "output_tokens_s": 2841.1068512844777,
+      "seconds": [
+        1.4717893600463867,
+        1.4833699420560151,
+        1.4331916240043938,
+        1.4345552979502827,
+        1.4555001209955662,
+        1.4351076669991016,
+        1.4363448650110513,
+        1.4470293269259855,
+        1.4589145239442587,
+        1.436353955999948
+      ]
+    }
+  }
+}

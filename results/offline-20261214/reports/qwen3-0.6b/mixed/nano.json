@@ -1,0 +1,33 @@
+{
+  "engine": "nano",
+  "model": "qwen3_0_6b",
+  "dtype": "bfloat16",
+  "tp": 1,
+  "temperature": 0,
+  "prefix_cache": false,
+  "batch": 256,
+  "context": 2048,
+  "warmup": 2,
+  "repeat": 3,
+  "version": "0.2.0",
+  "adapted": "token IDs, reset prefix index, greedy argmax",
+  "results": {
+    "mixed": {
+      "input_tokens": 142827,
+      "output_tokens": 133966,
+      "workload_sha256": "199c6f016a1bff739fe399ef430e2e67b723ccc922222a34259e5aaa10a10243",
+      "completion_sha256": [
+        "9720b8db7cb8cfc50b7a67112b15f6b802b1955abfba87cdc90b2befeec02ae7"
+      ],
+      "fact_hits": null,
+      "first_words": null,
+      "median_batch_ms": 7331.109658000059,
+      "output_tokens_s": 18273.63199427932,
+      "seconds": [
+        7.3212519529042765,
+        7.417648665024899,
+        7.331109658000059
+      ]
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "engine": "flash",
+  "model": "Qwen3-4B",
+  "dtype": "bfloat16",
+  "tp": 1,
+  "temperature": 0,
+  "prefix_cache": false,
+  "batch": 256,
+  "context": 2048,
+  "warmup": 2,
+  "repeat": 3,
+  "version": "82259934fb4f00139b4376e39fe35d630d17f59b1783f964fbba9edb4792c5f2",
+  "rows": 16384,
+  "settings": {
+    "FLASH_ATTENTION": "flashinfer",
+    "FLASH_BACKEND": "custom",
+    "FLASH_FAST": "1",
+    "FLASH_GRAPHS": "1",
+    "FLASH_KV_TOKENS": "327680",
+    "FLASH_MMA": "2",
+    "FLASH_OPS": "sender",
+    "FLASH_TUNE_GEMM": "0",
+    "FLASH_XQA": "1"
+  },
+  "backend": "custom",
+  "operator_path": "sender",
+  "frame_depth": 2,
+  "fast_kernels_requested": true,
+  "cuda_graphs_requested": true,
+  "results": {
+    "mixed": {
+      "input_tokens": 142827,
+      "output_tokens": 133966,
+      "workload_sha256": "199c6f016a1bff739fe399ef430e2e67b723ccc922222a34259e5aaa10a10243",
+      "completion_sha256": [
+        "e48d9c866a6dbec759863b15d1f94d6139ebf4ea3baa0b110bb278c76e220a57"
+      ],
+      "fact_hits": null,
+      "first_words": null,
+      "median_batch_ms": 12806.684643030167,
+      "output_tokens_s": 10460.630813838994,
+      "seconds": [
+        12.806684643030167,
+        12.804065918084234,
+        12.808150312048383
+      ]
+    }
+  }
+}
