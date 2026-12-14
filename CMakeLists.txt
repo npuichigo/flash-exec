@@ -120,7 +120,7 @@ if(FLASH_EXEC_BUILD_TESTS)
       set_tests_properties(sampling PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
     endif()
   endif()
-  foreach(name IN ITEMS engine frames operators readback token_stream trace verification)
+  foreach(name IN ITEMS engine frames operators readback scheduler token_stream trace verification)
     add_executable(test-${name} tests/${name}.cpp)
     target_link_libraries(test-${name} PRIVATE FlashExec::engine)
     # These tests use assertions, including in Release builds.
