@@ -2,22 +2,19 @@
 // the joined result and the last device lease have distinct timestamps.
 #include "flash/inference.hpp"
 #include <array>
-#include <charconv>
+#include "prompts.hpp"
 #include <chrono>
 #include <cstdint>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <random>
 #include <semaphore>
-#include <sstream>
-#include <string_view>
 
 namespace {
 using namespace flash;
 using Clock = std::chrono::steady_clock;
 using Milliseconds = std::chrono::duration<double, std::milli>;
-using Prompts = std::array<Tokens, 16>;
+using Prompts = std::vector<Tokens>;
 constexpr Limits limits{8, 512, 1024};
 constexpr int eos = 248046, end_of_text = 248044;
 #ifdef FLASH_EXEC_MANUAL_VERIFICATION
@@ -25,35 +22,6 @@ constexpr auto join = "manual";
 #else
 constexpr auto join = "sender";
 #endif
-
-int integer(std::string_view word, bool allow_zero = false) {
-    int n;
-    auto [end, ec] = std::from_chars(word.begin(), word.end(), n);
-    if (ec != std::errc{} || end != word.end() || n < int(!allow_zero))
-        throw std::invalid_argument("invalid integer");
-    return n;
-}
-
-Prompts load_prompts(const char* path) {
-    std::ifstream file(path);
-    if (!file) throw std::runtime_error("cannot open prompts file");
-    Prompts prompts;
-    std::string line;
-    for (auto& ids : prompts) {
-        if (!std::getline(file, line)) throw std::invalid_argument("need 16 prompts");
-        std::istringstream in(line);
-        std::string word;
-        while (in >> word) {
-            int id = integer(word, true);
-            if (id >= qwen35::vocabulary_size) throw std::invalid_argument("invalid prompt ID");
-            ids.push_back(id);
-        }
-        if (!in.eof() || ids.empty() || ids.size() > limits.context - 128)
-            throw std::invalid_argument("invalid prompt line");
-    }
-    if (file >> line) throw std::invalid_argument("expected exactly 16 prompts");
-    return prompts;
-}
 
 // The separate prompt runner produces one initial token per request. Count
 // decode work on the parent, including any block that arrived after a stop.
@@ -189,9 +157,10 @@ int main(int argc, char** argv) try {
         std::cerr << "usage: bench-verify MODEL.fxq PROMPTS.ids [ROUNDS [DRAFT_VOCAB]]\n";
         return 2;
     }
-    auto prompts = load_prompts(argv[2]);
-    int rounds = argc > 3 ? integer(argv[3]) : 16;
-    int vocab = argc > 4 ? integer(argv[4]) : qwen35::vocabulary_size;
+    auto prompts = bench::prompts(argv[2], qwen35::vocabulary_size, limits.context - 128);
+    if (prompts.size() != 16) throw std::invalid_argument("expected 16 prompts");
+    int rounds = argc > 3 ? bench::integer(argv[3]) : 16;
+    int vocab = argc > 4 ? bench::integer(argv[4]) : qwen35::vocabulary_size;
     if (vocab > qwen35::vocabulary_size || vocab % 8)
         throw std::invalid_argument("draft vocabulary must be a multiple of 8 in [8, 248320]");
     Config ar(argv[1], "ar", {.mtp = false});
