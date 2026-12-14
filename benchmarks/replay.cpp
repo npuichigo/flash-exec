@@ -13,7 +13,7 @@
 namespace {
 using namespace flash;
 using Clock = std::chrono::steady_clock;
-constexpr Limits limits{8, 1020, 1024};
+constexpr int fixed_clients = 8;
 
 struct Answer {
     Tokens ids;
@@ -39,6 +39,8 @@ struct Schedule {
     int round = 0;
     bool refill = false, waves = false;
     int draft_vocab = 0;
+    int clients = 0, repeat = 0;
+    Limits limits{fixed_clients, 1020, 1024};
 };
 
 Schedule read_arrivals(const char* path, bool callback, size_t count) {
@@ -54,7 +56,8 @@ Schedule read_arrivals(const char* path, bool callback, size_t count) {
 }
 
 void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Tokens& stops, bool warm,
-            const Schedule& schedule = {}, bench::Admissions* meter = nullptr) {
+            const Schedule& schedule, bench::Admissions* meter) {
+    const auto limits = schedule.limits;
     std::vector<Answer> answers(prompts.size());
     for (auto& answer : answers)
         answer.times.reserve(cap);
@@ -85,11 +88,16 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
     if (schedule.refill) {
         meter->begin(prompts.size());
         auto worker = engine.get_scheduler();
-        auto work = bench::refill<limits.slots>(worker, prompts.size(), schedule.waves, make, consume);
+        auto work = bench::refill<fixed_clients>(worker, prompts.size(), schedule.waves, make, consume,
+                                                 schedule.clients);
         run(ex::starts_on(ex::inline_scheduler{}, std::move(work)));
         meter->wait();
     } else if (schedule.offsets.empty()) {
-        run(generate_n<limits.slots>(engine.get_scheduler(), prompts.size(), make, consume));
+        auto worker = engine.get_scheduler();
+        if (schedule.clients)
+            run(generate_n(worker, prompts.size(), schedule.clients, make, consume));
+        else
+            run(generate_n<fixed_clients>(worker, prompts.size(), make, consume));
     } else {
         exec::timed_thread_context timer;
         // Give the timer queue time to arm before the first arrival. Record
@@ -121,7 +129,13 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
                   : schedule.callback ? "callback"
                                       : "composed")
               << "\"";
-    if (sender_bytes) std::cout << ",\"sender_bytes\":" << sender_bytes;
+    if (sender_bytes)
+        std::cout << ",\"sender_bytes\":" << sender_bytes
+                  << ",\"clients\":" << (schedule.clients ? schedule.clients : fixed_clients)
+                  << ",\"dynamic_clients\":" << (schedule.clients ? "true" : "false");
+    if (schedule.repeat)
+        std::cout << ",\"repeat\":" << schedule.repeat << ",\"warmup\":2,\"warmup_cap\":" << cap
+                  << ",\"warmup_questions\":" << std::min(prompts.size(), size_t(limits.slots));
     if (schedule.refill || !sender_bytes) std::cout << ",\"round\":" << schedule.round;
     if (schedule.refill)
         std::cout << ",\"decode_steps\":" << meter->steps << ",\"decode_rows\":" << meter->rows;
@@ -156,6 +170,27 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
 
 int main(int argc, char** argv) try {
     int pos = 1;
+    Limits limits{fixed_clients, 1020, 1024};
+    int clients = 0, repeat = 0;
+    while (pos < argc) {
+        std::string_view flag = argv[pos];
+        if (flag == "--clients" && pos + 1 < argc) {
+            clients = bench::integer(argv[pos + 1]);
+            pos += 2;
+        } else if (flag == "--limits" && pos + 3 < argc) {
+            limits = {bench::integer(argv[pos + 1]), bench::integer(argv[pos + 2]),
+                      bench::integer(argv[pos + 3])};
+            pos += 4;
+        } else if (flag == "--repeat" && pos + 1 < argc) {
+            repeat = bench::integer(argv[pos + 1]);
+            pos += 2;
+        } else {
+            break;
+        }
+    }
+    limits.validate();
+    if (limits.slots > 1024 || limits.context > 40960 || limits.rows > 16384)
+        throw std::invalid_argument("invalid slots, context or token budget");
     const char* trace = nullptr;
     int pairs = 0;
     bool refill = pos + 1 < argc && std::string_view(argv[pos]) == "--compare-refill";
@@ -172,10 +207,15 @@ int main(int argc, char** argv) try {
         trace = argv[pos + 1];
         pos += 2;
     }
+    if ((trace && (clients || repeat)) || (repeat && refill))
+        throw std::invalid_argument("--clients is for closed workloads, --repeat for continuous only");
+    if (!trace && (clients ? clients : fixed_clients) > limits.slots)
+        throw std::invalid_argument("use --clients no greater than the number of slots");
     bool q35 = pos < argc && std::string_view(argv[pos]) == "--qwen35";
     if (q35) ++pos;
     if (argc - pos < 2 || argc - pos > (q35 ? 4 : 3)) {
-        std::cerr << "usage: bench-replay [--arrivals FILE | --callback-arrivals FILE | "
+        std::cerr << "usage: bench-replay [--limits SLOTS CONTEXT ROWS] [--clients N] "
+                     "[--repeat N | --arrivals FILE | --callback-arrivals FILE | "
                      "--compare-arrivals FILE PAIRS | --compare-refill PAIRS] [--qwen35] "
                      "MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";
         return 2;
@@ -188,12 +228,25 @@ int main(int argc, char** argv) try {
         auto schedule = read_arrivals(trace, callback, prompts.size());
         schedule.refill = refill;
         schedule.draft_vocab = draft;
+        schedule.clients = clients;
+        schedule.repeat = repeat;
+        schedule.limits = limits;
         bench::Admissions events(*gpu, prompts.size(), limits.slots);
         Runner& runner = trace || refill ? static_cast<Runner&>(events) : *gpu;
         Engine engine(runner, limits, vocab);
         auto warm = std::span(prompts).first(std::min(prompts.size(), size_t(limits.slots)));
         Schedule startup;
         startup.refill = refill;
+        startup.clients = clients;
+        startup.limits = limits;
+        if (repeat) {
+            // Match the full-length warmup used by the Qwen3 streaming client.
+            for (int i = 0; i < 2; ++i)
+                replay(engine, warm, cap, stops, true, startup, &events);
+            for (int i = 0; i < repeat; ++i)
+                replay(engine, prompts, cap, stops, false, schedule, &events);
+            return;
+        }
         replay(engine, warm, std::min(cap, 64), stops, true, startup, &events);
         if (!pairs) {
             events.admitted.clear();

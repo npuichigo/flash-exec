@@ -50,9 +50,34 @@ build/bench-replay --qwen35 qwen35.fxq benchmarks/qwen35.ids 128 32768 > shortli
 
 The input contains one tokenized prompt per line, with decimal IDs separated by spaces. Use the matching model tokenizer. The output limit defaults to 512. The optional final argument for Qwen3.5 is the draft vocabulary. Zero disables MTP. If omitted, the draft head scores the whole vocabulary.
 
-The harness uses eight clients, 1,020 positions per slot and a 1,024-row budget. Greedy answers include the matching stop ID. The first eight prompts run for up to 64 tokens as a warmup. The measured run starts with the first prompt again and ends at sender completion. It excludes I/O, tokenization, model loading, warmup and final engine shutdown.
+By default the harness uses eight clients, eight slots, 1,020 positions per slot and a 1,024-row budget. Greedy answers include the matching stop ID. The first eight prompts run for up to 64 tokens as a warmup. The measured run starts with the first prompt again and ends at sender completion. It excludes I/O, tokenization, model loading, warmup and final engine shutdown.
 
 The first JSON line gives elapsed seconds, total tokens, request count, slot count and the size of the lazy sender object. That size excludes the connected operation and all referenced buffers. Each subsequent line is a reply in input order. The request start, individual token deliveries and completion use microseconds since the beginning of the measured run. The first request may start after time zero.
+
+### Match a 64-client streaming workload
+
+Set the engine limits independently of the number of concurrent requests.
+The command below uses the runtime overload with 64 clients on 128
+physical slots, a context limit of 2,048 and 8,192 input rows per step.
+Supply prompts exported with [the serving harness](serving.md).
+
+```sh
+build/bench-replay --limits 128 2048 8192 --clients 64 --repeat 3 \
+  qwen3.fxq questions.ids 512 > native.jsonl
+```
+
+Put the limits, client count and repeat options before the mode and model
+arguments. Without `--clients`, the fixed eight-client sender remains
+the default. Use `--clients 8` to measure the runtime implementation on
+the same workload. The client count must fit in the slot count.
+
+For continuous generation, `--repeat N` matches the Qwen3 streaming
+warmup by running the first slot-count prompts twice with the full
+output cap. It then runs N measured passes in the same process. The
+report records which sender ran. Its size excludes coroutine frames and
+scoped operations. Use a separate report for the refill comparison.
+`--compare-refill` also honors `--clients`, including the wave width.
+Independent arrivals have no client cap.
 
 ## Independent arrivals
 

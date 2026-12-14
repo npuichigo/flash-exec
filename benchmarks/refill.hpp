@@ -8,12 +8,16 @@ namespace bench {
 // needs no round trip through the main thread.
 template <size_t Slots, class Make, class Consume>
 stdexec::task<void> refill(flash::Engine::Scheduler worker, size_t count, bool waves, Make make,
-                           Consume consume) {
+                           Consume consume, size_t clients = 0) {
+    const size_t width = clients ? clients : Slots;
     for (size_t base = 0; base < count;) {
-        size_t n = waves ? std::min(Slots, count - base) : count;
-        co_await flash::generate_n<Slots>(
-            worker, n, [&](size_t i) { return make(base + i); },
-            [&](size_t i, flash::Tokens ids) { consume(base + i, std::move(ids)); });
+        size_t n = waves ? std::min(width, count - base) : count;
+        auto next = [&](size_t i) { return make(base + i); };
+        auto store = [&](size_t i, flash::Tokens ids) { consume(base + i, std::move(ids)); };
+        if (clients)
+            co_await flash::generate_n(worker, n, clients, next, store);
+        else
+            co_await flash::generate_n<Slots>(worker, n, next, store);
         base += n;
     }
 }

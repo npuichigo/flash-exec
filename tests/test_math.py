@@ -210,7 +210,8 @@ class ReplayTests(unittest.TestCase):
         header = dict(requests=1, slots=1, mode="continuous", max_tokens=2,
                       draft_vocab=0, output_tokens=1)
         row = dict(ids=[51], start_us=1, at_us=[2], end_us=3)
-        for change in (dict(draft_vocab=248320), dict(max_tokens=3), dict(slots=2)):
+        for change in (dict(draft_vocab=248320), dict(max_tokens=3), dict(slots=2),
+                       dict(clients=2), dict(clients=1), dict(dynamic_clients=True)):
             lines = [header, row, dict(header, **change), row]
             with self.assertRaises(ValueError):
                 list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
