@@ -1,0 +1,53 @@
+{
+  "engine": "native",
+  "model": "qwen3_0_6b",
+  "qwen35": false,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "workload_sha256": "e0df94ac719c0dc40df6165302fb89210b8fc425d4c4d732857daec40b525704",
+  "input_tokens": 137582,
+  "max_tokens": 512,
+  "stop_ids": [
+    151645,
+    151643
+  ],
+  "policies": [
+    "continuous"
+  ],
+  "runs": [
+    {
+      "seconds": 5.543751446,
+      "requests": 1319,
+      "strict_hits": 664,
+      "last_number_hits": 666,
+      "strict_answers": 1244,
+      "stopped": 1311,
+      "output_tokens": 159592,
+      "output_tokens_s": 28787.72642578536,
+      "questions_s": 237.9255298236183,
+      "correct_s": 119.77448961552885,
+      "ttft_p95_ms": 12.420200000000001,
+      "itl_p95_ms": 2.49,
+      "latency_p95_ms": 436.9240999999998,
+      "completion_sha256": "c114c4a076682464bccaffa42e2a144a1f1fcba000198ffca41a24eb1888f43f"
+    }
+  ],
+  "leases": [
+    null
+  ],
+  "slots": 128,
+  "clients": 64,
+  "dynamic_clients": true,
+  "context": 2048,
+  "rows": 8192,
+  "draft_vocab": 0,
+  "warmup": 2,
+  "warmup_questions": 128,
+  "warmup_cap": 512,
+  "repeat": 1,
+  "poll_us": 50,
+  "depth": 1,
+  "draft_tokens": 0,
+  "cpu_seconds": [
+    0.770679
+  ]
+}

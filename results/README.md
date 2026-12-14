@@ -20,6 +20,7 @@ with JavaScript enabled. Neither generation nor viewing needs a GPU.
 
 ```sh
 python3 results/explore.py -o flash-exec-h100.html
+python3 results/async-20261214/timeline/view.py -o readback.html
 python3 tools/sender_graph.py results/async-20261214/graph/*.json -o sender-graph.html
 ```
 
@@ -42,6 +43,11 @@ any two measured passes, one question at a time.
 
 The [generator](explore.py) rebuilds the summaries from the checked-in
 measurements and rejects stale CSV files.
+
+**Before the CPU sees the token** aligns two [Nsight Systems traces](async-20261214/timeline/README.md).
+Pick a frame pair to compare GPU execution with transfer and host
+observation. Change the wait, switch process order or jump to a case
+where the worker sees the result before the next GPU step begins.
 
 **Inside the sender graph** replays individual host traces. Select a
 policy and scrub the timeline to see which dependency holds up the image

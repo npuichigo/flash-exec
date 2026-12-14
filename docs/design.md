@@ -75,6 +75,14 @@ and starts it immediately. Its continuation runs when the oldest event
 is ready. The ring has room for at most two frames. The worker can keep
 planning while an event is pending.
 
+Submission and execution have different clocks. In the
+[H100 traces](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/timeline)
+with two frames, the worker submitted the next readback before it saw
+the previous result in all 16,248 transitions. With active polling the
+GPU had already started the next graph or kernel in 45.8% of cases.
+With a 500 µs wait that rose to 99.0%. The median time between GPU
+steps stayed near 11 µs in both cases.
+
 If token n is EOS, [the worker](../src/engine.cpp) delivers it and
 finishes the request. It discards any later IDs for that slot. A lease
 count keeps the slot and its KV pages unavailable to the next request

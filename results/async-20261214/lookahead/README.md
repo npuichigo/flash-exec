@@ -20,6 +20,10 @@ frame the worker needs to observe completion before launching again.
 Both versions use the same [sender window](../../../include/flash/frames.hpp),
 CUDA Graphs and model kernels.
 
+Use the [interactive traces](../timeline/README.md) to see when the
+worker submitted the next step, when the GPU started it and when the
+worker observed the current result.
+
 ## Change the wait and the number of frames
 
 Each row pools six full GSM8K passes. A wait is the requested duration
