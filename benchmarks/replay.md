@@ -21,6 +21,21 @@ void replay(flash::Engine& engine, std::vector<flash::Request> requests,
 
 Both callables run on the worker. Keep them short and move expensive work to a separate scheduler. On a successful run, each index is issued once. If one request fails or stops, the join asks its siblings to cancel. The engine can outlive the sender or shut down first. References captured by the callables must remain valid through completion.
 
+## Choose concurrency at runtime
+
+When the client count comes from configuration, call the five-argument overload. The first number is the number of input requests. The second number bounds the number of active clients.
+
+```cpp
+auto work = flash::generate_n(
+    engine.get_scheduler(), requests.size(), max_in_flight,
+    [&](size_t i) { return std::move(requests[i]); },
+    [&](size_t i, flash::Tokens ids) { answers[i] = std::move(ids); });
+```
+
+The template overload connects a fixed `when_all`. The runtime overload starts a `stdexec::counting_scope` on the worker and spawns one repeating sender per client. One coroutine owns the group and awaits its join. Neither path creates a thread per client. Both paths deliver results by input index and propagate failure or cancellation after their children finish.
+
+Set a positive limit no greater than the number of pending requests the engine can accept at once. Fewer requests than clients are fine. For independent arrivals, submit each request when it arrives as shown below.
+
 ## Run the benchmark
 
 Set `FLASH_EXEC_BUILD_BENCHMARKS=ON`. Use a CUDA build with Qwen3.5 enabled for the last three commands.

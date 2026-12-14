@@ -1,13 +1,22 @@
 #include "flash/continuous.hpp"
 #include "../examples/count_up.hpp"
 #include <cassert>
+#include <future>
 #include <iostream>
 
 using namespace flash;
 namespace {
+template <bool runtime, class Make, class Consume>
+auto generate_pair(Engine::Scheduler worker, size_t count, Make make, Consume consume) {
+    if constexpr (runtime)
+        return generate_n(worker, count, 2, std::move(make), std::move(consume));
+    else
+        return generate_n<2>(worker, count, std::move(make), std::move(consume));
+}
+
 // Two pending entries suffice for a much larger workload. The slow first
 // request must still be running when the second client is refilled.
-void refill() {
+template <bool runtime> void refill() {
     example::CountUp gpu;
     Engine engine(gpu, {2, 16, 3}, 100, 2);
     auto worker = engine.get_scheduler();
@@ -16,7 +25,7 @@ void refill() {
     for (size_t count : {0, 1, 2, 3, 1319}) {
         size_t started = 0, finished = 0, active = 0;
         std::vector<bool> seen(count);
-        auto graph = generate_n<2>(
+        auto graph = generate_pair<runtime>(
             worker, count,
             [&](size_t i) {
                 assert(owner == std::this_thread::get_id());
@@ -40,13 +49,80 @@ void refill() {
     }
 }
 
-void failures() {
+struct Receiver {
+    using receiver_concept = ex::receiver_tag;
+    std::promise<bool>& result;
+    ex::inplace_stop_token stop;
+    auto get_env() const noexcept { return ex::prop{ex::get_stop_token, stop}; }
+    void set_value() noexcept { result.set_value(true); }
+    void set_stopped() noexcept { result.set_value(false); }
+    void set_error(std::exception_ptr e) noexcept { result.set_exception(e); }
+};
+
+template <bool runtime> void stop_group() {
+    using namespace std::chrono_literals;
+    example::CountUp gpu;
+    Engine engine(gpu, {2, 16, 2}, 100, 2);
+    for (bool pre : {false, true}) {
+        std::promise<void> queued;
+        std::promise<bool> done;
+        ex::inplace_stop_source source;
+        size_t calls = 0;
+        auto work = generate_pair<runtime>(
+            engine.get_scheduler(), 100,
+            [&](size_t) {
+                if (++calls == 2) queued.set_value();
+                return Request{{1}, 3};
+            },
+            [](size_t, Tokens) { assert(false); });
+        auto op = ex::connect(std::move(work), Receiver{done, source.get_token()});
+        // Park both jobs in the inbox. Outer cancellation must reach the
+        // children and drain the join without waiting for admission.
+        Engine::Group hold(engine);
+        if (pre) source.request_stop();
+        ex::start(op);
+        if (!pre) {
+            assert(queued.get_future().wait_for(2s) == std::future_status::ready);
+            source.request_stop();
+        }
+        auto outcome = done.get_future();
+        assert(outcome.wait_for(2s) == std::future_status::ready);
+        assert(!outcome.get() && calls == (pre ? 0 : 2));
+    }
+}
+
+void runtime_limit() {
+    example::CountUp gpu;
+    Engine engine(gpu, {2, 16, 2}, 100);
+    for (size_t limit : {0, 1, 2, 7, 64, 1024}) {
+        size_t active = 0, peak = 0, done = 0;
+        try {
+            auto work = generate_n(
+                engine.get_scheduler(), 73, limit,
+                [&, value = std::make_unique<int>(1)](size_t) {
+                    peak = std::max(peak, ++active);
+                    return Request{{*value}, 2};
+                },
+                [&](size_t, Tokens ids) {
+                    assert(ids == (Tokens{2, 3}));
+                    --active;
+                    ++done;
+                });
+            assert(limit && ex::sync_wait(std::move(work)));
+            assert(!active && peak == std::min(limit, done) && done == 73);
+        } catch (const std::invalid_argument&) {
+            assert(!limit && !peak && !done);
+        }
+    }
+}
+
+template <bool runtime> void failures() {
     example::CountUp gpu;
     Engine e(gpu, {2, 16, 2}, 100, 2);
     for (int mode = 0; mode < 4; ++mode) {
         std::stop_source stop;
         size_t calls = 0;
-        auto graph = generate_n<2>(
+        auto graph = generate_pair<runtime>(
             e.get_scheduler(), 100,
             [&](size_t i) {
                 ++calls;
@@ -72,14 +148,14 @@ void failures() {
     }
 }
 
-void expired() {
+template <bool runtime> void expired() {
     example::CountUp gpu;
     auto worker = [&] {
         Engine e(gpu, {2, 8, 2}, 100);
         return e.get_scheduler();
     }();
     bool called = false;
-    auto work = generate_n<2>(
+    auto work = generate_pair<runtime>(
         worker, 4,
         [&](size_t) {
             called = true;
@@ -92,8 +168,14 @@ void expired() {
 }
 } // namespace
 int main() {
-    refill();
-    failures();
-    expired();
+    refill<false>();
+    refill<true>();
+    failures<false>();
+    failures<true>();
+    expired<false>();
+    expired<true>();
+    stop_group<false>();
+    stop_group<true>();
+    runtime_limit();
     std::cout << "Continuous refill, failure, cancellation and shutdown passed\n";
 }
