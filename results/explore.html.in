@@ -45,6 +45,13 @@ button:focus-visible, select:focus-visible, [tabindex]:focus-visible {outline: 2
 .name {font-size: .93rem; font-weight: 550}
 .track {background: #192f3e; border-radius: 4px; overflow: hidden}
 .bar {height: 20px; background: var(--color)}
+.bar.split {position: relative}
+.bar.split::after {content: ""; position: absolute; inset: 0 0 0 var(--active);
+  background: repeating-linear-gradient(-50deg,#0d1f2d88 0 3px,#0d1f2dcc 3px 6px)}
+#key {font-size: .85rem; margin-bottom: .8rem}
+#key::before {content: ""; display: inline-block; width: 2.1rem; height: .75rem; margin-right: .5rem;
+  background: linear-gradient(to right,var(--mint) 50%,transparent 50%),
+    repeating-linear-gradient(-50deg,#46716b 0 3px,#244944 3px 6px)}
 strong, td, .score {font-variant-numeric: tabular-nums}
 .measure strong {text-align: right; font-size: 1.17rem; letter-spacing: -.03em}
 section {margin-top: 1.75rem}
@@ -103,6 +110,7 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
   <div class="card" aria-live="polite">
     <div class="chart-head"><h2 id="heading"></h2><span class="direction" id="direction"></span></div>
     <div id="plot"></div>
+    <p id="key" hidden>Solid shows time with GPU activity. Stripes show the rest of the elapsed time.</p>
     <p id="caption"></p>
   </div>
   <section>
@@ -133,13 +141,22 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
 const $ = id => document.getElementById(id)
 const rows = JSON.parse($("data").textContent)
 const studies = {
-  release: ["GSM8K", ["model"], ["good","tokens","first","last"],
+  tuned: ["GSM8K", ["model","panel"], ["good","tokens","first","last"],
+    "64 clients stream token IDs. Each pass covers 1,319 questions with greedy decoding and a 512-token cap. Three engine orders ran on each of two cards in one host, one GPU per run.",
+    "The pooled rate sums answers and time across runs. Select a single card to see how sensitive the result was to host conditions. The graph settings were selected for each engine and model."],
+  activity: ["GPU time", ["model","panel"], ["wall","busy","outside","good","tokens"],
+    "Elapsed time per 64 delivered output tokens includes prompt processing, decode and delivery. The panels vary graph coverage, implementation or scheduling under the same 64-client load.",
+    "NVML counts time with any compute or graphics activity, even if only a few SMs are busy. Other time can include host delays, copies and dependencies."],
+  arrivals: ["Arrivals", ["panel","rate"], ["first","queue","after","last","good"],
+    "Qwen3-0.6B receives 1,319 scheduled requests. First-token and reply times start at scheduled arrival. The client may wait for a free slot before dispatch.",
+    "Each percentile uses paired request timestamps. The p95s before and after dispatch need not add up to the first-token p95. Finite traces include the final drain."],
+  release: ["Original", ["model"], ["good","tokens","first","last"],
     "64 clients keep one H100 busy. Each pass covers all 1,319 test questions, stopping at EOS or 512 tokens. Each engine ran three passes in each of two opposite process orders.",
     "The same Python client receives token IDs incrementally. Thinking and prefix caching are off. A higher rate can come with a lower score."],
   scale: ["Client count", ["model","clients"], ["good","tokens","first","last"],
     "Each client takes a new question as soon as its answer finishes. One pass covers 1,319 problems with natural stops and a 512-token cap. The engines have 128 request slots.",
-    "This earlier sweep ran three passes at each load. The GSM8K tab shows an independent six-pass check at 64 clients."],
-  rate: ["Arrivals", ["model","clients","rate"], ["good","first","queue","last","tokens"],
+    "This earlier sweep ran three passes at each load. Original shows the independent six-pass check at 64 clients."],
+  rate: ["Earlier arrivals", ["model","clients","rate"], ["good","first","queue","last","tokens"],
     "Each engine receives the same 1,319 scheduled arrivals. First-token and response times start at the scheduled arrival, including the wait for a free client.",
     "Queue time measures the delay before the client could submit. These finite traces include drain time. They cannot establish a sustained service rate."],
   load: ["MTP", ["clients"], ["good","tokens","first","last"],
@@ -167,14 +184,16 @@ const studies = {
 const metrics = {
   good: ["Correct answers/s",2], tokens:["Output tokens/s",0], first:["First token p95 (ms)",2],
   last:["Response p95 (ms)",2], queue:["Before dispatch p95 (ms)",2],
+  after:["After dispatch p95 (ms)",2], wall:["ms / 64 tokens",3],
+  busy:["GPU active (ms)",3], outside:["Other time (ms)",3],
   cores:["Mean CPU cores",3], batch:["Batch time (ms)",2], total:["Both done (ms)",2],
   start:["First tokens (ms)",2], gap:["Token gap p95 (ms)",2]
 }
 const fields = {model:"Model", clients:"Clients", shape:"Input × output", rate:"Requests/s",
-                metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule"}
+                metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule", panel:"Comparison"}
 const colors = {flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
                 plain:"#92b7ff", "0":"#cbabff", h48:"#ffbc7a", h56:"#70ffd1"}
-const active = {mode:"release", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
+const active = {mode:"tuned", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
                 metric:"good", inputs:64, schedule:"One graph"}
 let selected = []
 function node(tag, text, cls) {
@@ -194,6 +213,7 @@ function picker(parent, title, options, value, onchange) {
 }
 function choose(mode) {
   active.mode = mode
+  active.panel = {tuned:"Both cards",activity:"Graph coverage",arrivals:"64 clients"}[mode]
   active.metric = studies[mode][2][0]
   for (const button of $("tabs").children) button.setAttribute("aria-pressed", button.dataset.mode === mode)
   $("filters").replaceChildren()
@@ -218,9 +238,21 @@ function refresh(changed) {
     if (field !== "metric") selected = selected.filter(r => r[field] === active[field])
   }
   if (changed) $(changed).focus({preventScroll:true})
+  if (active.mode === "arrivals" && active.panel === "Client limit") {
+    $("intro").textContent = "Qwen3-0.6B at 220 requests/s. Engine capacity stays at 128. This separate run changes the client limit while keeping SGLang’s prefill graphs at 64 slots. See SGLang graph slots for the 128-slot control."
+  } else if (active.mode === "arrivals" && active.panel === "SGLang graph slots") {
+    $("intro").textContent = "Keep 128 clients and 128 engine slots. Only the number of request slots in SGLang’s prefill graphs changes. Each setting ran twice in reverse order at 220 requests/s."
+  } else if (active.mode === "activity") {
+    const note = {"Graph coverage":"Full uses full CUDA Graphs. Full + mixed also enables mixed chunks and covers 64 request slots. Flash Exec uses the earlier build in this sweep.",
+      "Flash Exec changes":"One frame uses parallel attention with lookahead disabled. The other Flash Exec runs use two frames. The SGLang control uses full graphs on all sizes here.",
+      "Scheduling":"On uses two frames in Flash Exec and enables each baseline’s own overlap policy. The three controls change different parts of the engines."}
+    $("caption").textContent = (note[active.panel] ? note[active.panel]+" " : "") + caption
+  }
   selected.sort((a,b) => {
     const order = ["flash","vllm","sglang","nano","mini","plain","0","h48","h56"]
-    return order.indexOf(a.engine) - order.indexOf(b.engine) || a.label.localeCompare(b.label,"en",{numeric:true})
+    const rank = order.indexOf(a.engine) - order.indexOf(b.engine)
+    if (active.mode === "activity") return rank
+    return rank || a.label.localeCompare(b.label,"en",{numeric:true})
   })
   draw(measures)
 }
@@ -236,6 +268,7 @@ function draw(measures) {
   $("heading").textContent = metrics[k][0]
   const max = Math.max(...selected.map(r => r[k]))
   const score = data.low !== undefined
+  $("key").hidden = k !== "wall"
   const columns = ["Configuration",...measures.map(m => metrics[m][0])]
   if (score) columns.push("Correct / 1,319")
   const table = $("table")
@@ -250,6 +283,11 @@ function draw(measures) {
     const bar = node("div",null,"bar")
     bar.style.setProperty("--color",colors[r.engine])
     bar.style.width = (max ? 100*r[k]/max : 0) + "%"
+    if (k === "wall") {
+      bar.classList.add("split")
+      bar.style.setProperty("--active", 100*r.busy/r.wall + "%")
+      bar.title = format(r.busy,"busy")+" ms active + "+format(r.outside,"outside")+" ms other time"
+    }
     track.append(bar)
     block.append(node("span",r.label,"name"),track,node("strong",format(r[k],k)))
     $("plot").append(block)
@@ -261,17 +299,19 @@ function draw(measures) {
   }
   const lines = [data.passes+" measured passes per row."]
   if (score) lines.push("Scores give the range of strict hits. Rates use total hits or tokens divided by total time.")
-  if (data.first !== undefined) lines.push("Each p95 is the mean of the per-pass 95th percentiles.")
+  if (measures.includes("first")) lines.push("Each p95 is the mean of the per-pass 95th percentiles.")
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
   $("detail").textContent = lines.join(" ")
   const paths = {fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",joint:"async-20261214/diffusion"}
-  $("source").textContent = "Source · results/" + (paths[active.mode] || "serving-20261214") + "/summary.csv"
+  const study = ["tuned","activity","arrivals"].includes(active.mode) ? "overhead-20261214" : paths[active.mode]
+  $("source").textContent = "Source · results/" + (study || "serving-20261214") + "/summary.csv"
   $("agreement").hidden = !data.flags
   if (data.flags) {
     const options = selected.map((r,i) => [i,r.label])
     const second = selected.findIndex(r => r.engine !== data.engine)
     $("choices").replaceChildren()
-    const passes = data.flags.map((_,i) => [i,i+1])
+    const pooled = data.panel === "Both cards"
+    const passes = data.flags.map((_,i) => [i,pooled ? (i+1)+" · Card "+(i < 12 ? "A" : "B") : i+1])
     function side(name, initial) {
       const group = node("div")
       $("choices").append(group)
@@ -311,6 +351,6 @@ for (const mode of Object.keys(studies)) {
   button.onclick = () => choose(mode)
   $("tabs").append(button)
 }
-choose("release")
+choose("tuned")
 </script>
 </html>
