@@ -14,7 +14,7 @@ struct TokenStream::State final : Engine::Job {
     Reader* pending = nullptr;
     std::span<const int> published;
     size_t consumed = 0;
-    bool finished = false;
+    std::atomic<bool> finished{false};
     Item terminal;
     std::atomic<bool> abandoned{false};
 
@@ -66,7 +66,8 @@ struct TokenStream::State final : Engine::Job {
 };
 
 void TokenStream::Stop::operator()() const noexcept {
-    state->abandoned = true;
+    if (state->abandoned.exchange(true) || state->finished.load(std::memory_order_relaxed)) return;
+    if (auto queue = state->inbox.lock()) Engine::NotifyStop{queue.get()}();
 }
 
 TokenStream::TokenStream(Engine& e, Request r) : state_(std::make_shared<State>(e, std::move(r))) {}
@@ -81,7 +82,7 @@ TokenStream::~TokenStream() {
     cancel();
 }
 void TokenStream::cancel() noexcept {
-    if (state_) state_->abandoned = true;
+    if (state_) Stop{state_.get()}();
 }
 
 void TokenStream::read(std::shared_ptr<State> s, Reader& reader) noexcept {

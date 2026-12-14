@@ -75,6 +75,16 @@ Provide one nondecreasing integer offset in microseconds per prompt. Zero marks 
 
 On POSIX systems, build and run `bench-allocations` to count host C++ allocations for both paths. This executable replaces global allocation functions locally and uses a deterministic CPU runner, four output tokens and 80 µs between arrivals. Reported bytes sum requests to the allocator. They do not measure peak memory. One application that starts one operation per arrival has different allocation behavior from one that preallocates or pools all of its operations.
 
+## Give an arrival a deadline
+
+[generate_until](../examples/deadline.hpp) races the reply against a timer with `exec::when_any`. A service can share one `exec::timed_thread_context` across requests. Keep that context alive until the request scope joins.
+
+```cpp
+auto reply = example::generate_until(worker, std::move(request), timers.get_scheduler(), deadline);
+```
+
+The sender delivers an optional token vector. An empty optional means the timer won. Errors and caller cancellation still have separate completion channels. The race waits for both children to settle. Queued requests can free their queue entry even when every GPU frame is busy. Once a request is executing, cancellation is cooperative and can wait for outstanding frames. A deadline cannot interrupt a running kernel or a blocking callback.
+
 ## How much does slot refill matter?
 
 Use the same corpus and engine to compare two policies with a permanent backlog.

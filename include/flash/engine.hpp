@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -41,13 +40,24 @@ class Engine {
         virtual void complete(bool running) noexcept = 0;
     };
     static void post(const std::weak_ptr<Inbox>&, Control*) noexcept;
+    struct NotifyStop {
+        Inbox* inbox;
+        void operator()() const noexcept;
+    };
     // Operation state is owned by the caller until its terminal signal.
     struct Job {
         Request request;
         Tokens output;
         int position = 0;
         int issued = 0;
+        // Only queued operations need a wakeup. Active jobs observe stop
+        // at frame boundaries and must drain their leases in either case.
+        std::optional<std::stop_callback<NotifyStop>> request_stop;
         explicit Job(Request r) : request(std::move(r)) {}
+        virtual void listen(NotifyStop wake) {
+            if (request.stop.stop_possible()) request_stop.emplace(request.stop, wake);
+        }
+        virtual void unlisten() noexcept { request_stop.reset(); }
         virtual bool stopped() const noexcept = 0;
         virtual void value() noexcept = 0;
         virtual void error(std::exception_ptr) noexcept = 0;
@@ -58,10 +68,21 @@ class Engine {
         using operation_state_concept = ex::operation_state_tag;
         std::weak_ptr<Inbox> owner;
         R receiver;
+        using Token = ex::stop_token_of_t<ex::env_of_t<R>>;
+        std::optional<ex::stop_callback_for_t<Token, NotifyStop>> receiver_stop;
         Operation(std::weak_ptr<Inbox> e, Request r, R recv)
             : Job(std::move(r)), owner(std::move(e)), receiver(std::move(recv)) {}
         Operation(Operation&&) = delete;
         void start() noexcept { submit(owner, this); }
+        void listen(NotifyStop wake) override {
+            Job::listen(wake);
+            auto token = ex::get_stop_token(ex::get_env(receiver));
+            if (token.stop_possible()) receiver_stop.emplace(token, wake);
+        }
+        void unlisten() noexcept override {
+            receiver_stop.reset();
+            Job::unlisten();
+        }
         bool stopped() const noexcept override {
             if (ex::get_stop_token(ex::get_env(receiver)).stop_requested()) return true;
             return request.stop.stop_requested();
