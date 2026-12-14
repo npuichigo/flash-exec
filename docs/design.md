@@ -1,0 +1,138 @@
+# What a sender means in Flash Exec
+
+A sender describes work. Connecting a receiver gives it storage for one
+operation. Starting that operation submits it. The receiver eventually
+gets a value, an error or a stopped signal, according to the sender's
+completion signatures. This lets a request, a token read and a pair of
+GPU completion events participate in the same C++ expression.
+
+| Sender | What successful completion means |
+| --- | --- |
+| `stdexec::schedule(engine.get_scheduler())` | A continuation has reached the engine's worker. |
+| `engine.generate(request)` | The complete answer is available to the caller. |
+| `stream.next()` | One token is ready, or the stream ended. |
+| `frames.step(id, batch)` | The selected token IDs are readable on the host. |
+| The [verification join](../src/verification.hpp) | IDs were published and the GPU finished updating speculative state. |
+
+Those distinctions matter. A finished reply can still have GPU work
+outstanding. A submitted kernel can still be running.
+
+## New requests can arrive at any time
+
+Use `engine.generate` as soon as an individual request arrives. Starting
+it validates the request and places it in a bounded queue. A busy engine
+continues to fill free slots. It prioritizes existing decode rows, then
+uses remaining row capacity for prompts. A slot is the per-request state,
+including its position and outstanding frame count. A KV page holds a
+block of attention history. One resident request can own many pages.
+
+[Engine::Scheduler](../include/flash/engine.hpp) also accepts
+`stdexec::schedule`. The same worker handles one posted continuation per
+turn, interleaved with frame progress. A successful schedule gives
+access to this thread. Admission still depends on the queue, free slots,
+the row budget and KV capacity. A worker handle can submit follow-ups
+without retaining an engine after shutdown.
+
+When inputs are already available, [Engine::Group](../src/main.cpp)
+can keep admission closed while their operations start. Leave the group
+before waiting. For independent arrivals, the
+[online benchmark](../benchmarks/arrivals.hpp) composes a timer, a
+generation and a reply into one operation per arrival. Each one has
+its own lifetime. No client needs to wait for seven other arrivals.
+
+## Send the next step before checking the previous answer
+
+In Qwen3, sampling writes the ID into two places. A per-slot device
+value feeds the next embedding through `Row::previous`. A separate
+frame buffer feeds the host. A CUDA event lets the copy stream begin
+readback as soon as the producer finishes.
+
+```text
+compute        [sample n] [decode n+1 using device ID n] [sample n+1]
+                       |                                       |
+copy                   +--[read back n]                         +--[read back n+1]
+                                    |                                        |
+worker     submit n, submit n+1     +--deliver n, check stop                 +--retire
+```
+
+The [coroutine example](../examples/await_readback.hpp) makes the order
+explicit. Each `spawn_future` starts a lazy step and returns a sender for
+its result. Awaiting the two steps directly in succession would serialize
+submission. The scope joins on failure too, keeping borrowed input spans
+valid until the last completion.
+
+```cpp
+auto first = ex::spawn_future(frames.step(0, current), scope.get_token());
+auto second = ex::spawn_future(frames.step(1, next), scope.get_token());
+
+deliver(co_await std::move(first));
+deliver(co_await std::move(second));
+```
+
+The serving path uses [Frames::Window](../include/flash/frames.hpp).
+The worker constructs each connected operation in its ring position
+and starts it immediately. Its continuation runs when the oldest event
+is ready. The ring has room for at most two frames. The worker can keep
+planning while an event is pending.
+
+If token n is EOS, [the worker](../src/engine.cpp) delivers it and
+finishes the request. It discards any later IDs for that slot. A lease
+count keeps the slot and its KV pages unavailable to the next request
+until **all** frames that used them have retired. This also handles
+cancellation after submission. An error draining one window cannot
+leave a producer writing into freed request storage.
+
+## Publish verified tokens while the next draft runs
+
+[Qwen3.5-0.8B](../src/qwen35/qwen35.cu) can verify one proposed token
+per step. The target produces an accepted prefix and its length. The
+worker can send those IDs to clients while the GPU prepares subsequent
+state. In [VerificationWindow](../src/verification.hpp) the readback
+branch calls `publish` immediately. Its join with `updated.wait()`
+controls when the frame can release its leases.
+
+* If a block might hit an enabled stop token or exhaust a budget, the
+  next verification waits for the IDs. This check can skip a full target
+  pass on short replies.
+* If the output length is fixed and enough tokens remain, both frames
+  can be in flight. The GPU tracks the position, including accepted
+  draft tokens.
+* If a launch or readback fails, the window propagates the error and
+  drains the runner even if the other completion never arrives.
+
+The [verification experiment](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/verification)
+separates earlier delivery, skipped work, and the cost of expressing the
+join with `when_all`. These affect different clocks.
+
+## What goes into a graph?
+
+**Model definition.** The default [Qwen3 forward](../include/flash/qwen.hpp)
+uses the same typed operations for execution and symbolic tracing.
+The [trace](../include/flash/trace.hpp) tracks dependencies and packs
+temporary storage across regions. The backbone runs over input rows.
+The sampling head runs only over selected rows. KV and feedback survive
+step boundaries. This adapts the flat model and trace-based planning
+ideas in [WeaveLayer, sections 3.4–3.5](https://arxiv.org/html/2612.03253v1).
+The engine tracks cross-step lifetimes separately.
+
+**CUDA submission.** [DeviceOp](../include/flash/device_op.hpp) composes
+ordered enqueue calls on a stream. Eager execution and graph capture
+inline those calls. Replay reuses the captured CUDA work. The default
+backend [owns its streams and events](../src/cuda.cu). For contiguous
+Qwen3, [native nvexec](../src/nv_stream.cuh) can instead provide a stream
+and launch device functions with `nvexec::launch`. It uses internal APIs
+from the pinned dependency. Both paths use stdexec for the request and
+readback boundaries. The host still polls CUDA events to observe
+completion.
+
+**Application composition.** In [first-token](../examples/first_token.cpp),
+`let_value` starts a dependent generation at the first token and
+`when_all` joins it with collection of the remaining tokens. In
+[the paired workload](../src/paired.cpp), one connected sender combines
+eight requests with a repeated DiT image loop. Milestones can gate the
+image work on text progress. A separate experiment puts both fixed
+branches into one CUDA Graph. That path trades away mid-run admission
+and early stopping. Green contexts control SM placement independently
+of how the host branches join.
+
+[Explore the sender graph](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/graph) · [Compare graph placement](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/diffusion) · [Run the examples](guide.md)
