@@ -22,10 +22,10 @@ int main(int argc, char** argv) {
     }
     Options local;
     auto env = Options::from_environment();
-    assert(env.path == Path::raw && !env.graphs && env.trace);
+    assert(env.path == Path::raw && !env.graphs && env.trace && !env.copy_stream);
     assert(env.backend == Backend::nvexec && env.kv_tokens == 4096);
     assert(env.attention == Attention::fa3 && env.fa3_min == 16 && env.prefill_sms == 0);
-    assert(local.path == Path::sender && local.graphs && !local.trace);
+    assert(local.path == Path::sender && local.graphs && !local.trace && local.copy_stream);
     assert(local.backend == Backend::custom && !local.kv_tokens && !local.prefill_sms);
     constexpr Limits limits{4, 32, 4};
     local.validate(limits);

@@ -10,7 +10,7 @@ int main(int argc, char** argv) try {
     if (argc != 2) return 2;
     constexpr Limits limits{1, 32, 8};
     auto primary = qwen::load(argv[1], limits, {});
-    qwen::Options other{.path = qwen::Path::raw, .graphs = false};
+    qwen::Options other{.path = qwen::Path::raw, .graphs = false, .copy_stream = false};
 #ifdef FLASH_TEST_NVEXEC
     other.backend = qwen::Backend::nvexec;
     other.path = qwen::Path::sender;

@@ -65,6 +65,7 @@ Options Options::from_environment() {
     o.graphs = flag("FLASH_GRAPHS", o.graphs);
     o.fast = flag("FLASH_FAST", o.fast);
     o.trace = flag("FLASH_TRACE", o.trace);
+    o.copy_stream = flag("FLASH_COPY_STREAM", o.copy_stream);
     o.kv_tokens = number("FLASH_KV_TOKENS");
     o.buckets = flag("FLASH_BUCKETS", o.buckets);
     o.pack = flag("FLASH_PACK", o.pack);

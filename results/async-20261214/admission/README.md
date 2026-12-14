@@ -14,7 +14,7 @@ The control took about 2.28 ms and 158.5 ms respectively. The short request had 
 Use a Hopper build with `FLASH_EXEC_BUILD_BENCHMARKS=ON`. From the root of the repository, run the following commands.
 
 ```sh
-build/bench-stream --admission build/qwen.fxq results/async-20261214/data/prompts.txt 96 2040 > trial.csv
+build/bench-stream --admission build/qwen.fxq benchmarks/qwen3.ids 96 2040 > trial.csv
 python3 results/async-20261214/admission/summary.py trial.csv
 ```
 
