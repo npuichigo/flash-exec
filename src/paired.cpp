@@ -140,15 +140,14 @@ struct Trial {
         }
         std::promise<void> done;
         auto result = done.get_future();
-        auto llm = text(std::make_index_sequence<batch>{});
+        // Start the text children in one turn of the batch planner. The
+        // image branch still starts and polls on the CUDA context owner.
+        auto llm = ex::starts_on(ctx.engine.get_scheduler(), text(std::make_index_sequence<batch>{}));
         if (mode >= 4) {
             graph::Queue queue(driver);
             auto join = [&](auto work) {
                 auto op = ex::connect(std::move(work), Joined{&done});
-                {
-                    Engine::Group group(ctx.engine);
-                    ex::start(op);
-                }
+                ex::start(op);
                 while (finished != driver.steps &&
                        result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
                     if (policy) gates.poll();
@@ -170,10 +169,7 @@ struct Trial {
             auto op = ex::connect(std::move(llm), Joined{&done});
             // Start graphics before text admission in both overlapping arms.
             if (mode == 3) driver.launch(0, next());
-            {
-                Engine::Group group(ctx.engine);
-                ex::start(op);
-            }
+            ex::start(op);
             try {
                 if (mode == 3) manual_image(true);
             } catch (...) {

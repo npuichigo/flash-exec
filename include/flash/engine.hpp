@@ -38,6 +38,13 @@ class Engine {
     friend class TokenStream;
 #endif
     struct Inbox;
+    // A schedule operation is its own queue entry. It cannot be destroyed
+    // before completion, including while the engine is shutting down.
+    struct Control {
+        Control* next{};
+        virtual void complete(bool running) noexcept = 0;
+    };
+    static void post(const std::weak_ptr<Inbox>&, Control*) noexcept;
     // Operation state is owned by the caller until its terminal signal.
     struct Job {
         Request request;
@@ -96,6 +103,39 @@ class Engine {
     // Starting after shutdown completes with set_stopped, as does a pending read.
     [[nodiscard]] Generation generate(Request request) & { return {inbox_, std::move(request)}; }
 #ifndef FLASH_DIRECT
+    // Successful schedule completions run on the progress thread. Keep
+    // continuations short and nonblocking. Hand expensive work to another
+    // scheduler with continues_on. An expired scheduler reports stopped.
+    class Scheduler {
+        friend class Engine;
+        std::weak_ptr<Inbox> owner;
+        explicit Scheduler(const std::shared_ptr<Inbox>& inbox) noexcept : owner(inbox) {}
+
+        template <class R> struct Posted final : Control {
+            using operation_state_concept = ex::operation_state_tag;
+            std::weak_ptr<Inbox> owner;
+            R receiver;
+            Posted(std::weak_ptr<Inbox> inbox, R r) : owner(std::move(inbox)), receiver(std::move(r)) {}
+            Posted(Posted&&) = delete;
+            void start() noexcept { post(owner, this); }
+            void complete(bool running) noexcept override {
+                if (!running || ex::get_stop_token(ex::get_env(receiver)).stop_requested())
+                    ex::set_stopped(std::move(receiver));
+                else
+                    ex::set_value(std::move(receiver));
+            }
+        };
+        struct Schedule;
+
+      public:
+        using scheduler_concept = ex::scheduler_tag;
+        bool operator==(const Scheduler& other) const noexcept {
+            return !owner.owner_before(other.owner) && !other.owner.owner_before(owner);
+        }
+        [[nodiscard]] Schedule schedule() const noexcept;
+    };
+    [[nodiscard]] Scheduler get_scheduler() const noexcept { return Scheduler(inbox_); }
+
     [[nodiscard]] TokenStream stream(Request request) & {
         return TokenStream(*this, std::move(request));
     }
@@ -121,4 +161,24 @@ class Engine {
     // A lazy sender can be started after its engine has shut down.
     static void submit(const std::weak_ptr<Inbox>&, Job*) noexcept;
 };
+
+#ifndef FLASH_DIRECT
+struct Engine::Scheduler::Schedule {
+    using sender_concept = ex::sender_tag;
+    using completion_signatures = ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>;
+    Scheduler scheduler;
+    struct Attributes {
+        Scheduler scheduler;
+        Scheduler query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept {
+            return scheduler;
+        }
+    };
+    Attributes get_env() const noexcept { return {scheduler}; }
+    template <class R> auto connect(R r) const { return Posted<R>(scheduler.owner, std::move(r)); }
+};
+inline Engine::Scheduler::Schedule Engine::Scheduler::schedule() const noexcept {
+    return {*this};
+}
+static_assert(ex::scheduler<Engine::Scheduler>);
+#endif
 } // namespace flash

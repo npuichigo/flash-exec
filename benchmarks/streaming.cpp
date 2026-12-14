@@ -98,7 +98,7 @@ template <class Scheduler> struct End {
     void set_stopped() noexcept { loop.finish(); }
 };
 
-enum class Policy { callback, inline_task, caller_task };
+enum class Policy { callback, inline_task, caller_task, scheduled };
 template <Policy mode, size_t... I> void run(Engine& engine, Trial& t, std::index_sequence<I...>) {
     ex::run_loop loop;
     auto scheduler = [&] {
@@ -110,7 +110,7 @@ template <Policy mode, size_t... I> void run(Engine& engine, Trial& t, std::inde
     std::exception_ptr error;
     auto generate = [&](int i) {
         auto request = t.request(i);
-        if constexpr (mode == Policy::callback) {
+        if constexpr (mode == Policy::callback || mode == Policy::scheduled) {
             request.on_token = [&t, i](int id) { t.consume(i, id); };
             return engine.generate(std::move(request));
         } else {
@@ -118,12 +118,20 @@ template <Policy mode, size_t... I> void run(Engine& engine, Trial& t, std::inde
         }
     };
     t.begin = Clock::now();
-    auto op = ex::connect(ex::when_all(generate(I)...), End{loop, t, scheduler, error});
-    {
-        Engine::Group group(engine);
+    auto work = ex::when_all(generate(I)...);
+    End receiver{loop, t, scheduler, error};
+    if constexpr (mode == Policy::scheduled) {
+        auto op = ex::connect(ex::starts_on(engine.get_scheduler(), std::move(work)), receiver);
         ex::start(op);
+        loop.run();
+    } else {
+        auto op = ex::connect(std::move(work), receiver);
+        {
+            Engine::Group group(engine);
+            ex::start(op);
+        }
+        loop.run();
     }
-    loop.run();
     if (error) std::rethrow_exception(error);
     if (t.end == Clock::time_point{}) throw std::runtime_error("batch stopped");
 }
@@ -135,16 +143,17 @@ template <Policy mode> void run(Engine& engine, Trial& t) {
         run<mode>(engine, t, std::make_index_sequence<batch>{});
 }
 
-void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int rounds,
-             std::mt19937& rng) {
-    if (rounds < 6 || rounds % 6)
-        throw std::invalid_argument("rounds must be a positive multiple of six");
-    std::array order{Policy::callback, Policy::inline_task, Policy::caller_task};
-    constexpr std::array names{"callback", "await_inline", "await_caller"};
+template <size_t N>
+void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int rounds, std::mt19937& rng,
+             std::array<Policy, N> order) {
+    constexpr int block = N == 3 ? 6 : 2;
+    if (rounds < block || rounds % block)
+        throw std::invalid_argument("rounds must include complete balanced blocks");
+    constexpr std::array names{"callback", "await_inline", "await_caller", "starts_on"};
     for (int round = -3; round < rounds; ++round) {
-        if (round % 6 == 0) std::shuffle(order.begin(), order.end(), rng);
-        for (int pos = 0; pos < 3; ++pos) {
-            auto mode = order[(round + (round % 2 ? -pos : pos) + 6) % 3];
+        if (round % block == 0) std::shuffle(order.begin(), order.end(), rng);
+        for (int pos = 0; pos < int(N); ++pos) {
+            auto mode = order[(round + (round % 2 ? -pos : pos) + 6) % N];
             Trial t{prompts, n};
             // A small page budget can admit the group in multiple waves.
             meter.remaining = n;
@@ -158,6 +167,9 @@ void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int ro
                 break;
             case Policy::caller_task:
                 run<Policy::caller_task>(engine, t);
+                break;
+            case Policy::scheduled:
+                run<Policy::scheduled>(engine, t);
                 break;
             }
             if (!meter.released.try_acquire_for(std::chrono::seconds(30)))
@@ -174,9 +186,14 @@ void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int ro
 } // namespace
 
 int main(int argc, char** argv) try {
+    bool admission = argc > 1 && std::string_view(argv[1]) == "--admission";
+    if (admission) {
+        ++argv;
+        --argc;
+    }
     if (argc < 3 || argc > 5)
         throw std::invalid_argument(
-            "usage: bench-stream QWEN3.fxq PROMPTS [LONG_ROUNDS [SHORT_ROUNDS]]");
+            "usage: bench-stream [--admission] QWEN3.fxq PROMPTS [LONG_ROUNDS [SHORT_ROUNDS]]");
     Prompts prompts;
     std::ifstream file(argv[2]);
     for (auto& prompt : prompts) {
@@ -196,8 +213,14 @@ int main(int argc, char** argv) try {
     std::mt19937 rng(628);
     std::cout << "requests,round,position,api,first_ms,end_ms,released_ms,frames,sampled,hash\n"
               << std::fixed << std::setprecision(6);
-    compare(engine, meter, prompts, batch, argc > 3 ? std::stoi(argv[3]) : 48, rng);
-    compare(engine, meter, prompts, 1, argc > 4 ? std::stoi(argv[4]) : 1020, rng);
+    auto run_cases = [&](auto order) {
+        compare(engine, meter, prompts, batch, argc > 3 ? std::stoi(argv[3]) : 48, rng, order);
+        compare(engine, meter, prompts, 1, argc > 4 ? std::stoi(argv[4]) : 1020, rng, order);
+    };
+    if (admission)
+        run_cases(std::array{Policy::callback, Policy::scheduled});
+    else
+        run_cases(std::array{Policy::callback, Policy::inline_task, Policy::caller_task});
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

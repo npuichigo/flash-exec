@@ -13,6 +13,10 @@ struct Engine::Inbox {
     std::mutex mutex_;
     std::condition_variable changed_;
     std::deque<Job*> pending_;
+    // The lock protects the intrusive FIFO. The atomic head also lets a
+    // busy worker skip that lock when no continuation needs service.
+    std::atomic<Control*> first_{};
+    Control* last_{};
     unsigned groups_ = 0;
     std::atomic<bool> closing_{false};
     std::exception_ptr failed_;
@@ -20,7 +24,32 @@ struct Engine::Inbox {
     Inbox(Limits limits, int vocab, int max_pending)
         : limits_(limits), vocab_(vocab), max_pending_(max_pending) {}
     void submit(Job*);
+    Control* pop_control() {
+        if (!first_.load(std::memory_order_relaxed)) return nullptr;
+        std::lock_guard lock(mutex_);
+        auto* task = first_.load(std::memory_order_relaxed);
+        first_.store(task->next, std::memory_order_relaxed);
+        if (!task->next) last_ = nullptr;
+        return task;
+    }
 };
+
+void Engine::post(const std::weak_ptr<Inbox>& owner, Control* task) noexcept {
+    if (auto queue = owner.lock()) {
+        std::unique_lock lock(queue->mutex_);
+        if (!queue->closing_ && !queue->failed_) {
+            if (queue->last_)
+                queue->last_->next = task;
+            else
+                queue->first_.store(task, std::memory_order_relaxed);
+            queue->last_ = task;
+            lock.unlock();
+            queue->changed_.notify_one();
+            return;
+        }
+    }
+    task->complete(false);
+}
 
 Engine::Group::Group(Engine& e) : owner(e.inbox_) {
     std::lock_guard lock(owner->mutex_);
@@ -165,8 +194,10 @@ struct Engine::Worker {
         bool idle = empty() && std::none_of(slots.begin(), slots.end(), [](auto& s) { return s.job; });
         std::unique_lock lock(engine.mutex_);
         if (idle)
-            engine.changed_.wait(
-                lock, [&] { return engine.closing_ || (!engine.groups_ && !engine.pending_.empty()); });
+            engine.changed_.wait(lock, [&] {
+                return engine.closing_ || engine.first_.load(std::memory_order_relaxed) ||
+                       (!engine.groups_ && !engine.pending_.empty());
+            });
         if (engine.closing_) return false;
         if (engine.groups_) return true;
         for (int i = 0; i < engine.limits_.slots; ++i) {
@@ -252,7 +283,7 @@ struct Engine::Worker {
         cancelled.clear();
     }
 
-    bool schedule() {
+    bool submit_batch() {
         auto& f = ring[verification ? verification->next() : frames.next()];
         plan(f);
         bool launch_prompt = prefill && prefill->empty() && !prompt.rows.empty();
@@ -270,6 +301,9 @@ struct Engine::Worker {
     void run() noexcept {
         try {
             while (!engine.closing_) {
+                // One continuation per turn keeps a self-rescheduling chain
+                // from starving device progress or request admission.
+                if (auto* task = engine.pop_control()) task->complete(true);
                 if (prefill && prefill->poll()) {
                     prompt.rows.clear();
                     prompt.select.clear();
@@ -277,12 +311,14 @@ struct Engine::Worker {
                 // Fill the window before checking the oldest token on the CPU.
                 if (!(verification ? verification->full() : frames.full())) {
                     if (!admit()) break;
-                    if (schedule()) {
+                    if (submit_batch()) {
                         cancel_waiting();
                         continue;
                     }
                 }
-                if (!(verification ? verification->poll() : frames.poll())) std::this_thread::yield();
+                if (!(verification ? verification->poll() : frames.poll()) &&
+                    !engine.first_.load(std::memory_order_relaxed))
+                    std::this_thread::yield();
             }
         } catch (...) {
             std::lock_guard lock(engine.mutex_);
@@ -301,6 +337,8 @@ struct Engine::Worker {
             std::lock_guard lock(engine.mutex_);
             engine.pending_.swap(waiting);
         }
+        while (auto* task = engine.pop_control())
+            task->complete(false);
         auto complete = [&](Job* j) {
             if (engine.failed_)
                 j->error(engine.failed_);
