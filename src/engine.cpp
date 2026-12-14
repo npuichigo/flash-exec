@@ -1,5 +1,6 @@
 #include "flash/engine.hpp"
 #include "flash/frames.hpp"
+#include "verification.hpp"
 #include <memory>
 
 namespace flash {
@@ -66,6 +67,7 @@ struct Engine::Worker {
     std::vector<Job*> cancelled;
     Frame ring[max_frames], prompt;
     Window frames;
+    std::optional<VerificationWindow<Worker>> verification;
     std::optional<Window> prefill;
 
     Worker(Inbox& e, Runner& r)
@@ -74,44 +76,78 @@ struct Engine::Worker {
         cancelled.reserve(e.max_pending_);
         for (int i = 0; i < e.limits_.depth; ++i)
             ring[i].reserve(e.limits_);
+        if (auto* check = r.verification()) verification.emplace(r, *check, *this, e.limits_.depth);
         if (auto* other = r.prompt_runner()) {
             prefill.emplace(*other, 1, Readback{*this});
             prompt.reserve(e.limits_);
         }
     }
 
-    void retire(Batch f, Samples tokens) {
-        if (tokens.size() != f.select.size()) throw std::runtime_error("wrong token count");
-        // One lease per participating slot, including prompt-only chunks.
+    bool empty() const noexcept { return verification ? verification->empty() : frames.empty(); }
+
+    // If EOS is enabled or this block could fill a budget, let its readback
+    // decide whether to issue another verification. Fixed-length requests
+    // keep both frames in flight until the tail.
+    bool may_finish(Batch f, int width) const noexcept {
+        for (int i : f.select) {
+            const auto& slot = slots[f.rows[i].slot];
+            auto* job = slot.job;
+            const auto& r = job->request;
+            // Each outstanding block already accounts for its first token.
+            // The remaining tokens can bring this slot to the budget.
+            if (r.eos >= 0 || !r.stop_ids.empty() ||
+                r.max_new - job->issued <= 1LL * (width - 1) * slot.outstanding)
+                return true;
+        }
+        return false;
+    }
+
+    void retire_leases(Batch f) noexcept {
         int last = -1;
         for (auto row : f.rows) {
             if (row.slot != last) --slots[row.slot].outstanding;
             last = row.slot;
         }
-        for (size_t k = 0; k < tokens.size(); ++k) {
-            int t = tokens[k];
-            if (t < 0 || t >= engine.vocab_) throw std::runtime_error("invalid sampled token");
-            auto& slot = slots[f.rows[f.select[k]].slot];
-            auto& j = slot.job;
-            // A prior frame may have delivered EOS or a callback error.
-            // Its slot remains leased until all later work has retired.
-            if (!j) continue;
-            if (j->stopped()) {
-                if (!slot.outstanding) std::exchange(j, nullptr)->cancel();
-                continue;
-            }
-            j->output.push_back(t);
-            try {
-                if (j->request.on_token) j->request.on_token(t);
-            } catch (...) {
-                std::exchange(j, nullptr)->error(std::current_exception());
-                continue;
-            }
-            const auto& r = j->request;
-            if (t == r.eos || int(j->output.size()) == r.max_new ||
-                std::find(r.stop_ids.begin(), r.stop_ids.end(), t) != r.stop_ids.end())
-                std::exchange(j, nullptr)->value();
+    }
+
+    void deliver(Slot& slot, int token) {
+        auto& j = slot.job;
+        if (token < 0 || token >= engine.vocab_) throw std::runtime_error("invalid sampled token");
+        if (j->stopped()) {
+            if (!slot.outstanding) std::exchange(j, nullptr)->cancel();
+            return;
         }
+        j->output.push_back(token);
+        try {
+            if (j->request.on_token) j->request.on_token(token);
+        } catch (...) {
+            std::exchange(j, nullptr)->error(std::current_exception());
+            return;
+        }
+        const auto& r = j->request;
+        if (token == r.eos || int(j->output.size()) == r.max_new ||
+            std::find(r.stop_ids.begin(), r.stop_ids.end(), token) != r.stop_ids.end())
+            std::exchange(j, nullptr)->value();
+    }
+
+    void publish(Batch f, Samples tokens, std::span<const int> accepted, int width) {
+        for (size_t k = 0; k < f.select.size(); ++k) {
+            auto& slot = slots[f.rows[f.select[k]].slot];
+            // A previous frame can have ended the request already.
+            if (!slot.job) continue;
+            int count = accepted.empty() ? 1 : accepted[k];
+            // Planning already accounted for one token in this frame.
+            slot.job->issued += count - 1;
+            slot.job->position += count - 1;
+            for (int j = 0; j < count && slot.job; ++j)
+                deliver(slot, tokens[k * width + j]);
+        }
+    }
+
+    void retire(Batch f, Samples tokens) {
+        if (tokens.size() != f.select.size()) throw std::runtime_error("wrong token count");
+        retire_leases(f);
+        publish(f, tokens, {}, 1);
     }
 
     void release_finished() {
@@ -126,8 +162,7 @@ struct Engine::Worker {
 
     bool admit() {
         release_finished();
-        bool idle =
-            frames.empty() && std::none_of(slots.begin(), slots.end(), [](auto& s) { return s.job; });
+        bool idle = empty() && std::none_of(slots.begin(), slots.end(), [](auto& s) { return s.job; });
         std::unique_lock lock(engine.mutex_);
         if (idle)
             engine.changed_.wait(
@@ -194,7 +229,7 @@ struct Engine::Worker {
         }
     }
 
-    void start(Window& window, Frame& f, bool concurrent) {
+    void start(auto& window, Frame& f, bool concurrent) {
         if (engine.limits_.sampling.temperature > 0) {
             f.random_streams.clear();
             for (int selected : f.select)
@@ -218,11 +253,17 @@ struct Engine::Worker {
     }
 
     bool schedule() {
-        auto& f = ring[frames.next()];
+        auto& f = ring[verification ? verification->next() : frames.next()];
         plan(f);
         bool launch_prompt = prefill && prefill->empty() && !prompt.rows.empty();
-        if (launch_prompt) start(*prefill, prompt, !frames.empty() || !f.rows.empty());
-        if (!f.rows.empty()) start(frames, f, prefill && !prefill->empty());
+        if (launch_prompt) start(*prefill, prompt, !empty() || !f.rows.empty());
+        if (!f.rows.empty()) {
+            bool concurrent = prefill && !prefill->empty();
+            if (verification)
+                start(*verification, f, concurrent);
+            else
+                start(frames, f, concurrent);
+        }
         return launch_prompt || !f.rows.empty();
     }
 
@@ -234,14 +275,14 @@ struct Engine::Worker {
                     prompt.select.clear();
                 }
                 // Fill the window before checking the oldest token on the CPU.
-                if (!frames.full()) {
+                if (!(verification ? verification->full() : frames.full())) {
                     if (!admit()) break;
                     if (schedule()) {
                         cancel_waiting();
                         continue;
                     }
                 }
-                if (!frames.poll()) std::this_thread::yield();
+                if (!(verification ? verification->poll() : frames.poll())) std::this_thread::yield();
             }
         } catch (...) {
             std::lock_guard lock(engine.mutex_);
@@ -252,7 +293,10 @@ struct Engine::Worker {
 
     void shutdown() noexcept {
         if (prefill) prefill->shutdown(engine.failed_);
-        frames.shutdown(engine.failed_);
+        if (verification)
+            verification->shutdown(engine.failed_);
+        else
+            frames.shutdown(engine.failed_);
         {
             std::lock_guard lock(engine.mutex_);
             engine.pending_.swap(waiting);

@@ -44,6 +44,21 @@ struct Batch {
 };
 using Samples = std::span<const int>;
 
+// Optional second completion of a speculative decode. launch() queues both
+// branches. poll() provides the verifier's padded, row-major token IDs.
+// Only the accepted prefix of each row is valid. The slot remains leased
+// until the GPU state update has also completed. A runner with lookahead
+// tracks the exact position on device and provides scratch space for the
+// tentative tail. Row::position only counts confirmed tokens plus one per
+// outstanding verification. A separate prompt_runner returns ordinary IDs.
+struct Verification {
+    virtual ~Verification() = default;
+    virtual int width() const noexcept = 0;
+    virtual std::span<const int> accepted(int frame) const noexcept = 0;
+    virtual bool state_ready(int frame) = 0;
+    virtual bool check_before_launch() const noexcept { return true; }
+};
+
 // One submitting thread. Device state changes in launch order. Inputs are
 // borrowed until completion; results live until this frame index is reused.
 struct Runner {
@@ -56,6 +71,7 @@ struct Runner {
     // Optional independent lane. The parent admits and owns all slots.
     // The child shares weights, feedback and KV, with separate scratch.
     virtual Runner* prompt_runner() noexcept { return nullptr; }
+    virtual Verification* verification() noexcept { return nullptr; }
     virtual void launch(int frame, Batch input) = 0;
     virtual std::optional<Samples> poll(int frame) = 0;
     // Only for shutdown and faults. No more launches after this call.
