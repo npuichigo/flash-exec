@@ -16,7 +16,7 @@ python3 "$r/summary.py" | diff -u "$r/summary.csv" -
 python3 tools/compare_serving.py "$r"/reports/qwen3-0.6b/scale-64/*.json
 ```
 
-The checkout contains 166 reports covering 545 passes, per-question outcomes,
+The checkout contains 193 reports covering 626 passes, per-question outcomes,
 first-disagreement summaries and completion hashes. The much larger
 companion NPZ files contain generated IDs, predictions, labels and
 delivery timestamps. These stay outside Git. A fresh run produces the
@@ -122,6 +122,34 @@ python tools/math_sweep.py "${base[@]}" --clients 64 --warmup 1 --arrival-rate 1
 Use the 0.8B export, a CUDA build with benchmarks and the same test split.
 For all engines use fresh output paths and matching environments.
 
+### Load sweep
+
+Use the same limits at every client count. Use `--draft-tokens` of 0 and 1
+for all three engines. Also run 6 for vLLM, 5 for SGLang and the additional
+Flash Exec case with one draft and `--draft-vocab 32768`. This last case is
+`flash-1s` in the reports. Each process warms twice with the first 64
+questions at a 64-token cap and measures three full passes. Set
+`OMP_NUM_THREADS=2` for vLLM. Leave Qwen3 tuning variables unset.
+
+```bash
+engine=flash
+draft=1
+out=build/check/load
+mkdir -p "$out"
+for n in 8 32 64; do
+  python tools/math_sweep.py "$engine" --qwen35 --model "$Q35" --data "$data" \
+    --weights "$WEIGHTS" --lib build/gpu/stream.so --slots 64 --clients "$n" \
+    --context 1020 --rows 8192 --seed 1493 --draft-tokens "$draft" \
+    --warmup 2 --repeat 3 --out "$out/$n-$engine-$draft.json"
+done
+```
+
+The original sweep used one GPU per client count with fresh processes in
+different orders. One process per point leaves some order sensitivity.
+The smaller study below used a different warmup and included waves.
+
+### Eight-slot comparisons
+
 ```bash
 engine=flash
 draft=1
@@ -174,6 +202,7 @@ cover the later Qwen3.5 scheduling runs. Native comparisons use the
 and [client limit](https://github.com/npuichigo/flash-exec/commit/b151394)
 replays. The Qwen3 scale series used
 [per-engine options](https://github.com/npuichigo/flash-exec/commit/a2ad0c0).
-The readback study used the [copy stream control](https://github.com/npuichigo/flash-exec/commit/3f8d865).
+The readback and Qwen3.5 load studies used the
+[copy stream control build](https://github.com/npuichigo/flash-exec/commit/3f8d865).
 Compare alternatives within a series. Changes between series also
 include GPU, process launch order and other work on the host.
