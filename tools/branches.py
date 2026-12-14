@@ -263,7 +263,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lib", type=Path, default=Path("build/stdexec/paired.so"))
+    parser.add_argument("--lib", type=Path, default=Path("build/paired.so"))
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--dit", type=Path, required=True)

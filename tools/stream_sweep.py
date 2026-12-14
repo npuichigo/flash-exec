@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import itertools
 import json
-import os
 from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -14,15 +13,8 @@ from time import perf_counter
 import numpy as np
 from tokenizers import Tokenizer
 
-from bench import workload
+from bench import flash_settings, workload
 from flash_stream import FlashStream, Qwen35
-
-
-def flash_settings():
-    names = ("ATTENTION", "BACKEND", "BUCKETS", "FA3_DECODE", "FAST", "FULL_PREFILL",
-             "GQA", "GRAPHS", "KV_TOKENS", "MMA", "OPS", "PACK", "PHASE_FIXED",
-             "PHASE_SMS", "PRIORITY", "SEPARATE", "TUNE_GEMM", "XQA")
-    return {k: os.environ[k] for k in ("FLASH_" + s for s in names) if k in os.environ}
 
 
 def qwen35_options(args):
