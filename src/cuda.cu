@@ -6,6 +6,7 @@
 #endif
 #ifdef FLASH_HOPPER
 #include "flash/paged.hpp"
+#include "capture.cuh"
 #include <cublasLt.h>
 #include <cuda_runtime.h>
 namespace flash {

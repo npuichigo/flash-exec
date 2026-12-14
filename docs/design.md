@@ -140,6 +140,14 @@ each width. These ten possible shapes are independent of the 16 entries
 for exact prefill sizes. Setting `Options::buckets` to false disables
 both mixed and decode padding.
 
+**Independent attention branches.** Once the layer has written its keys
+and values, the two sets of rows can read them concurrently. During
+[stream capture](../src/capture.cuh) the FlashInfer path records both
+branches from that common producer. The output projection depends on
+both completions. CUDA can run them together. This uses the existing
+stream and adds no events, workers or host waits. With graphs disabled,
+the same calls execute in stream order.
+
 **Application composition.** In [first-token](../examples/first_token.cpp),
 `let_value` starts a dependent generation at the first token and
 `when_all` joins it with collection of the remaining tokens. In

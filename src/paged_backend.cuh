@@ -234,7 +234,10 @@ struct PagedBackend {
             return;
         }
 #endif
-        if (mixed || splits > 1) {
+        auto prompts = [&] {
+            check(paged_prefill(tmp, k, v, out, n, s.kv_heads, table, plan, schedule, res.stream));
+        };
+        auto previous = [&] {
             int count = std::min(n, l.slots);
             if (sharing == 4)
                 decode<4>(count, tmp, k, v, out, rows);
@@ -242,6 +245,15 @@ struct PagedBackend {
                 decode<2>(count, tmp, k, v, out, rows);
             else
                 decode<1>(count, tmp, k, v, out, rows);
+        };
+        if (mixed && !fa3) {
+            // Both read the KV updates from prepare_pages. The page reducer
+            // writes the leading decode rows and FlashInfer writes the rest.
+            capture::independent(res.stream, prompts, previous);
+            return;
+        }
+        if (mixed || splits > 1) {
+            previous();
             if (!mixed) return;
         }
 #ifdef FLASH_FA3
@@ -252,7 +264,7 @@ struct PagedBackend {
         }
 #endif
         if (splits == 0)
-            check(paged_prefill(tmp, k, v, out, n, s.kv_heads, table, plan, schedule, res.stream));
+            prompts();
         else if (splits == 1)
             res.launch<decode_short>(n * s.heads, 256, tmp, k, v, out, rows, map, s.heads);
     }
