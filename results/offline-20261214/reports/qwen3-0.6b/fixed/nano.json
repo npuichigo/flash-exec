@@ -1,0 +1,368 @@
+{
+  "engine": "nano",
+  "model": "qwen3_0_6b",
+  "dtype": "bfloat16",
+  "tp": 1,
+  "temperature": 0,
+  "prefix_cache": false,
+  "batch": 8,
+  "context": 2048,
+  "warmup": 5,
+  "repeat": 10,
+  "version": "0.2.0",
+  "adapted": "token IDs, reset prefix index, greedy argmax",
+  "results": {
+    "64x1": {
+      "input_tokens": 512,
+      "output_tokens": 8,
+      "workload_sha256": "3f6f603c6ef4741d31b786515b1098876c0387997bbc8e6c5c8d59cf52127ada",
+      "completion_sha256": [
+        "8302149d2f391b8c57263b6ec97a8631dabff119f2384951c93e7d3f747d5763"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris",
+        " Tokyo",
+        " Rome",
+        " Berlin",
+        " Ottawa",
+        " Madrid",
+        " Beijing",
+        " Sydney"
+      ],
+      "median_batch_ms": 19.458977971225977,
+      "output_tokens_s": 411.1212835447788,
+      "seconds": [
+        0.01974514697212726,
+        0.01853456092067063,
+        0.018417587969452143,
+        0.018069112091325223,
+        0.020595945068635046,
+        0.021007796982303262,
+        0.02063328493386507,
+        0.02021987398620695,
+        0.019172808970324695,
+        0.016837312025018036
+      ]
+    },
+    "512x1": {
+      "input_tokens": 4096,
+      "output_tokens": 8,
+      "workload_sha256": "e28060c2de62fe827110178b474bf1d7ae2dcbb9a7472d7b3491901c078c276f",
+      "completion_sha256": [
+        "8302149d2f391b8c57263b6ec97a8631dabff119f2384951c93e7d3f747d5763"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris",
+        " Tokyo",
+        " Rome",
+        " Berlin",
+        " Ottawa",
+        " Madrid",
+        " Beijing",
+        " Sydney"
+      ],
+      "median_batch_ms": 21.7172050033696,
+      "output_tokens_s": 368.37152841531565,
+      "seconds": [
+        0.021700459998100996,
+        0.021661235950887203,
+        0.02039888291619718,
+        0.022321903961710632,
+        0.02190135803539306,
+        0.021733950008638203,
+        0.02182911802083254,
+        0.021737958071753383,
+        0.021598775987513363,
+        0.02148317196406424
+      ]
+    },
+    "1024x1": {
+      "input_tokens": 8192,
+      "output_tokens": 8,
+      "workload_sha256": "c517d7363231313c865ed6f2c24b848566f52add384ce7e4e8cdc83402f91297",
+      "completion_sha256": [
+        "8302149d2f391b8c57263b6ec97a8631dabff119f2384951c93e7d3f747d5763"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris",
+        " Tokyo",
+        " Rome",
+        " Berlin",
+        " Ottawa",
+        " Madrid",
+        " Beijing",
+        " Sydney"
+      ],
+      "median_batch_ms": 24.695013533346355,
+      "output_tokens_s": 323.9520395158877,
+      "seconds": [
+        0.024367277044802904,
+        0.024671609979122877,
+        0.024323223042301834,
+        0.024600331904366612,
+        0.027516606030985713,
+        0.02483899798244238,
+        0.024805416935123503,
+        0.02488112193532288,
+        0.024504955974407494,
+        0.024718417087569833
+      ]
+    },
+    "64x32": {
+      "input_tokens": 512,
+      "output_tokens": 256,
+      "workload_sha256": "80fc285792601979bc29108751ab503551682ccf18d92788f7ffb151208cc34c",
+      "completion_sha256": [
+        "083262a84b6c0308b0efd42f0f973c3671cdde5db46dc3f78738009f2650c26c"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris. The capital of Italy is Rome. The capital of",
+        " Tokyo. The capital of India is New Delhi. The capital",
+        " Rome. The capital of France is Paris. The capital of",
+        " Berlin. The capital of France is Paris. The capital of",
+        " Ottawa. The capital of France is Paris. The capital of",
+        " Madrid. The capital of France is Paris. The capital of",
+        " Beijing. The capital of India is New Delhi. The capital",
+        " Sydney. The capital of India is New Delhi. The capital"
+      ],
+      "median_batch_ms": 72.82384706195444,
+      "output_tokens_s": 3515.3320008239825,
+      "seconds": [
+        0.0726891360245645,
+        0.07288483693264425,
+        0.0733624059939757,
+        0.0728195869596675,
+        0.07282566709909588,
+        0.07282455207314342,
+        0.07280111906584352,
+        0.07260736403986812,
+        0.07293260307051241,
+        0.07282314205076545
+      ]
+    },
+    "64x128": {
+      "input_tokens": 512,
+      "output_tokens": 1024,
+      "workload_sha256": "805cade0b8f2e2f4d7b6d6b8ee3104d59b42fc345a40e0ce677708f2525e6c39",
+      "completion_sha256": [
+        "66839f1415c6dc2a8f8535c679f233d63378d3a298d7f25cf4bc80d421abe251"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris. The capital of Italy is Rome. The capital of",
+        " Tokyo. The capital of India is New Delhi. The capital",
+        " Rome. The capital of France is Paris. The capital of",
+        " Berlin. The capital of France is Paris. The capital of",
+        " Ottawa. The capital of France is Paris. The capital of",
+        " Madrid. The capital of France is Paris. The capital of",
+        " Beijing. The capital of India is New Delhi. The capital",
+        " Sydney. The capital of India is New Delhi. The capital"
+      ],
+      "median_batch_ms": 236.99167754966766,
+      "output_tokens_s": 4320.826834880709,
+      "seconds": [
+        0.23674496402963996,
+        0.2368785310536623,
+        0.23343435197602957,
+        0.23928549292031676,
+        0.23702330607920885,
+        0.2369557280326262,
+        0.23737091897055507,
+        0.2373064870480448,
+        0.23753378505352885,
+        0.23696004902012646
+      ]
+    },
+    "1024x128": {
+      "input_tokens": 8192,
+      "output_tokens": 1024,
+      "workload_sha256": "7e5ba1c4f99c5fa31bfc051e37dc678a81051299c247e4458aaff18e72f23a98",
+      "completion_sha256": [
+        "5fbf79165d99edeb7a3085ee2bbe0b9f444bf6d7e47241eb21b0ec5ce5295fbf"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris. Facts about world geography. Facts about world geography.",
+        " Tokyo. Facts about world geography. Facts about world geography.",
+        " Rome. Facts about world geography. Facts about world geography.",
+        " Berlin. Facts about world geography. Facts about world geography.",
+        " Ottawa. Facts about world geography. Facts about world geography.",
+        " Madrid. Facts about world geography. Facts about world geography.",
+        " Beijing. Facts about world geography. Facts about world geography.",
+        " Sydney. Facts about world geography. Facts about world geography."
+      ],
+      "median_batch_ms": 283.6713374708779,
+      "output_tokens_s": 3609.8113018031836,
+      "seconds": [
+        0.28219278797041625,
+        0.2886712490580976,
+        0.3027857969282195,
+        0.28338958509266376,
+        0.28128172003198415,
+        0.31059564696624875,
+        0.3151278210571036,
+        0.28340776392724365,
+        0.28083324001636356,
+        0.2839349110145122
+      ]
+    },
+    "64x512": {
+      "input_tokens": 512,
+      "output_tokens": 4096,
+      "workload_sha256": "caf26c1f059a528ab0f798094ed552664bb8c4571de81fab0bfd994785338ede",
+      "completion_sha256": [
+        "9c995f7a4102188d2dd6c16716b49e40b403aca6bb5b252fc6e6f17adfe3a4ed"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris. The capital of Italy is Rome. The capital of",
+        " Tokyo. The capital of India is New Delhi. The capital",
+        " Rome. The capital of France is Paris. The capital of",
+        " Berlin. The capital of France is Paris. The capital of",
+        " Ottawa. The capital of France is Paris. The capital of",
+        " Madrid. The capital of France is Paris. The capital of",
+        " Beijing. The capital of India is New Delhi. The capital",
+        " Sydney. The capital of India is New Delhi. The capital"
+      ],
+      "median_batch_ms": 955.6463360204361,
+      "output_tokens_s": 4286.104435932676,
+      "seconds": [
+        0.9696594300912693,
+        0.9552768419962376,
+        0.946359804016538,
+        0.9560247369809076,
+        0.9555734880268574,
+        0.9527397830970585,
+        0.9549952880479395,
+        0.9886380350217223,
+        0.956686143996194,
+        0.9557191840140149
+      ]
+    },
+    "1024x512": {
+      "input_tokens": 8192,
+      "output_tokens": 4096,
+      "workload_sha256": "c71a41105c8f23be59f2cb84d320cbebf1896caf4818016edc23fd0867f54e55",
+      "completion_sha256": [
+        "a0a0932bf70a1f0bbe7170295405a78773bfdfb3c3cc5ef3939837010620112f"
+      ],
+      "fact_hits": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "first_words": [
+        " Paris. Facts about world geography. Facts about world geography.",
+        " Tokyo. Facts about world geography. Facts about world geography.",
+        " Rome. Facts about world geography. Facts about world geography.",
+        " Berlin. Facts about world geography. Facts about world geography.",
+        " Ottawa. Facts about world geography. Facts about world geography.",
+        " Madrid. Facts about world geography. Facts about world geography.",
+        " Beijing. Facts about world geography. Facts about world geography.",
+        " Sydney. Facts about world geography. Facts about world geography."
+      ],
+      "median_batch_ms": 1071.8000644119456,
+      "output_tokens_s": 3821.6082793830706,
+      "seconds": [
+        1.0724242898868397,
+        1.0711758389370516,
+        1.0733503110241145,
+        1.0698942739982158,
+        1.0651022200472653,
+        1.0957365449285135,
+        1.1057700540404767,
+        1.0729842310538515,
+        1.0677511179819703,
+        1.0630383760435507
+      ]
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "engine": "mini",
+  "model": "Qwen3-4B",
+  "dtype": "bfloat16",
+  "tp": 1,
+  "temperature": 0,
+  "prefix_cache": false,
+  "batch": 256,
+  "context": 2048,
+  "warmup": 2,
+  "repeat": 3,
+  "version": "0.1.0",
+  "adapted": "token IDs, naive cache, keep terminal EOS",
+  "results": {
+    "mixed": {
+      "input_tokens": 142827,
+      "output_tokens": 133966,
+      "workload_sha256": "199c6f016a1bff739fe399ef430e2e67b723ccc922222a34259e5aaa10a10243",
+      "completion_sha256": [
+        "7cd9a7f95a12fb05d2b6dc57ddc785d31bc2f4b5d1302464695e0ed4d0e1ed7a"
+      ],
+      "fact_hits": null,
+      "first_words": null,
+      "median_batch_ms": 13281.599664012901,
+      "output_tokens_s": 10086.58620866182,
+      "seconds": [
+        13.288187628961168,
+        13.229295758996159,
+        13.281599664012901
+      ]
+    }
+  }
+}
