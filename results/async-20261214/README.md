@@ -23,6 +23,8 @@ first token.
 
 ## GPU work
 
+* [Overlapping attention](attention/graphs/README.md) saved 5.63 µs per mixed layer on Qwen3-0.6B.
+
 * [Paged KV and attention](attention/README.md) covers FlashInfer,
   FlashAttention 3 and XQA. The application keeps the same sender graph
   across provider choices.

@@ -1,5 +1,7 @@
 # Paged attention on H100
 
+[Compare serial and parallel attention in one CUDA Graph.](graphs/README.md)
+
 The same Qwen3 sender graph can use different BF16 attention kernels.
 The engine still owns admission, page leases and token delivery.
 FlashInfer prefill and FlashExec decode are the Hopper defaults.
