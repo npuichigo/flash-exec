@@ -1,0 +1,198 @@
+# Running Flash Exec
+
+Flash Exec is a C++20 library for local inference. Its public interface
+takes token IDs. Use the tokenizer and chat template that belong to your
+checkpoint. The engine runs in your process and owns one progress thread.
+The Python adapter is optional.
+
+[Build and install](../cmake/README.md) · [How the engine works](design.md) · [Examples](../examples/) · [Measurements](https://github.com/npuichigo/flash-exec/tree/main/results)
+
+## Try the scheduler on CPU
+
+From the repository root on Linux, use CMake 3.24+ and a recent C++
+compiler. The default build fetches a pinned, digest-checked copy of
+[NVIDIA/stdexec](https://github.com/NVIDIA/stdexec/tree/3251827c2d6366e638820bbdf811eb71d02755db).
+There are also [package, checkout and offline options](../cmake/README.md#getting-stdexec).
+
+```sh
+cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cpu -j4
+ctest --test-dir build/cpu --output-on-failure
+build/cpu/first-token
+build/cpu/first-token --fail
+build/cpu/async-decode --await
+```
+
+The examples above run the real scheduler with a deterministic
+[counter](../examples/count_up.hpp) in place of a model. The first reply
+is `11 12 13 14`. The follow-up uses 11 and produces `12 13`. With
+`--fail`, an invalid prompt prevents the follow-up from starting.
+The last command submits two steps before it awaits the first readback.
+
+## Generate tokens on an H100
+
+Start with a local BF16 Qwen3-0.6B snapshot. Export needs PyTorch, NumPy
+and safetensors. The Hopper build also needs the FlashInfer headers,
+a CUDA toolkit with cuBLAS and a compatible host compiler. We tested
+CUDA 12.8. Use a fresh directory when changing backends.
+
+```sh
+export QWEN3=/path/to/Qwen3-0.6B
+mkdir -p build
+python3 tools/export.py "$QWEN3" build/qwen.fxq
+python3 -m pip install flashinfer-python==0.7.4
+FI=$(python3 -c 'import importlib.util as u, pathlib as p; print(p.Path(u.find_spec("flashinfer").origin).parent / "data")')
+cmake -S . -B build/gpu -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BACKEND=hopper -DCMAKE_CUDA_ARCHITECTURES=90 \
+  -DFLASH_EXEC_FLASHINFER_ROOT="$FI" \
+  -DFLASH_EXEC_TEST_WEIGHTS="$PWD/build/qwen.fxq"
+cmake --build build/gpu -j4
+ctest --test-dir build/gpu --output-on-failure
+build/gpu/stream-tokens build/qwen.fxq
+build/gpu/async-decode --await build/qwen.fxq
+```
+
+The runtime reads the packed weights directly. The same exporter handles
+the tested 1.7B and 4B Qwen3 checkpoints. For a CUDA build with contiguous
+KV and no optional kernel providers, see the [CUDA instructions](../cmake/README.md#cuda-and-real-model-checks).
+The default CPU build also provides a Qwen3 reference backend.
+
+### Command line
+
+```sh
+printf '2 785 6722 315 9625 374\n2 785 6722 315 9856 374\n\n' |
+  build/gpu/flash-exec build/qwen.fxq 8 2048 512
+```
+
+The three limits are concurrent slots, context per slot and input rows
+per step. Each line starts with the requested output length followed by
+prompt IDs. A blank line or EOF submits the group. The process emits
+one JSON object per request in input order. `ids` holds the generated
+tokens and `ms` gives cumulative times since group submission. Keep stdin
+open to send more groups. This interface generates fixed lengths. Use
+the streaming APIs for online arrivals and stop tokens.
+
+### C++ embedding
+
+Link [FlashExec::qwen](../cmake/README.md#use-the-installed-library).
+Start a separate sender on each arrival. For example, this coroutine
+collects the tokens of one request and can run alongside other work.
+
+```cpp
+#include <flash/inference.hpp>
+
+stdexec::task<flash::Tokens> reply(flash::Engine& engine, flash::Request request) {
+    auto stream = engine.stream(std::move(request));
+    flash::Tokens result;
+    while (auto id = co_await stream.next())
+        result.push_back(*id);
+    co_return result;
+}
+```
+
+For a complete reply in one value, use `engine.generate(request)`.
+[stream-tokens](../examples/stream_tokens.cpp) starts two independent
+coroutines and waits once at the application boundary.
+[choose-city](../examples/composed.cpp) uses the results of two requests
+to construct a third. For a finite dataset,
+[generate_n](../include/flash/continuous.hpp) refills up to a chosen
+number of concurrent clients as their replies finish.
+
+* Keep the engine alive for the duration of the work. Keep at most one
+  `next()` outstanding per stream. The first read starts generation.
+  A successful read holds an ID or an empty optional at end of stream.
+  Destruction requests cancellation of an unfinished stream.
+* A nonempty prompt needs `prompt.size() + max_new - 1 <= context` and
+  a positive output budget. EOS and additional stop IDs are inclusive.
+  Invalid requests and queue overflow report errors. Cancellation has
+  its own stopped channel.
+* `Request::on_token` runs on the worker. Keep it short. Move expensive
+  work with `stdexec::continues_on`. Blocking on the same worker or
+  destroying the engine from one of its callbacks can deadlock.
+
+### Python streaming
+
+Run this from the repository root on Linux using an asyncio loop with
+file descriptor support. The native adapter groups requests ready in
+one event loop turn. It wakes the loop through an eventfd.
+
+```python
+import asyncio
+from tools.flash_stream import FlashStream
+
+async def main():
+    with FlashStream("build/gpu/stream.so", "build/qwen.fxq", slots=8,
+                     rows=512, poll_us=50) as engine:
+        async for ids in engine.generate([785, 6722, 315, 9625, 374], 8,
+                                         stop_ids=[151645, 151643]):
+            print(ids)
+
+asyncio.run(main())
+```
+
+Each yield is a list. With `stream_interval=8`, the first token arrives
+alone, followed by groups of eight and any final partial group.
+Close an unfinished generator with `aclose()` to cancel it promptly.
+The native side reserves a cancelled ID until it has delivered the
+terminal event. See the [adapter](../tools/flash_stream.py) and its
+[cancellation tests](../tests/asyncio_adapter.py).
+
+### Qwen3.5 with multi-token prediction
+
+The supported 0.8B text decoder uses greedy BF16 decoding. The default
+verifies one proposed token against the full target vocabulary. The
+example below checks that the final reply is Paris.
+
+```sh
+export QWEN35=/path/to/Qwen3.5-0.8B
+python3 tools/export_qwen35.py "$QWEN35" build/qwen35.fxq
+cmake -S . -B build/gpu -DFLASH_EXEC_TEST_QWEN35="$PWD/build/qwen35.fxq"
+cmake --build build/gpu -j4
+ctest --test-dir build/gpu --output-on-failure
+build/gpu/choose-city build/qwen35.fxq
+```
+
+Use `flash::qwen35::load` or pass `qwen35=Qwen35()` to `FlashStream`.
+For the CLI, put `--qwen35` before the checkpoint. Follow the flag with
+`--no-mtp` to disable drafts, or `--draft-vocab 32768` to restrict the
+draft projection to the first 32,768 entries. This changes acceptance
+and can reduce throughput on some inputs. The target still checks all
+248,320 entries. Each slot reserves the full context, up to 8,188 tokens.
+
+## Choose runtime limits
+
+| Setting | Effect |
+| --- | --- |
+| `Limits::slots` | Maximum resident requests. Additional requests queue up to `max_pending`, 1,024 by default. |
+| `Limits::rows` | Total input tokens per step, at least the slot count. Long prompts are chunked. |
+| `Limits::depth` | Two frames allow one step of lookahead. One waits for readback before the next step. The CLI reads `FLASH_DEPTH`. |
+| `Limits::poll_us` | Zero yields and retries on a device miss. A positive value enables an interruptible wait in microseconds. The CLI reads `FLASH_POLL_US`. |
+| `Limits::sampling` | Zero temperature selects greedy decoding. On Hopper, Qwen3 also supports temperature, top-20 and top-p with a seed. Set `Request::random_stream` for independent streams. |
+
+For Qwen3 pass explicit [options](../include/flash/qwen_options.hpp)
+to `flash::qwen::load(checkpoint, limits, {})` for library defaults.
+Omitting the last argument reads [environment settings](../src/qwen_options.cpp).
+Qwen3.5 has its own [options](../include/flash/qwen35.hpp).
+
+* The Hopper backend uses FlashInfer prefill and paged decode. The KV
+  pool uses 256-token pages. A positive `FLASH_KV_TOKENS` must cover one
+  complete context after rounding down. Unset uses an automatic budget
+  and zero requests the full slot table.
+* Set `FLASH_GRAPHS=0` for eager execution or `FLASH_TRACE=1` for the CLI
+  region and scratch layout. `FLASH_COPY_STREAM=0` queues asynchronous
+  readback on the compute stream. For FA3 and XQA, see the
+  [provider builds](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/attention).
+* The [progress study](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/progress)
+  compares CPU time and token latency at 0 and 50 microseconds. GPU
+  completion is observed on the next poll. New submissions, pending
+  cancellation and shutdown can interrupt a wait.
+
+## Scope and open checks
+
+This is a single-device inference library. An HTTP server, distributed
+execution and shared prefix caching are outside the current scope.
+Greedy BF16 output can vary with batching and kernel choice. Compare task
+scores along with speed. On H100 the default BF16 path still produces a
+Compute Sanitizer `initcheck` warning after cuBLAS. The
+[standalone reproducer](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/diagnostics)
+also triggers it with all output values correct. The cause remains open.
