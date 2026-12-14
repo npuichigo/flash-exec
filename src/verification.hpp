@@ -38,7 +38,7 @@ template <class Sink> class VerificationWindow {
             checked = true;
         }
 
-#ifndef FLASH_DIRECT
+#if !defined(FLASH_DIRECT) && !defined(FLASH_EXEC_MANUAL_VERIFICATION)
         FrameQueue<Source, Batch, Samples> events{source};
         struct Finish {
             using receiver_concept = ex::receiver_tag;
