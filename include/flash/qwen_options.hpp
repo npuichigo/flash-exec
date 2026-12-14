@@ -22,7 +22,7 @@ struct Options {
     // Hopper. An empty budget uses available memory, zero reserves the entire
     // slot table. Positive budgets are in tokens rounded down to whole pages.
     std::optional<int> kv_tokens;
-    bool buckets = true;
+    bool buckets = true; // group decode batches and mixed FlashInfer prompts for graph reuse
     bool pack = true;
     bool separate = true;
     int sharing = 4; // maximum query heads sharing each KV read

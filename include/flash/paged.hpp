@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -51,6 +52,15 @@ struct Pages {
 // single slot. The KV prefix may have been prepared in an earlier frame.
 struct PrefillPlan {
     static constexpr int tile = 128;
+
+    // Mixed prefill on Hopper. Ten possible widths per runner, including
+    // the final bucket if the configured row limit cuts it short.
+    static constexpr std::optional<int> mixed_bucket(int rows, int limit) {
+        if (rows <= 64 || rows > 512 || rows > limit) return std::nullopt;
+        int step = rows <= 256 ? 32 : 64;
+        return std::min(limit, (rows + step - 1) / step * step);
+    }
+
     struct Tile {
         int index, start, slot, length, prefix;
         int cost() const { return prefix - length + std::min(length, (index + 1) * tile); }
