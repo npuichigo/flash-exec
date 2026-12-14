@@ -159,3 +159,35 @@ Rate measurements include the initial ramp and final drain. At low
 load, the arrival rate limits throughput. At high load, inspect queue
 delay and latency alongside correct answers per second. Results describe
 a finite trace. An overloaded run cannot establish a steady-state rate.
+
+## Investigate different greedy answers
+
+Run [compare_prefixes.py](../tools/compare_prefixes.py) on a pair of
+saved JSON and NPZ reports with the same snapshot, tokenized questions,
+stop IDs and output cap. For example, pass the reports from two Qwen3.5
+runs and their common model directory.
+
+```bash
+python tools/compare_prefixes.py build/flash.json build/vllm.json \
+  --model "$MODEL" --data build/test.jsonl --index 0 --out build/prefixes.json
+```
+
+The tool verifies the token hashes, reconstructs the prompts and rescores
+each pass. For each different response it finds the first unequal token.
+The two decoders had the same history up to this point. A fresh BF16
+Transformers forward pass on CUDA scores both choices against that history.
+The reference uses eager attention without a KV cache. Qwen3.5 uses the
+text decoder and excludes the draft head. We tested Transformers 5.19.0.
+
+* `left_only` and `right_only` count questions answered correctly by just
+  one engine. Their difference gives the net score difference.
+* `at_maximum` counts choices that share the highest reference logit.
+  `tied_at_maximum` counts positions where both choices reach it.
+  A choice is in the top five if fewer than five logits exceed its score.
+* Each gap is the best reference logit minus the logit for the chosen ID.
+  All these statistics use only first differences. A small gap indicates
+  a close decision in this reference. Later tokens, after the two histories
+  diverge, receive no score in this diagnostic.
+
+Use matching checkpoints even when different model sizes share a tokenizer.
+The prompt digest alone cannot identify the weights.
