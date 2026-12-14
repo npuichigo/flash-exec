@@ -74,3 +74,24 @@ Provide one nondecreasing integer offset in microseconds per prompt. Zero marks 
 * `due_us` is the offered arrival. `start_us` records actual dispatch. `admit_us` records a successful reservation of `slot` on the engine thread. Subtract dispatch from admission for queue time and subtract arrival from the first token timestamp for user-visible time to first token in this in-process benchmark.
 
 On POSIX systems, build and run `bench-allocations` to count host C++ allocations for both paths. This executable replaces global allocation functions locally and uses a deterministic CPU runner, four output tokens and 80 µs between arrivals. Reported bytes sum requests to the allocator. They do not measure peak memory. One application that starts one operation per arrival has different allocation behavior from one that preallocates or pools all of its operations.
+
+## How much does slot refill matter?
+
+Use the same corpus and engine to compare two policies with a permanent backlog.
+
+```sh
+build/bench-replay --compare-refill 4 --qwen35 model.fxq prompts.ids 512 > pairs.jsonl
+```
+
+Each round times both policies, reversing the order each round. The harness warms up eight requests for up to 64 tokens, then exercises both policies on up to 32 prompts at the requested cap. It loads the model once. Use zero as a final argument to disable MTP, or omit `--qwen35` to test Qwen3.
+
+* **Continuous** exposes all the work to eight bounded clients. A completed client starts the next prompt immediately.
+* **Waves** supplies eight at a time. The last response in each group makes the next group eligible.
+
+Both use [the same coroutine](refill.hpp) and `generate_n<8>`. The main thread waits once per policy. An inline scheduler resumes the coroutine on the thread that finished the group. Request admission still runs on the engine scheduler. A wave barrier waits for replies. Both policies honor outstanding device work before reusing each slot.
+
+Each run adds `decode_steps` and `decode_rows` to the header. Their ratio is the mean number of real decode participants per launch, excluding prompt-only launches and graph padding. One MTP participant can produce more than one token. The reported sender size excludes the coroutine frame, so it cannot measure total storage.
+
+Each answer adds `admit_us`, `release_us` and `slot`. Use the maximum release time for the end of device leases. The reported wall time ends at reply completion. The benchmark waits for all leases before starting another run. Batch shapes can affect BF16 choices. Compare task scores and generated token counts alongside timing.
+
+This is a closed-loop ablation of continuous batching. vLLM also [reuses request slots](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/worker/gpu/states.py#L91-L135). Use the independent arrival mode above for queueing studies.

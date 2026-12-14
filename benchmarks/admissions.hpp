@@ -1,6 +1,8 @@
 #pragma once
 #include "flash/batch.hpp"
 #include <chrono>
+#include <semaphore>
+#include <stdexcept>
 #include <vector>
 
 namespace bench {
@@ -11,20 +13,54 @@ struct Admissions final : flash::Runner {
     struct Entry {
         Clock::time_point at;
         int slot;
+        Clock::time_point released{};
     };
     flash::Runner& model;
     std::vector<Entry> admitted;
-    Admissions(flash::Runner& gpu, size_t count) : model(gpu) { admitted.reserve(count); }
+    std::vector<size_t> active;
+    std::binary_semaphore drained{0};
+    size_t remaining{}, steps{}, rows{};
+
+    Admissions(flash::Runner& gpu, size_t count, size_t slots) : model(gpu), active(slots) {
+        admitted.reserve(count);
+    }
+    // Only the refill experiment measures release and decode occupancy.
+    // Release can follow the last reply when work ran ahead of an EOS.
+    void begin(size_t requests) {
+        admitted.clear();
+        remaining = requests;
+        steps = rows = 0;
+    }
+    void wait() {
+        if (!drained.try_acquire_for(std::chrono::seconds(30)))
+            throw std::runtime_error("slots still leased after the last reply");
+    }
     bool reserve(int i, int positions) override {
         if (!model.reserve(i, positions)) return false;
+        if (remaining) active[i] = admitted.size();
         admitted.push_back({Clock::now(), i});
         return true;
     }
-    void release(int i) noexcept override { model.release(i); }
+    void release(int i) noexcept override {
+        model.release(i);
+        if (remaining) {
+            admitted[active[i]].released = Clock::now();
+            if (!--remaining) drained.release();
+        }
+    }
     bool pack_prompts() const noexcept override { return model.pack_prompts(); }
     Runner* prompt_runner() noexcept override { return model.prompt_runner(); }
     flash::Verification* verification() noexcept override { return model.verification(); }
-    void launch(int id, flash::Batch b) override { model.launch(id, b); }
+    void launch(int id, flash::Batch b) override {
+        model.launch(id, b);
+        if (remaining) {
+            size_t n = 0;
+            for (auto& row : b.rows)
+                n += row.token == flash::Row::previous;
+            steps += n > 0;
+            rows += n;
+        }
+    }
     std::optional<flash::Samples> poll(int id) override { return model.poll(id); }
     void drain() noexcept override { model.drain(); }
 };
