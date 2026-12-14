@@ -14,6 +14,6 @@ foreach(path IN ITEMS cccl/libcudacxx/include cccl/cub cccl/thrust include cutla
                       cutlass/tools/util/include spdlog/include)
   target_include_directories(flash_hopper_kernels PRIVATE "${FLASH_EXEC_FLASHINFER_ROOT}/${path}")
 endforeach()
-target_sources(flash_qwen PRIVATE $<TARGET_OBJECTS:flash_hopper_kernels>)
-target_compile_definitions(flash_qwen PRIVATE FLASH_HOPPER)
+target_sources(flash_qwen PRIVATE src/sample.cu $<TARGET_OBJECTS:flash_hopper_kernels>)
+target_compile_definitions(flash_qwen PRIVATE FLASH_HOPPER FLASH_COMPOSE)
 target_link_libraries(flash_qwen PRIVATE CUDA::cuda_driver)
