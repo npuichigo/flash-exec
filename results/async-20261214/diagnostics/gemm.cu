@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <vector>
 
 using BF16 = __nv_bfloat16;
 constexpr int m = 8224, n = 16, k = 1024;
@@ -31,15 +32,17 @@ __global__ void compare(const BF16* data, int* wrong) {
 }
 
 int main(int argc, char** argv) {
-    bool poison = false, pedantic = false;
+    bool poison = false, pedantic = false, host = false;
     for (int i = 1; i < argc; ++i) {
         std::string_view arg(argv[i]);
         if (arg == "--poison")
             poison = true;
         else if (arg == "--pedantic")
             pedantic = true;
+        else if (arg == "--host")
+            host = true;
         else {
-            std::fprintf(stderr, "usage: gemm [--poison] [--pedantic]\n");
+            std::fprintf(stderr, "usage: gemm [--poison] [--pedantic] [--host]\n");
             return EXIT_FAILURE;
         }
     }
@@ -60,10 +63,18 @@ int main(int argc, char** argv) {
     CHECK(cudaMalloc(&x, sizeof(BF16) * n * k));
     CHECK(cudaMalloc(&y, sizeof(BF16) * m * n));
     CHECK(cudaMalloc(&wrong, sizeof(int)));
-    ones<<<blocks(m * k), threads, 0, stream>>>(w, m * k);
-    CHECK(cudaGetLastError());
-    ones<<<blocks(n * k), threads, 0, stream>>>(x, n * k);
-    CHECK(cudaGetLastError());
+    if (host) {
+        // Exercise the library and CUDA copies without launching any test kernels.
+        std::vector<BF16> input(m * k, __float2bfloat16(1.f));
+        CHECK(cudaMemcpyAsync(w, input.data(), sizeof(BF16) * m * k, cudaMemcpyHostToDevice, stream));
+        CHECK(cudaMemcpyAsync(x, input.data(), sizeof(BF16) * n * k, cudaMemcpyHostToDevice, stream));
+        CHECK(cudaStreamSynchronize(stream));
+    } else {
+        ones<<<blocks(m * k), threads, 0, stream>>>(w, m * k);
+        CHECK(cudaGetLastError());
+        ones<<<blocks(n * k), threads, 0, stream>>>(x, n * k);
+        CHECK(cudaGetLastError());
+    }
     if (poison) CHECK(cudaMemsetAsync(y, 0xff, sizeof(BF16) * m * n, stream));
     CHECK(cudaMemsetAsync(wrong, 0, sizeof(int), stream));
 
@@ -73,11 +84,20 @@ int main(int argc, char** argv) {
     CHECK(cublasGemmEx(blas, CUBLAS_OP_T, CUBLAS_OP_N, m, n, k, &alpha, w, CUDA_R_16BF, k, x,
                        CUDA_R_16BF, k, &beta, y, CUDA_R_16BF, m, compute,
                        CUBLAS_GEMM_DEFAULT_TENSOR_OP));
-    compare<<<blocks(m * n), threads, 0, stream>>>(y, wrong);
-    CHECK(cudaGetLastError());
+    if (!host) {
+        compare<<<blocks(m * n), threads, 0, stream>>>(y, wrong);
+        CHECK(cudaGetLastError());
+    }
     CHECK(cudaStreamSynchronize(stream));
-    int count;
-    CHECK(cudaMemcpy(&count, wrong, sizeof(int), cudaMemcpyDeviceToHost));
+    int count = 0;
+    if (host) {
+        std::vector<BF16> output(m * n);
+        CHECK(cudaMemcpy(output.data(), y, sizeof(BF16) * output.size(), cudaMemcpyDeviceToHost));
+        for (BF16 value : output)
+            count += __bfloat162float(value) != float(k);
+    } else {
+        CHECK(cudaMemcpy(&count, wrong, sizeof(int), cudaMemcpyDeviceToHost));
+    }
     int version;
     CHECK(cublasGetVersion(blas, &version));
     std::printf("cuBLAS %d, %d of %d results differ from %d\n", version, count, m * n, k);
