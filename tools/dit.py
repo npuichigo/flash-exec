@@ -215,7 +215,7 @@ def run(args):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", type=Path, required=True)
-    ap.add_argument("--lib", type=Path, default=Path("build/stdexec/graph-loop.so"))
+    ap.add_argument("--lib", type=Path, default=Path("build/graph-loop.so"))
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--steps", type=int, default=25)
     ap.add_argument("--label", type=int, default=1, help="ImageNet class, default goldfish")
