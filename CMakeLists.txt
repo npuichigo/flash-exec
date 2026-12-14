@@ -250,10 +250,10 @@ if(FLASH_EXEC_BUILD_TESTS)
   set(FLASH_EXEC_TEST_WEIGHTS "" CACHE FILEPATH "Optional Qwen3-0.6B FXQ checkpoint")
   if(FLASH_EXEC_TEST_WEIGHTS)
     if(TARGET bench-replay)
-      add_test(NAME replay-depth COMMAND bench-replay --depth 1 --poll-us 50 --limits 8 1024 256
-        --clients 3 --repeat 1 "${FLASH_EXEC_TEST_WEIGHTS}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen3.ids" 8)
-      set_tests_properties(replay-depth PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
-        PASS_REGULAR_EXPRESSION "\"poll_us\":50,\"depth\":1")
+      add_test(NAME replay-depth COMMAND "${CMAKE_COMMAND}"
+        "-DREPLAY=$<TARGET_FILE:bench-replay>" "-DWEIGHTS=${FLASH_EXEC_TEST_WEIGHTS}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/replay.cmake")
+      set_tests_properties(replay-depth PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
     endif()
     if(TARGET bench-pipeline)
       add_test(NAME pipeline COMMAND bench-pipeline "${FLASH_EXEC_TEST_WEIGHTS}"
