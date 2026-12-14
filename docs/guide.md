@@ -169,6 +169,11 @@ and can reduce throughput on some inputs. The target still checks all
 | `Limits::poll_us` | Zero yields and retries on a device miss. A positive value enables an interruptible wait in microseconds. The CLI reads `FLASH_POLL_US`. |
 | `Limits::sampling` | Zero temperature selects greedy decoding. On Hopper, Qwen3 also supports temperature, top-20 and top-p with a seed. Set `Request::random_stream` for independent streams. |
 
+Tune depth and the wait together. With two frames, device feedback lets
+the GPU keep working while the CPU waits for IDs. With one frame every
+late check can delay the next launch. The [H100 measurements](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/lookahead)
+compare CPU use, token gaps and throughput at 8 and 64 clients.
+
 For Qwen3 pass explicit [options](../include/flash/qwen_options.hpp)
 to `flash::qwen::load(checkpoint, limits, {})` for library defaults.
 Omitting the last argument reads [environment settings](../src/qwen_options.cpp).

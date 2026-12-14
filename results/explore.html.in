@@ -58,6 +58,8 @@ section {margin-top: 1.75rem}
 .table {overflow: auto; margin: .75rem 0}
 table {border-collapse: collapse; width: 100%; text-align: right; white-space: nowrap; font-size: .91rem}
 th, td {padding: .52rem .78rem; border-bottom: 1px solid var(--line)}
+th {white-space: normal; vertical-align: bottom; text-wrap: balance}
+td:first-child {white-space: normal}
 tr > :first-child {text-align: left; padding-left: .25rem; background: var(--ink); position: sticky; left: 0}
 td.active, th.active {color: var(--mint); font-weight: 650}
 tr:hover td {background: var(--panel)}
@@ -70,7 +72,7 @@ tr:hover td {background: var(--panel)}
 .score b {color: var(--text); font-size: 1.3rem}
 footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem}
 [hidden] {display: none}
-@media (max-width: 650px) {
+@media (max-width: 820px) {
   main {padding: 21px 16px}
   .measure {grid-template-columns: 1fr auto; gap: .3rem; padding: .4rem 0}
   .track {grid-column: 1 / -1; grid-row: 2}
@@ -122,7 +124,7 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
   </section>
   <section id="agreement">
     <h2>Did they solve the same questions?</h2>
-    <p>Compare two engines or two passes of the same engine on all 1,319 questions.</p>
+    <p>Choose any two configurations or passes and compare all 1,319 questions.</p>
     <div class="pair" id="choices"></div>
     <div id="match" aria-hidden="true"></div>
     <div id="legend"></div>
@@ -174,8 +176,11 @@ const studies = {
   readback: ["Readback", ["model"], ["good","first","last","tokens"],
     "Flash Exec with 64 clients. Depth two can start the next step before the host receives the current token. Copies run on either the compute stream or a dedicated stream.",
     "All cases retain GPU token feedback, CUDA Graphs, the same model kernels and the sender window. These six-pass trials isolate two scheduling choices."],
+  lookahead: ["Lookahead", ["panel","clients"], ["good","cores","tokens","first","gap","last"],
+    "Qwen3-0.6B with a native C++ client. With two frames the GPU can start the next step while the CPU waits for the sampled IDs. Compare one and two frames at the same wait after a missed poll.",
+    "Active polling yields between checks. An arrival or stop can end a timed wait early. Mean CPU cores include runtime helpers. The two experiments used different cards. Compare rows within one panel."],
   worker: ["Worker CPU", ["model","clients"], ["cores","good","first","last","tokens"],
-    "A native C++ client measures Flash Exec with active polling or an interruptible 50 µs wait after a missed poll. Qwen3.5 uses one draft token.",
+    "This earlier build compares active polling with an interruptible 50 µs wait after a missed poll. Qwen3.5 uses one draft token. For Qwen3 on the current build, choose Lookahead.",
     "Mean cores are total process CPU seconds divided by wall seconds. They include helper threads. The operating system may wake a thread late."],
   joint: ["Qwen + DiT", ["inputs","schedule"], ["total","start","gap"],
     "Generate 128 tokens for each of eight Qwen3-0.6B requests while producing one image with 25 DiT steps. Compare ordinary streams, two full-device green contexts and two fixed SM splits.",
@@ -242,6 +247,8 @@ function refresh(changed) {
     $("intro").textContent = "Qwen3-0.6B at 220 requests/s. Engine capacity stays at 128. This separate run changes the client limit while keeping SGLang’s prefill graphs at 64 slots. See SGLang graph slots for the 128-slot control."
   } else if (active.mode === "arrivals" && active.panel === "SGLang graph slots") {
     $("intro").textContent = "Keep 128 clients and 128 engine slots. Only the number of request slots in SGLang’s prefill graphs changes. Each setting ran twice in reverse order at 220 requests/s."
+  } else if (active.mode === "lookahead" && active.panel === "CUDA callback") {
+    $("intro").textContent = "A CUDA host function wakes the worker after readback. The 10 ms timeout is a fallback. The active and timed rows use the same benchmark build with the callback disabled."
   } else if (active.mode === "activity") {
     const note = {"Graph coverage":"Full uses full CUDA Graphs. Full + mixed also enables mixed chunks and covers 64 request slots. Flash Exec uses the earlier build in this sweep.",
       "Flash Exec changes":"One frame uses parallel attention with lookahead disabled. The other Flash Exec runs use two frames. The SGLang control uses full graphs on all sizes here.",
@@ -252,6 +259,7 @@ function refresh(changed) {
     const order = ["flash","vllm","sglang","nano","mini","plain","0","h48","h56"]
     const rank = order.indexOf(a.engine) - order.indexOf(b.engine)
     if (active.mode === "activity") return rank
+    if (active.mode === "lookahead") return a.us - b.us || a.depth - b.depth
     return rank || a.label.localeCompare(b.label,"en",{numeric:true})
   })
   draw(measures)
@@ -281,7 +289,7 @@ function draw(measures) {
     const block = node("div",null,"measure")
     const track = node("div",null,"track")
     const bar = node("div",null,"bar")
-    bar.style.setProperty("--color",colors[r.engine])
+    bar.style.setProperty("--color",r.depth === 1 ? "#92b7ff" : colors[r.engine])
     bar.style.width = (max ? 100*r[k]/max : 0) + "%"
     if (k === "wall") {
       bar.classList.add("split")
@@ -302,7 +310,8 @@ function draw(measures) {
   if (measures.includes("first")) lines.push("Each p95 is the mean of the per-pass 95th percentiles.")
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
   $("detail").textContent = lines.join(" ")
-  const paths = {fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",joint:"async-20261214/diffusion"}
+  const paths = {fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",
+                 lookahead:"async-20261214/lookahead",joint:"async-20261214/diffusion"}
   const study = ["tuned","activity","arrivals"].includes(active.mode) ? "overhead-20261214" : paths[active.mode]
   $("source").textContent = "Source · results/" + (study || "serving-20261214") + "/summary.csv"
   $("agreement").hidden = !data.flags

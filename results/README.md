@@ -33,6 +33,8 @@ any two measured passes, one question at a time.
   activity.
 - **Arrivals** separates waiting for a free client slot from the time
   between dispatch and the first token.
+- **Lookahead** shows how keeping two frames in flight changes CPU use,
+  token gaps and throughput when the worker waits between checks.
 - **Original** shows the earlier six-pass check. Choose Flash Exec on both
   sides and passes 1 and 2 on 0.6B to see the score change from 659 to 672.
 - **Draft length** compares Qwen3.5 settings. **Qwen + DiT** explores where
