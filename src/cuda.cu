@@ -27,6 +27,7 @@ cudaError_t paged_prefill(void*, void*, void*, void*, int, int, int*, const Pref
 #include <cuda_bf16.h>
 #include <cublas_v2.h>
 #include <algorithm>
+#include <numeric>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -713,9 +714,10 @@ struct Gpu final : Runner {
         res.launch<argmax<true>>(n, 256, logits, parts, result, s.vocab, rows, select, feedback);
     }
 
-    // Capture straight-line regions with the same operations as eager. Bound
-    // each region independently so ragged tail shapes cannot grow the cache.
-    template <class Body> void replay(int region, std::pair<int, int> key, Body&& body) {
+    // Keep up to 16 exact prefill shapes. Decode and mixed buckets have
+    // their own finite sets of keys, even after a run of unusual prompts.
+    template <class Body>
+    void replay(int region, std::pair<int, int> key, Body&& body, bool exact_prefill = false) {
         bool full = false;
 #ifdef FLASH_COMPOSE
         full = res.prefill && res.stream == res.prefill;
@@ -723,11 +725,11 @@ struct Gpu final : Runner {
         auto id = std::make_tuple(region, key.first, key.second, full);
         auto it = res.graphs.find(id);
         if (it == res.graphs.end()) {
-            if (region == 0 && prefill_keys == 16) {
+            if (exact_prefill && prefill_keys == 16) {
                 body();
                 return;
             }
-            if (region == 0) ++prefill_keys;
+            if (exact_prefill) ++prefill_keys;
             it = res.graphs.try_emplace(id).first;
         }
         auto& g = it->second;
@@ -792,21 +794,21 @@ struct Gpu final : Runner {
         f.count = count;
         std::copy(b.rows.begin(), b.rows.end(), f.rows);
         int split_key = 0;
-        bool mixed = false;
+        bool mixed = false, mixed_bucket = false;
         bool full_decode = n == count && n <= 32;
 #ifdef FLASH_HOPPER
         if (paged) {
-            int padded = paged->stage(f, b, capture);
+            auto staged = paged->stage(f, b, capture);
             full_decode = n == count && (paged->buckets || n <= 32);
             split_key = paged->splits;
             mixed = paged->mixed;
-            // Dummy rows have valid embedding IDs but never touch KV or
-            // feedback. Selection and GEMMs see the same bucket width.
-            for (int i = n; i < padded; ++i) {
-                f.rows[i] = {-1, 0, 0};
-                f.selection[i + 1] = i;
-            }
-            if (padded != n) n = count = padded;
+            mixed_bucket = staged.mixed_bucket;
+            // Decode pads both axes. Mixed prefill pads only the backbone.
+            // Its row count can exceed the capacity of the selection buffer.
+            std::fill(f.rows + n, f.rows + staged.rows, Row{-1, 0, 0});
+            std::iota(f.selection + 1 + count, f.selection + 1 + staged.samples, count);
+            n = staged.rows;
+            count = staged.samples;
         }
 #endif
         check(cudaMemcpyAsync(rows, f.rows, n * sizeof(Row), cudaMemcpyHostToDevice, res.stream));
@@ -841,7 +843,7 @@ struct Gpu final : Runner {
                 if (capture && !split_key && (region == 0 || count <= 32)) {
                     auto key = plan.regions[region].key(n, count);
                     if (region == 0 && mixed) key.second = -1;
-                    replay(region, key, body);
+                    replay(region, key, body, region == 0 && !mixed_bucket);
                 } else
                     body();
                 signal(region);

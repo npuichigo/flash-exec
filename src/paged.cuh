@@ -21,11 +21,22 @@ __device__ __forceinline__ void init_rotary(B* table) {
 // adjacent columns in both halves of RoPE. Keep queries in the projection.
 template <int Warps, bool PackQuery = false>
 __device__ __forceinline__ void prepare_pages(B* qkv, const B* qw, const B* kw, B* keys, B* values,
-                                              const Row* rows, KVMap map, int heads,
-                                              const B* rotary, int n, B* packed_query) {
+                                              const Row* rows, KVMap map, int heads, const B* rotary,
+                                              int n, B* packed_query, B* out) {
     int warp = blockIdx.x * Warps + threadIdx.x / 32;
     int i = warp / (heads + map.heads), a = warp % (heads + map.heads);
-    if (i >= n || rows[i].slot < 0) return;
+    if (i >= n) return;
+    if (rows[i].slot < 0) {
+        // Padded rows have no KV address or attention tile. The following
+        // dense projection still reads their attention output.
+        if (a < heads) {
+            auto* dst = out + (i * heads + a) * head;
+#pragma unroll
+            for (int j = threadIdx.x % 32; j < head; j += 32)
+                dst[j] = B(0);
+        }
+        return;
+    }
     int j = threadIdx.x % 32 * 2, pos = rows[i].position;
     bool key = a >= heads;
     auto* in = qkv + (i * (heads + 2 * map.heads) + a) * head;

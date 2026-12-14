@@ -128,7 +128,13 @@ struct PagedBackend {
         std::fill(blocks + g * pages.width, blocks + l.slots * pages.width, 0);
     }
 
-    int stage(Staging& f, Batch b, bool capture) {
+    struct Staged {
+        int rows;
+        int samples;
+        bool mixed_bucket = false;
+    };
+
+    Staged stage(Staging& f, Batch b, bool capture) {
         if (pages.changed) {
             std::copy(pages.map.begin(), pages.map.end(), f.pages);
             check(cudaMemcpyAsync(table, f.pages, pages.map.size() * sizeof(int),
@@ -158,7 +164,12 @@ struct PagedBackend {
                 plan.build(b.rows, f.schedule, first);
             check(cudaMemcpyAsync(schedule, f.schedule, (words() + 1) * sizeof(int),
                                   cudaMemcpyHostToDevice, res.stream));
-            return n;
+            // Attention sees the true spans above. Only the dense projections
+            // and row-wise kernels need a stable width for graph replay.
+            if (capture && buckets && mixed && !fa3)
+                if (auto width = PrefillPlan::mixed_bucket(n, l.rows))
+                    return {*width, int(b.select.size()), true};
+            return {n, int(b.select.size())};
         }
         int max_len = 1;
         for (auto row : b.rows)
@@ -182,7 +193,7 @@ struct PagedBackend {
             check(cudaMemcpyAsync(schedule, f.schedule, words() * sizeof(int), cudaMemcpyHostToDevice,
                                   res.stream));
         }
-        return padded;
+        return {padded, padded};
     }
 
     template <int G> void decode(int n, B* tmp, B* k, B* v, B* out, Row* rows) {
@@ -204,7 +215,7 @@ struct PagedBackend {
 #ifdef FLASH_XQA
         if (use_xqa) {
             res.launch<prepare_pages<4, true>>((warps + 3) / 4, 128, tmp, qw, kw, k, v, rows, map,
-                                               s.heads, rotary, n, packed_query);
+                                               s.heads, rotary, n, packed_query, out);
             check(xqa_decode(plan.sms, s.kv_heads, n, pages.width * Pages::size, packed_query, k, v,
                              out, schedule, schedule + l.slots, xqa_workspace, res.stream));
             return;
@@ -212,10 +223,10 @@ struct PagedBackend {
 #endif
         if (n <= 16)
             res.launch<prepare_pages<1>>(warps, 32, tmp, qw, kw, k, v, rows, map, s.heads, rotary, n,
-                                         static_cast<B*>(nullptr));
+                                         static_cast<B*>(nullptr), out);
         else
             res.launch<prepare_pages<4>>((warps + 3) / 4, 128, tmp, qw, kw, k, v, rows, map, s.heads,
-                                         rotary, n, static_cast<B*>(nullptr));
+                                         rotary, n, static_cast<B*>(nullptr), out);
 #ifdef FLASH_FA3
         if (packed_decode) {
             check(fa3_attention(tmp, k, v, out, n, s.kv_heads, l.slots, pages.capacity, plan, schedule,

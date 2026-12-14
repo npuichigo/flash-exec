@@ -1,4 +1,5 @@
 #include "flash/qwen.hpp"
+#include "flash/paged.hpp"
 #include <cassert>
 #include <iostream>
 
@@ -34,6 +35,23 @@ int main() {
     assert(trunk.key(64, 1) == trunk.key(64, 8));
     assert(sample.key(64, 1) == sample.key(512, 1));
     assert(sample.key(64, 1) != sample.key(64, 8));
+
+    // Mixed batches share a bounded set of backbone widths. The sampling
+    // key above still uses the number of real predictions.
+    using flash::PrefillPlan;
+    static_assert(!PrefillPlan::mixed_bucket(96, 95));
+    for (int limit : {64, 65, 181, 512, 8192}) {
+        std::set<int> widths;
+        for (int n = 1; n <= limit; ++n) {
+            auto width = PrefillPlan::mixed_bucket(n, limit);
+            assert(width.has_value() == (n > 64 && n <= 512));
+            if (!width) continue;
+            assert(n <= *width && *width <= limit);
+            assert(PrefillPlan::mixed_bucket(*width, limit) == width);
+            widths.insert(*width);
+        }
+        assert(widths.size() <= 10);
+    }
 
     auto arena = flash::qwen::scratch(t, shape, {8, 2048, 512});
     auto& a = arena.offset;

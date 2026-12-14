@@ -125,6 +125,21 @@ from the pinned dependency. Both paths use stdexec for the request and
 readback boundaries. The host still polls CUDA events to observe
 completion.
 
+**Mixed batches.** A new prompt can join requests already decoding.
+With FlashInfer on Hopper, the [batch planner](../src/paged_backend.cuh)
+can give the dense layers a few extra rows to reuse a CUDA Graph. For
+example, 150 and 155 input rows both run at width 160. Attention uses
+the real spans. Padding has no KV address, and the sampling head still
+processes only the selected rows. The worker delivers the same number
+of results the client requested.
+
+When at least eight decode rows precede the prompts and the KV table
+has at most eight pages per slot, the planner rounds 65–256 rows up to
+multiples of 32 and 257–512 up to multiples of 64. The row limit caps
+each width. These ten possible shapes are independent of the 16 entries
+for exact prefill sizes. Setting `Options::buckets` to false disables
+both mixed and decode padding.
+
 **Application composition.** In [first-token](../examples/first_token.cpp),
 `let_value` starts a dependent generation at the first token and
 `when_all` joins it with collection of the remaining tokens. In
