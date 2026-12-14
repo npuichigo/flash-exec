@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="336" viewBox="0 0 400 210" role="img" aria-labelledby="title desc">
+  <title id="title">First-token scheduling</title>
+  <desc id="desc">The first token from each of eight requests releases the image branch while text generation continues. The final join waits for both.</desc>
+  <defs>
+    <linearGradient id="ink" x2="1" y2=".55">
+      <stop stop-color="#10393d"/>
+      <stop offset="1" stop-color="#10272f"/>
+    </linearGradient>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#87d1c8" opacity=".13"/>
+    </pattern>
+    <pattern id="tokens" x="141" y="46" width="7" height="26" patternUnits="userSpaceOnUse">
+      <rect width="4.5" height="26" rx="2" fill="#7de1ba"/>
+    </pattern>
+    <pattern id="steps" x="154" y="130" width="8" height="26" patternUnits="userSpaceOnUse">
+      <rect width="5.5" height="26" rx="2" fill="#ffb579"/>
+    </pattern>
+  </defs>
+  <rect width="400" height="210" rx="13" fill="url(#ink)"/>
+  <rect width="400" height="210" rx="13" fill="url(#grid)"/>
+  <g font-family="system-ui, sans-serif" font-weight="600" font-size="16">
+    <text x="18" y="30" fill="#f0fbf7">8 × Qwen3</text>
+    <text x="194" y="30" fill="#91e9c8">Tokens 2–128</text>
+    <rect x="18" y="46" width="84" height="26" rx="5" fill="#245658" stroke="#77dbb5"/>
+    <text x="60" y="65" fill="#e7fff5" text-anchor="middle" font-weight="450">Prefill</text>
+    <path d="M102 59H141" fill="none" stroke="#7de1ba" stroke-width="2"/>
+    <rect x="141" y="46" width="207.5" height="26" fill="url(#tokens)"/>
+    <path d="M121 59V128Q121 143 135 143H146M140 138L146 143L140 148" fill="none" stroke="#ffb579" stroke-linejoin="round" stroke-width="2"/>
+    <circle cx="121" cy="59" r="12" fill="#7de1ba" opacity=".22"/>
+    <circle cx="121" cy="59" r="7" fill="#eafff7"/>
+    <text x="135" y="108" fill="#ffc799">First token from each</text>
+    <text x="18" y="149" fill="#f0fbf7">DiT-XL/2</text>
+    <rect x="154" y="130" width="197.5" height="26" fill="url(#steps)"/>
+    <path d="M348 59H359Q375 59 375 75V182" stroke="#7de1ba" stroke-width="2" fill="none"/>
+    <path d="M351 143H354Q365 143 365 154V170Q365 182 375 182" stroke="#ffb579" stroke-width="2" fill="none"/>
+    <circle cx="375" cy="182" r="6" fill="#eafff7"/>
+    <text x="18" y="188" fill="#ffc799">25 denoising steps</text>
+    <text x="273" y="188" fill="#f0fbf7" font-family="ui-monospace, monospace">when_all</text>
+  </g>
+</svg>

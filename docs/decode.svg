@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1104" height="258" viewBox="0 0 1104 258" role="img" aria-labelledby="title desc">
+  <title id="title">Flash Exec</title>
+  <desc id="desc">GPU sampling feeds two CUDA streams. The compute stream decodes the next token while the copy stream sends the current ID to the CPU.</desc>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2=".34">
+      <stop stop-color="#0a1622"/><stop offset=".56" stop-color="#0b1b27"/><stop offset="1" stop-color="#0c212b"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#1bd4ac" stop-opacity=".15"/><stop offset="1" stop-color="#05cc96" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="1" fill="#84c2c4" opacity=".16"/>
+    </pattern>
+    <clipPath id="edge"><rect width="1104" height="258" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)" font-family="'Lato', 'Helvetica Neue', Arial, sans-serif" font-weight="600" fill="#f5fbfd">
+    <rect width="1104" height="258" fill="url(#ink)"/>
+    <ellipse cx="188" cy="0" rx="400" ry="284" fill="url(#halo)"/>
+    <rect width="1104" height="258" fill="url(#dots)"/>
+    <g transform="translate(47 68) scale(0.86)">
+    <g transform="translate(0 0) scale(1)">
+      <path d="M24 0H86L70 22H40L29 38H0Z" fill="#69ffd0"/>
+      <path d="M31 31H64L15 85L25 52H11Z" fill="#ffb66f"/>
+    </g>
+    <text x="101" y="64" font-size="77" font-weight="900" letter-spacing="-3.4">Flash Exec</text>
+    </g>
+    <text x="50" y="186" font-size="22" fill="#afc4cd" font-weight="500" letter-spacing="0.8" font-family="'SFMono-Regular', 'Consolas', 'Liberation Mono', monospace">C++20  /  stdexec  /  CUDA</text>
+    <path d="M469 46V212" stroke="#31505a" stroke-linecap="round" stroke-width="1" fill="none"/>
+    <text x="509" y="119" font-size="15" fill="#afc4cd" letter-spacing="1.3" font-family="'SFMono-Regular', 'Consolas', 'Liberation Mono', monospace">GPU SAMPLES</text>
+    <text x="508" y="153" font-size="31" font-weight="800" letter-spacing="-0.7">Token n</text>
+    <path d="M636 129H677" stroke="#afc4cd" stroke-linecap="round" stroke-width="3" fill="none"/>
+    <path d="M677 129C716 129 713 73 754 73H792" stroke="#69ffd0" stroke-linecap="round" stroke-width="2.8" fill="none"/>
+    <path d="M782 65L792 73L782 81" stroke="#69ffd0" stroke-linecap="round" stroke-width="2.8" fill="none"/>
+    <text x="818" y="63" font-size="15" fill="#69ffd0" font-weight="700" letter-spacing="1.2" font-family="'SFMono-Regular', 'Consolas', 'Liberation Mono', monospace">COMPUTE STREAM</text>
+    <text x="817" y="97" font-size="29" font-weight="800" letter-spacing="-0.65">Decode token n + 1</text>
+    <path d="M677 129C716 129 713 185 754 185H792" stroke="#ffb66f" stroke-linecap="round" stroke-width="2.8" fill="none"/>
+    <path d="M782 177L792 185L782 193" stroke="#ffb66f" stroke-linecap="round" stroke-width="2.8" fill="none"/>
+    <text x="818" y="175" font-size="15" fill="#ffb66f" font-weight="700" letter-spacing="1.2" font-family="'SFMono-Regular', 'Consolas', 'Liberation Mono', monospace">COPY STREAM</text>
+    <text x="817" y="209" font-size="29" font-weight="800" letter-spacing="-0.65">Send n to the CPU</text>
+    <circle cx="677" cy="129" r="13.2" fill="#f5fbfd" opacity=".12"/><circle cx="677" cy="129" r="6" fill="#f5fbfd"/>
+  </g>
+</svg>
