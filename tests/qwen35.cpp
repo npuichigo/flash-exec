@@ -1,0 +1,93 @@
+// Use the actual exported MTP weights. Observe the verifier through the same
+// public Runner interface that the engine uses, including on prompt splits.
+#include "flash/inference.hpp"
+#include <cassert>
+#include <iostream>
+
+using namespace flash;
+namespace {
+Tokens capital(int country) {
+    // "What is the capital of ...? Reply only with the city name." (thinking disabled)
+    return {248045, 846,  198, 3710, 369,    279, 6511,   314,   country, 30,     17308, 1132,   440,
+            279,    3177, 803, 13,   248046, 198, 248045, 74455, 198,     248068, 271,   248069, 271};
+}
+constexpr int eos = 248046;
+
+struct Observed : Runner {
+    Runner& model;
+    int pairs = 0, rejections = 0;
+    explicit Observed(Runner& gpu) : model(gpu) {}
+    bool reserve(int i, int n) override { return model.reserve(i, n); }
+    void release(int i) noexcept override { model.release(i); }
+    Runner* prompt_runner() noexcept override { return model.prompt_runner(); }
+    bool pack_prompts() const noexcept override { return model.pack_prompts(); }
+    Verification* verification() noexcept override { return model.verification(); }
+    void launch(int frame, Batch batch) override { model.launch(frame, batch); }
+    std::optional<Samples> poll(int frame) override {
+        auto result = model.poll(frame);
+        if (result) {
+            auto* verifier = verification();
+            assert(verifier && verifier->width() == 2);
+            for (int n : verifier->accepted(frame)) {
+                if (n == 1)
+                    ++rejections;
+                else if (n == 2)
+                    ++pairs;
+                else
+                    throw std::runtime_error("invalid acceptance");
+            }
+        }
+        return result;
+    }
+    void drain() noexcept override { model.drain(); }
+};
+
+void mixed(const char* path) {
+    Limits limits{3, 192, 11};
+    // The shortlist contains digits, commas and spaces but excludes EOS.
+    // That forces a rejection after Paris and still allows number pairs.
+    auto model = qwen35::make_runner(path, limits, {.draft_vocab = 256});
+    Observed observed(*model);
+    {
+        Engine e(observed, limits, qwen35::vocabulary_size);
+        // Count from 1 to 150. This exercises an accepted candidate across
+        // frame reuse as well as a rejected candidate on other sequences.
+        Tokens count{248045, 846, 198,    5423,  279,  24959,  220,  16,     310,   220,  16,
+                     20,     15,  303,    7459,  1906, 18101,  539,  264,    30644, 321,  264,
+                     3433,   13,  18037,  6849,  440,  279,    1118, 7308,   321,   3165, 1396,
+                     7308,   13,  3054,   524,   958,  1970,   466,  24792,  2978,  287,  13,
+                     248046, 198, 248045, 74455, 198,  248068, 271,  248069, 271};
+        for (int rep = 0; rep < 3; ++rep) {
+            Tokens seen;
+            auto batch =
+                ex::when_all(e.generate({capital(9338), 12, eos}),
+                             e.generate({count, 95, -1, {}, [&](int token) { seen.push_back(token); }}),
+                             e.generate({capital(32208), 8, eos}));
+            auto result = ex::sync_wait(ex::starts_on(e.get_scheduler(), std::move(batch)));
+            assert(result);
+            auto& [paris, numbers, lisbon] = *result;
+            assert(paris == (Tokens{57590, eos}));
+            assert(lisbon == (Tokens{43, 284, 5782, eos}));
+            assert(numbers == seen && numbers.size() == 95);
+            for (int j = 0; j < 9; ++j) {
+                assert(numbers[3 * j] == 16 + j && numbers[3 * j + 1] == 11 &&
+                       numbers[3 * j + 2] == 220);
+            }
+        }
+        // A stop in the middle of an accepted block is inclusive.
+        auto cutoff = ex::sync_wait(e.generate({count, 64, -1, {}, {}, {18}}));
+        assert(cutoff && std::get<0>(*cutoff) == (Tokens{16, 11, 220, 17, 11, 220, 18}));
+    }
+    assert(observed.pairs > 0 && observed.rejections > 0);
+    std::cout << "Accepted " << observed.pairs << " candidates, rejected " << observed.rejections
+              << '\n';
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2) return 2;
+    mixed(argv[1]);
+    auto engine = qwen35::load(argv[1], {2, 64, 64}, {.mtp = false});
+    auto reply = ex::sync_wait(engine.generate({capital(9564), 8, eos}));
+    assert(reply && std::get<0>(*reply) == (Tokens{91149, eos}));
+}
