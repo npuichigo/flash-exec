@@ -160,9 +160,9 @@ struct Cpu final : Runner {
     }
 };
 } // namespace
-std::unique_ptr<Runner> make_runner(const Weights& w, Limits l, Path path) {
-    l.validate();
+std::unique_ptr<Runner> make_runner(const Weights& w, Limits l, Options options) {
+    options.validate(l);
     if (l.sampling.temperature != 0) throw std::invalid_argument("CPU supports greedy decoding only");
-    return std::make_unique<Cpu>(w, l, path);
+    return std::make_unique<Cpu>(w, l, options.path);
 }
 } // namespace flash::qwen

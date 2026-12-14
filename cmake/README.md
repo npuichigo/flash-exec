@@ -110,3 +110,38 @@ optional FlashAttention 3 and XQA providers. For native nvexec, use the
 plain CUDA backend, Clang as the CUDA compiler and
 `-DFLASH_EXEC_ENABLE_NVEXEC=ON`. The default CUDA scheduler uses the
 engine's own event polling.
+
+## Configure each Qwen3 engine
+
+Pass [`qwen::Options`](../include/flash/qwen_options.hpp) to `load` or
+`make_runner` to choose a backend, attention provider, graph capture
+policy and memory budget per instance. For example, these engines use
+different streams and graph policies in a CUDA build with nvexec.
+
+```cpp
+#include <flash/inference.hpp>
+
+void compare(const std::string& checkpoint) {
+    using namespace flash;
+    constexpr Limits limits{.slots = 2, .context = 128, .rows = 256};
+    auto captured = qwen::load(checkpoint, limits, {});
+    auto eager = qwen::load(checkpoint, limits,
+                            {.backend = qwen::Backend::nvexec, .graphs = false});
+    auto answers = ex::sync_wait(ex::when_all(
+        captured.generate({{785, 6722, 315, 9625, 374}, 2}),
+        eager.generate({{785, 6722, 315, 9856, 374}, 2})));
+}
+```
+
+An explicit `{}` selects library defaults. Omitting the argument reads
+the environment at construction for compatibility with the CLI. To
+override just one setting, start with `qwen::Options::from_environment()`
+and modify the returned value before loading. Each GPU engine allocates
+its own copy of the model and its own KV cache.
+
+For Hopper, `.kv_tokens = 131072` caps the paged cache at 512 pages of
+256 tokens each. Leave the field empty for an automatic budget or set it
+to zero for the full slot table. A positive budget must hold at least one
+complete context. The [provider tests](../tests/paged.py) cover page
+reuse and graph replay. See [the CLI mapping](../src/qwen_options.cpp)
+for the matching `FLASH_*` variables. Boolean flags take `0` or `1`.

@@ -1,16 +1,16 @@
 #pragma once
 #include "batch.hpp"
 #include "device_op.hpp"
+#include "qwen_options.hpp"
 #include "trace.hpp"
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
+#include <concepts>
 #include <fstream>
 #include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace flash::qwen {
@@ -97,15 +97,6 @@ void forward(Ops& op, Shape s, Dim n, Dim samples, Region&& region) {
 
 template <class Ops> void forward(Ops& op, Shape s, int n, int samples) {
     forward(op, s, n, samples, [](int, const char*, auto&& run) { run(); });
-}
-
-enum class Path { raw, sender };
-
-inline Path path_from_env() {
-    const char* value = std::getenv("FLASH_OPS");
-    if (!value || std::string_view(value) == "sender") return Path::sender;
-    if (std::string_view(value) == "raw") return Path::raw;
-    throw std::invalid_argument("FLASH_OPS must be raw or sender");
 }
 
 // One binding per submission. Individual nodes are stateless and can run
@@ -254,5 +245,13 @@ inline Trace::Workspace scratch(const Trace& trace, Shape s, Limits l) {
                        {"logits", padded(size_t(l.slots) * s.vocab)}});
 }
 
-std::unique_ptr<Runner> make_runner(const Weights&, Limits, Path = Path::sender);
+std::unique_ptr<Runner> make_runner(const Weights&, Limits, Options = Options::from_environment());
+
+// Retain the path-only overload without making an explicit {} select Path::raw.
+template <std::same_as<Path> P>
+std::unique_ptr<Runner> make_runner(const Weights& weights, Limits limits, P path) {
+    auto options = Options::from_environment();
+    options.path = path;
+    return make_runner(weights, limits, options);
+}
 } // namespace flash::qwen

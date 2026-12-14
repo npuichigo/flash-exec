@@ -158,7 +158,7 @@ extern "C" void* flash_stream_open_top20(const char* model, int slots, int conte
                                          char* error, size_t bytes) noexcept {
     Limits limits{slots, context, rows, depth, {temperature, top_p, seed}};
     return open_stream(model, limits, fd, error, bytes, [&](int capacity) {
-        return qwen::load(model, limits, qwen::path_from_env(), capacity);
+        return qwen::load(model, limits, qwen::Options::from_environment(), capacity);
     });
 }
 #ifdef FLASH_EXEC_QWEN35

@@ -218,20 +218,19 @@ int main(int argc, char** argv) try {
     }
     qwen::Weights weights(argv[1]);
     Limits limits{batch, 256, 512, 2};
-    // Each runner reads the backend once at construction. Finish selecting
-    // both streams before starting either engine's progress thread.
+    auto options = qwen::Options::from_environment();
     std::unique_ptr<Runner> first, second;
     if (backends) {
 #ifdef FLASH_BENCH_NVEXEC
-        if (setenv("FLASH_BACKEND", "custom", 1)) throw std::runtime_error("cannot select custom");
-        first = qwen::make_runner(weights, limits);
-        if (setenv("FLASH_BACKEND", "nvexec", 1)) throw std::runtime_error("cannot select nvexec");
-        second = qwen::make_runner(weights, limits);
+        options.backend = qwen::Backend::custom;
+        first = qwen::make_runner(weights, limits, options);
+        options.backend = qwen::Backend::nvexec;
+        second = qwen::make_runner(weights, limits, options);
 #else
-        throw std::invalid_argument("--nvexec requires FLASH_EXEC_ENABLE_NVEXEC on Unix");
+        throw std::invalid_argument("--nvexec requires FLASH_EXEC_ENABLE_NVEXEC");
 #endif
     } else {
-        first = qwen::make_runner(weights, limits);
+        first = qwen::make_runner(weights, limits, options);
     }
     Session primary(*first, limits, weights.shape.vocab);
     std::optional<Session> native;
