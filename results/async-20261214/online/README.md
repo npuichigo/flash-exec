@@ -9,10 +9,10 @@ Each request needs **one fewer C++ allocation** in the composed path for this wo
 | Linux release build, 4,096 requests | Callback | Composed | Saved per request |
 | --- | ---: | ---: | ---: |
 | Calls to C++ allocation functions, both builds | 16,450 | 12,354 | 1 |
-| Cumulative bytes requested, Clang 23 | 2,314,240 | 1,527,808 | 192 |
-| Cumulative bytes requested, GCC 12 | 2,379,776 | 1,560,576 | 200 |
+| Cumulative bytes requested, Clang 23 | 2,609,152 | 1,822,720 | 192 |
+| Cumulative bytes requested, GCC 12 | 2,674,688 | 1,855,488 | 200 |
 
-[bench-allocations](../../../benchmarks/allocations.cpp) uses a deterministic CPU model to isolate host behavior. Both paths allocate the prompt, reply and queue entries. The executable counts calls to the ordinary and aligned global C++ allocation functions on all threads, including timers and result handling. It excludes GPU allocations. These totals cannot establish a peak memory reduction or a throughput improvement. Pooling operations or using another scope implementation can change the result.
+[bench-allocations](../../../benchmarks/allocations.cpp) uses a deterministic CPU model to isolate host behavior. Both paths allocate the prompt, reply and queue entries. The executable counts calls to the ordinary and aligned global C++ allocation functions on all threads, including timers and result handling. It excludes GPU allocations. These builds include space for the queued cancellation callbacks. Each path now requests 72 more bytes per arrival than the earlier polling implementation with these two compilers. These totals cannot establish a peak memory reduction or a throughput improvement. Pooling operations or using another scope implementation can change the result.
 
 ## What happens on an H100
 

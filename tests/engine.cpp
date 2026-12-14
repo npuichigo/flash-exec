@@ -1,4 +1,5 @@
 #include "task.hpp"
+#include "../examples/deadline.hpp"
 #include "flash/engine.hpp"
 #include "flash/frames.hpp"
 #include "flash/milestones.hpp"
@@ -51,8 +52,8 @@ struct Mock : Runner {
     }
 };
 
-using test::Task;
 using test::Receive;
+using test::Task;
 
 void token_stops() {
     Mock m;
@@ -216,6 +217,65 @@ void await_launches(Mock& m, int n) {
         assert(std::chrono::steady_clock::now() < deadline);
         std::this_thread::yield();
     }
+}
+
+// No frame can retire and no further launch can trigger a queue scan.
+// Both a request stop and a sibling sender must be able to free the one
+// queue entry before we let the device progress again.
+void cancel_without_progress() {
+    Mock m;
+    m.hold = true;
+    Engine e(m, {1, 5, 1, 1}, 100, 1);
+    Task active(e, {{1}, 1});
+    active.start();
+    await_launches(m, 1);
+    std::stop_source stop;
+    Task queued(e, {{2}, 1, -1, stop.get_token()});
+    queued.start();
+    stop.request_stop();
+    assert(queued.get().empty());
+
+    exec::timed_thread_context clock;
+    auto race = example::generate_until(e.get_scheduler(), {{3}, 1}, clock.get_scheduler(),
+                                        std::chrono::steady_clock::now()) |
+                ex::then([](std::optional<Tokens> reply) {
+                    assert(!reply);
+                    return Tokens{-1};
+                });
+    std::promise<Tokens> result;
+    auto done = result.get_future();
+    auto op = ex::connect(std::move(race), Receive{&result});
+    ex::start(op);
+    assert(done.wait_for(3s) == std::future_status::ready);
+    assert(done.get() == Tokens{-1});
+    Task replacement(e, {{8}, 1});
+    replacement.start();
+    assert(m.launches == 1 && !m.retired);
+    m.hold = false;
+    assert(active.get() == Tokens{2} && replacement.get() == Tokens{9});
+    assert(m.launches == 2);
+
+    // Completion also cancels a timer that would otherwise keep us waiting.
+    auto fast = example::generate_until(e.get_scheduler(), {{7}, 1}, clock.get_scheduler(),
+                                        std::chrono::steady_clock::now() + 1min);
+    auto answer = ex::sync_wait(std::move(fast));
+    assert(answer && std::get<0>(*answer) == Tokens{8});
+}
+
+void cancel_while_grouped() {
+    Mock m;
+    Engine e(m, {1, 5, 1, 1}, 100, 1);
+    Engine::Group group(e);
+    for (int i = 0; i < 32; ++i) {
+        std::stop_source stop;
+        Task request(e, {{2}, 1, -1, stop.get_token()});
+        request.start();
+        // A worker with no device work may be asleep between these signals.
+        assert(ex::sync_wait(ex::schedule(e.get_scheduler())));
+        stop.request_stop();
+        assert(request.get().empty());
+    }
+    assert(!m.launches);
 }
 
 void pipelined() {
@@ -470,6 +530,8 @@ int main() {
     independent_phases();
     cancellation();
     cancel_while_occupied();
+    cancel_without_progress();
+    cancel_while_grouped();
     errors();
     pipelined();
     shutdown_in_flight();

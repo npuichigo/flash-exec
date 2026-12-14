@@ -11,7 +11,10 @@ struct Engine::Inbox {
     Limits limits_;
     int vocab_, max_pending_;
     std::mutex mutex_;
-    std::condition_variable changed_;
+    // Producers post a reason before waking a parked worker. A stop
+    // callback can run synchronously, even with the queue locked.
+    enum : unsigned { changed = 1, stopped = 2 };
+    std::atomic<unsigned> events_{0};
     std::deque<Job*> pending_;
     // The lock protects the intrusive FIFO. The atomic head also lets a
     // busy worker skip that lock when no continuation needs service.
@@ -23,6 +26,9 @@ struct Engine::Inbox {
 
     Inbox(Limits limits, int vocab, int max_pending)
         : limits_(limits), vocab_(vocab), max_pending_(max_pending) {}
+    void notify(unsigned event = changed) noexcept {
+        if (!events_.fetch_or(event, std::memory_order_release)) events_.notify_one();
+    }
     void submit(Job*);
     Control* pop_control() {
         if (!first_.load(std::memory_order_relaxed)) return nullptr;
@@ -34,6 +40,10 @@ struct Engine::Inbox {
     }
 };
 
+void Engine::NotifyStop::operator()() const noexcept {
+    inbox->notify(Inbox::stopped);
+}
+
 void Engine::post(const std::weak_ptr<Inbox>& owner, Control* task) noexcept {
     if (auto queue = owner.lock()) {
         std::unique_lock lock(queue->mutex_);
@@ -44,7 +54,7 @@ void Engine::post(const std::weak_ptr<Inbox>& owner, Control* task) noexcept {
                 queue->first_.store(task, std::memory_order_relaxed);
             queue->last_ = task;
             lock.unlock();
-            queue->changed_.notify_one();
+            queue->notify();
             return;
         }
     }
@@ -60,7 +70,7 @@ Engine::Group::~Group() {
         std::lock_guard lock(owner->mutex_);
         --owner->groups_;
     }
-    owner->changed_.notify_one();
+    owner->notify();
 }
 
 // Owned by the progress thread. Only admission and shutdown share a lock with
@@ -192,26 +202,30 @@ struct Engine::Worker {
         bool idle =
             decode_empty && std::none_of(slots.begin(), slots.end(), [](auto& s) { return s.job; });
         std::unique_lock lock(engine.mutex_);
-        if (idle)
-            engine.changed_.wait(lock, [&] {
-                return engine.closing_ || engine.first_.load(std::memory_order_relaxed) ||
-                       (!engine.groups_ && !engine.pending_.empty());
-            });
         if (engine.closing_) return false;
+        if (idle && !engine.first_.load(std::memory_order_relaxed) &&
+            (engine.groups_ || engine.pending_.empty())) {
+            lock.unlock();
+            engine.events_.wait(0, std::memory_order_acquire);
+            return true;
+        }
         if (engine.groups_) return true;
         for (int i = 0; i < engine.limits_.slots; ++i) {
             if (engine.pending_.empty()) break;
             auto& slot = slots[i];
             if (!slot.job && !slot.outstanding) {
-                auto& r = engine.pending_.front()->request;
+                auto* job = engine.pending_.front();
+                if (job->stopped()) break;
+                auto& r = job->request;
                 if (!runner.reserve(i, int(r.prompt.size()) + r.max_new - 1)) {
                     if (idle) throw std::runtime_error("request exceeds device capacity");
                     break;
                 }
                 idle = false;
                 slot.reserved = true;
-                slot.job = engine.pending_.front();
+                slot.job = job;
                 engine.pending_.pop_front();
+                job->unlisten();
             }
         }
         return true;
@@ -277,8 +291,10 @@ struct Engine::Worker {
                 return true;
             });
         }
-        for (auto* j : cancelled)
+        for (auto* j : cancelled) {
+            j->unlisten();
             j->cancel();
+        }
         cancelled.clear();
     }
 
@@ -303,6 +319,9 @@ struct Engine::Worker {
     void drive(auto& decode) noexcept {
         try {
             while (!engine.closing_) {
+                if (engine.events_.load(std::memory_order_relaxed) &&
+                    (engine.events_.exchange(0, std::memory_order_acquire) & Inbox::stopped))
+                    cancel_waiting();
                 // One continuation per turn keeps a self-rescheduling chain
                 // from starving device progress or request admission.
                 if (auto* task = engine.pop_control()) task->complete(true);
@@ -313,10 +332,7 @@ struct Engine::Worker {
                 // Fill the window before checking the oldest token on the CPU.
                 if (!decode.full()) {
                     if (!admit(decode.empty())) break;
-                    if (submit_batch(decode)) {
-                        cancel_waiting();
-                        continue;
-                    }
+                    if (submit_batch(decode)) continue;
                 }
                 if (!decode.poll() && !engine.first_.load(std::memory_order_relaxed))
                     std::this_thread::yield();
@@ -348,8 +364,10 @@ struct Engine::Worker {
             if (slot.reserved) runner.release(i);
             if (slot.job) complete(slot.job);
         }
-        for (auto* j : waiting)
+        for (auto* j : waiting) {
+            j->unlisten();
             complete(j);
+        }
     }
 };
 
@@ -375,7 +393,7 @@ Engine::~Engine() {
         std::lock_guard lock(inbox_->mutex_);
         inbox_->closing_ = true;
     }
-    inbox_->changed_.notify_one();
+    inbox_->notify();
     worker_.join();
 }
 
@@ -385,6 +403,7 @@ void Engine::submit(const std::weak_ptr<Inbox>& owner, Job* job) noexcept {
     try {
         inbox->submit(job);
     } catch (...) {
+        job->unlisten();
         job->error(std::current_exception());
     }
 }
@@ -402,13 +421,14 @@ void Engine::Inbox::submit(Job* job) {
     {
         std::unique_lock lock(mutex_);
         if (failed_) std::rethrow_exception(failed_);
-        if (closing_) {
+        if (closing_ || job->stopped()) {
             lock.unlock();
             return job->cancel();
         }
         if (pending_.size() >= size_t(max_pending_)) throw std::runtime_error("engine queue full");
+        job->listen({this});
         pending_.push_back(job);
     }
-    changed_.notify_one();
+    notify();
 }
 } // namespace flash

@@ -1,4 +1,5 @@
 #include "flash/engine.hpp"
+#include "task.hpp"
 #include "../examples/count_up.hpp"
 #include <atomic>
 #include <cassert>
@@ -137,6 +138,32 @@ void cancellation() {
     }
 }
 
+void cancel_before_admission() {
+    Delayed mock;
+    mock.hold = true;
+    Engine engine(mock, {1, 12, 2, 1}, 100, 1);
+    test::Task busy(engine, {{7}, 1});
+    busy.start();
+    until([&] { return mock.launched == 1; });
+    for (std::string_view action : {"cancel", "receiver", "request", "destroy"}) {
+        std::stop_source request;
+        ex::inplace_stop_source receiver;
+        auto stream = std::optional(engine.stream({{10}, 2, -1, request.get_token()}));
+        std::promise<int> promise;
+        auto result = promise.get_future();
+        auto op = ex::connect(stream->next(), Receiver{promise, receiver.get_token()});
+        ex::start(op);
+        if (action == "cancel") stream->cancel();
+        if (action == "receiver") receiver.request_stop();
+        if (action == "request") request.request_stop();
+        if (action == "destroy") stream.reset();
+        assert(result.wait_for(3s) == std::future_status::ready && result.get() == -2);
+        assert(mock.launched == 1 && !mock.retired);
+    }
+    mock.hold = false;
+    assert(busy.get() == Tokens{8});
+}
+
 void errors() {
     Delayed mock;
     Engine engine(mock, {1, 16, 1}, 100);
@@ -217,6 +244,7 @@ int main() {
     concurrent();
     delayed_reader();
     cancellation();
+    cancel_before_admission();
     errors();
     std::cout << "token stream tests passed\n";
 }
