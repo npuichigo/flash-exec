@@ -1,0 +1,53 @@
+# Flash Exec on one H100
+
+The studies answer different questions. Pick a workload before comparing
+the numbers. Each uses a single H100 80 GB and BF16 inference. Serving
+tests time local clients with tokenized inputs. They exclude HTTP.
+
+| Question | Workload | What to compare |
+| --- | --- | --- |
+| [How many useful replies arrive?](serving-20261214/README.md) | GSM8K, natural stops, continuous clients or scheduled arrivals | Correct answers/s, score range and p95 latency |
+| [How does length affect streaming?](fixed-20261214/README.md) | Three Qwen3 sizes, 45 combinations of lengths and concurrency | Output tokens/s and p95 time to first and last token |
+| [Where do smaller engines win?](offline-20261214/README.md) | Five engines, batches of eight and mixed batches of 256 | Median time until every reply is complete |
+| [Which changes help inside Flash Exec?](async-20261214/README.md) | Paired comparisons of host scheduling, readback, MTP and DiT | Relative costs with specific parts held fixed |
+
+## Explore the data offline
+
+From the repository root, run these commands with Python 3.10 or newer.
+The viewers are self-contained HTML files. Open them locally in a browser
+with JavaScript enabled. Neither generation nor viewing needs a GPU.
+
+```sh
+python3 results/explore.py -o flash-exec-h100.html
+python3 tools/sender_graph.py results/async-20261214/graph/*.json -o sender-graph.html
+```
+
+**Inference on one GPU** starts on the six-pass GSM8K check. Switch
+between the models or select first-token latency to see where the ranking
+changes. The charts use all measured passes. The agreement panel compares
+any two measured passes, one question at a time. Choose Flash Exec on
+both sides and passes 1 and 2 on 0.6B to see the score change from 659
+to 672. In the six-pass check, passes 4–6 use the reverse process order.
+Choose **Draft length** for Qwen3.5 or **Qwen + DiT** for placement.
+The [generator](explore.py) rebuilds five summaries from the checked-in
+measurements and rejects stale CSV files.
+
+**Inside the sender graph** replays individual host traces. Select a
+policy and scrub the timeline to see which dependency holds up the image
+branch. The [trace guide](async-20261214/graph/README.md) explains the
+nodes. Use the repeated [diffusion runs](async-20261214/diffusion/README.md)
+for performance comparisons.
+
+## Recheck a claim
+
+Start with the study's instructions, version information and raw reports.
+The [serving grader](serving-20261214/reproduce.md) can recount every
+answer from the saved outcomes without model weights. Regenerating
+answers or regrading raw token IDs requires the corresponding checkpoint
+or tokenizer. The large token archives are separate from this checkout.
+
+A comparison between engines measures all of their differences together.
+For the cost of using stdexec in the same engine, start with the
+[frame window](async-20261214/pipeline/README.md). For the unresolved
+Compute Sanitizer finding, see the
+[standalone cuBLAS test](async-20261214/diagnostics/README.md).
