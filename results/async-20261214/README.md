@@ -13,10 +13,11 @@ change one part of that design at a time where possible.
 | Decode | [Sender window vs direct FIFO](pipeline/README.md) | The paired intervals included zero. Two frames saved about 1.7 ms on eight 128-token replies. |
 | Continuous batching | [Swap the frame queue](window/README.md) | The sender window and direct FIFO differed by 0.024% in time per token over 32 pairs of full GSM8K passes. |
 | Readback | [Deliver tokens to C++](streaming/README.md) | Resuming on the caller added about 14 µs to the short reply relative to a callback. |
+| Lookahead | [One or two frames while the worker waits](lookahead/README.md) | At 64 clients and a 500 µs wait, two frames delivered 127.64 correct/s against 106.15 with one. |
 | Idle time | [Wait between missed device polls](progress/README.md) | A 50 µs wait reduced process CPU usage by 71–88% with 0.3–1.7% lower correct answers/s. |
 | Slot reuse | [Publish and join MTP completions](verification/README.md) | Waiting for possible EOS avoided one target launch in the short batch. A manual join gave similar times. |
 
-The [serving comparison](../serving-20261214/README.md) includes the
+The [serving comparison](../overhead-20261214/README.md) includes the
 cost of the client and the effects of variable output lengths. It also
 shows how deeper lookahead can improve throughput while delaying the
 first token.

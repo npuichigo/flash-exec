@@ -1,0 +1,90 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -342,6 +342,13 @@
+     // ordinary and speculative steps identically.
+     void drive(auto& decode) noexcept {
+         try {
++            if (engine.limits_.wake_on_readback) {
++                auto wake = [](void* p) noexcept { static_cast<Inbox*>(p)->notify(); };
++                if (!runner.set_wakeup(wake, &engine))
++                    throw std::invalid_argument("runner cannot signal host wakeups");
++                if (auto* child = runner.prompt_runner(); child && !child->set_wakeup(wake, &engine))
++                    throw std::invalid_argument("prefill cannot signal host wakeups");
++            }
+             while (!engine.closing_) {
+                 if (engine.events_.load(std::memory_order_relaxed) && engine.wake_.try_acquire())
+                     consume_events();
+--- a/src/cuda.cu
++++ b/src/cuda.cu
+@@ -539,6 +539,13 @@
+     int *select, *result, *feedback;
+     Trace plan;
+     bool capture;
++    Runner::Wake notify{};
++    void* context{};
++    bool set_wakeup(Runner::Wake w, void* p) noexcept override {
++        notify = w;
++        context = p;
++        return true;
++    }
+     bool fast;
+ #ifdef FLASH_COMPOSE
+     // Own the child after the parent resources so its independent streams
+@@ -867,6 +874,7 @@
+                                   cudaMemcpyDeviceToHost, delivery));
+         }
+         check(cudaEventRecord(f.ready, delivery));
++        if (notify) check(cudaLaunchHostFunc(delivery, notify, context));
+     }
+     std::optional<Samples> poll(int id) override {
+         auto& f = res.frames[id];
+--- a/include/flash/batch.hpp
++++ b/include/flash/batch.hpp
+@@ -22,6 +22,7 @@
+     // After an unsuccessful device poll, park for this many microseconds.
+     // Submissions, queued stops and shutdown wake the worker early.
+     int poll_us = 0;
++    bool wake_on_readback = false;
+
+     void validate() const {
+         if (slots < 1 || context < 1 || rows < slots || depth < 1 || depth > max_frames)
+@@ -66,6 +67,8 @@
+ // One submitting thread. Device state changes in launch order. Inputs are
+ // borrowed until completion; results live until this frame index is reused.
+ struct Runner {
++    using Wake = void (*)(void*) noexcept;
++    virtual bool set_wakeup(Wake, void*) noexcept { return false; }
+     virtual ~Runner() = default;
+     // Admission is all-or-nothing. On an empty device at least one valid
+     // request must fit. Release only after the last frame using a slot.
+--- a/benchmarks/replay.cpp
++++ b/benchmarks/replay.cpp
+@@ -136,6 +136,7 @@
+                                       : "composed")
+               << "\"";
+     std::cout << ",\"poll_us\":" << limits.poll_us << ",\"depth\":" << limits.depth;
++    if (limits.wake_on_readback) std::cout << ",\"wake_on_readback\":true";
+     if (sender_bytes)
+         std::cout << ",\"cpu_seconds\":" << cpu_seconds << ",\"sender_bytes\":" << sender_bytes
+                   << ",\"clients\":" << (schedule.clients ? schedule.clients : fixed_clients)
+@@ -189,6 +190,9 @@
+             limits.context = bench::integer(argv[pos + 2]);
+             limits.rows = bench::integer(argv[pos + 3]);
+             pos += 4;
++        } else if (flag == "--wake-on-readback") {
++            limits.wake_on_readback = true;
++            ++pos;
+         } else if (flag == "--depth" && pos + 1 < argc) {
+             limits.depth = bench::integer(argv[pos + 1]);
+             pos += 2;
+--- a/tools/grade_replay.py
++++ b/tools/grade_replay.py
+@@ -10,7 +10,7 @@
+ from math_sweep import DATA_SHA256, grade, metrics, pack, prepare
+
+ CONFIG = ("slots", "clients", "dynamic_clients", "context", "rows", "draft_vocab",
+-          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us", "depth")
++          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us", "depth", "wake_on_readback")
+
+
+ def leases(meta, rows):

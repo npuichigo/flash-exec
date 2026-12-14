@@ -13,6 +13,7 @@ SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
 WORKER = "async-20261214/progress"
+LOOKAHEAD = "async-20261214/lookahead"
 JOINT = "async-20261214/diffusion"
 NAMES = dict(flash="Flash Exec", sglang="SGLang", vllm="vLLM", nano="Nano-vLLM", mini="Mini-SGLang",
              base="Base", xqa="XQA", tune="GEMM search", both="XQA + GEMM search")
@@ -125,9 +126,27 @@ def serving():
             yield dict(**data, mode=mode, clients=int(n))
 
 
+def lookahead():
+    flags = outcomes(LOOKAHEAD)
+    panels = {"polling": "Timed waits", "signals": "CUDA callback"}
+    for r in rows(LOOKAHEAD):
+        suite, clients, depth, us = (r[k] for k in ("suite", "clients", "depth", "poll_us"))
+        tag = f"{suite}/{clients}/{depth}-{us}"
+        results = [flags[f"{tag}.{order}", i] for order in "ab" for i in range(3)]
+        if len(results) != int(r["repeats"]):
+            raise ValueError(f"incomplete pass data for {tag}")
+        wait = {"0": "Active", "10000": "Callback"}.get(us, us + " µs")
+        label = "One frame" if depth == "1" else "Two frames"
+        yield dict(model=model(r["model"]), mode="lookahead", clients=int(clients),
+                   panel=panels[suite], label=f"{label} · {wait}", engine="flash",
+                   depth=int(depth), us=int(us), passes=len(results), flags=results,
+                   cores=float(r["cpu_cores"]), gap=float(r["mean_itl_p95_ms"]), **scores(r))
+
+
 def observations():
     yield from overhead()
     yield from serving()
+    yield from lookahead()
     for r in rows(FIXED):
         yield dict(model=r["model"], mode="fixed", clients=int(r["clients"]), passes=int(r["passes"]),
                    shape=f"{r['inputs']} × {r['outputs']}", label=NAMES[r["engine"]], engine=r["engine"],
