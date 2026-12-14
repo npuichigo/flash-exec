@@ -2,6 +2,7 @@
 import argparse
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ import numpy as np
 from math_sweep import DATA_SHA256, grade, metrics, pack, prepare
 
 CONFIG = ("slots", "clients", "dynamic_clients", "context", "rows", "draft_vocab",
-          "warmup", "warmup_questions", "warmup_cap", "repeat")
+          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us")
 
 
 def leases(meta, rows):
@@ -38,7 +39,13 @@ def records(stream, n, cap):
         meta = json.loads(line)
         if meta["requests"] != n or meta["mode"] not in ("continuous", "waves"):
             raise ValueError("expected a closed-loop replay of exactly the supplied workload")
-        current = tuple(meta.get(k) for k in (*CONFIG, "max_tokens"))
+        current = tuple(meta.get(k) for k in (*CONFIG, "max_tokens")) + ("cpu_seconds" in meta,)
+        if type(meta.get("poll_us", 0)) is not int or meta.get("poll_us", 0) < 0:
+            raise ValueError("invalid poll interval")
+        if "cpu_seconds" in meta:
+            cpu = meta["cpu_seconds"]
+            if type(cpu) not in (float, int) or not 0 <= cpu < math.inf:
+                raise ValueError("invalid process CPU time")
         if "clients" in meta and not 1 <= meta["clients"] <= meta["slots"]:
             raise ValueError("invalid number of clients")
         if meta.get("max_tokens", cap) != cap or (settings is not None and settings != current):
@@ -81,6 +88,8 @@ def run(args):
                         raise ValueError("a speculative replay requires --qwen35")
             pred = grade(tok, ids)
             scores = metrics(meta["seconds"], ids, us, pred, gold, stops)
+            if "cpu_seconds" in meta:
+                report.setdefault("cpu_seconds", []).append(meta["cpu_seconds"])
             report["runs"].append(scores)
             report["policies"].append(meta["mode"])
             report["leases"].append(usage)

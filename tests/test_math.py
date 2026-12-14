@@ -241,7 +241,14 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((cont["correct_s"], cont["output_tokens_s"]), (0.75, 4))
         self.assertEqual((cont["min_correct"], cont["max_correct"]), (1, 2))
         self.assertEqual((waves["repeats"], waves["correct_s"]), (1, 1))
-        for invalid in [dict(workload_sha256="new"), dict(max_tokens=4), dict(policies=[]),
+        timed = dict(report, poll_us=50, cpu_seconds=[.2, 1.2, .4])
+        a, b, c, d = compare([("original", report), ("timed", timed)])
+        self.assertEqual((a["cpu_cores"], b["poll_us"]), ("", ""))
+        self.assertEqual(c["poll_us"], 50)
+        self.assertAlmostEqual(c["cpu_cores"], .15)
+        self.assertAlmostEqual(d["cpu_cores"], 1.2)
+        for invalid in [dict(cpu_seconds=[.1, .1]), dict(cpu_seconds=[.1, -1, .1]),
+                        dict(workload_sha256="new"), dict(max_tokens=4), dict(policies=[]),
                         dict(runs=[first, last, dict(last, seconds=float("nan"))])]:
             with self.assertRaises(ValueError):
                 list(compare([("base", report), ("other", dict(report, **invalid))]))
@@ -253,10 +260,27 @@ class ReplayTests(unittest.TestCase):
                       draft_vocab=0, output_tokens=1)
         row = dict(ids=[51], start_us=1, at_us=[2], end_us=3)
         for change in (dict(draft_vocab=248320), dict(max_tokens=3), dict(slots=2),
-                       dict(clients=2), dict(clients=1), dict(dynamic_clients=True)):
+                       dict(clients=2), dict(clients=1), dict(dynamic_clients=True),
+                       dict(poll_us=50), dict(cpu_seconds=1.0)):
             lines = [header, row, dict(header, **change), row]
             with self.assertRaises(ValueError):
                 list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
+
+    def test_native_cpu_clock(self):
+        header = dict(requests=1, slots=1, mode="continuous", output_tokens=1, poll_us=50,
+                      cpu_seconds=0.007)
+        row = dict(ids=[51], start_us=1, at_us=[2], end_us=3)
+
+        def parse(**changes):
+            lines = [dict(header, **changes), row]
+            return list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
+
+        self.assertEqual(parse()[0][0], header)
+        for change in (dict(poll_us=-1), dict(poll_us=.5), dict(cpu_seconds=-1),
+                       dict(cpu_seconds=float("nan")), dict(cpu_seconds=float("inf")),
+                       dict(poll_us=True), dict(cpu_seconds="1")):
+            with self.assertRaises(ValueError):
+                parse(**change)
 
     def test_reuse_after_release(self):
         header = dict(requests=2, slots=1, mode="waves", decode_steps=1,

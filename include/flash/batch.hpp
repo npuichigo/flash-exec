@@ -19,10 +19,14 @@ struct Limits {
     int rows; // total input tokens per step, including decode
     int depth = max_frames;
     Sampling sampling{};
+    // After an unsuccessful device poll, park for this many microseconds.
+    // Submissions, queued stops and shutdown wake the worker early.
+    int poll_us = 0;
 
     void validate() const {
         if (slots < 1 || context < 1 || rows < slots || depth < 1 || depth > max_frames)
             throw std::invalid_argument("need context > 0, rows >= slots > 0 and depth 1 or 2");
+        if (poll_us < 0) throw std::invalid_argument("negative device poll interval");
         if (!std::isfinite(sampling.temperature) || sampling.temperature < 0 ||
             !(sampling.top_p > 0 && sampling.top_p <= 1))
             throw std::invalid_argument("invalid temperature or top-p");
