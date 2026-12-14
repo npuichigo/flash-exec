@@ -31,6 +31,18 @@ target_include_directories(flash_engine PUBLIC
 include(cmake/Stdexec.cmake)
 target_link_libraries(flash_engine PUBLIC Threads::Threads)
 
+if(PROJECT_IS_TOP_LEVEL AND NOT flash_needs_stdexec)
+  find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    set(dist_file "${CMAKE_CURRENT_BINARY_DIR}/flash-exec-source.zip")
+    add_custom_target(source-dist
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/source_dist.py"
+              "${flash_stdexec_dir}" "${dist_file}"
+      BYPRODUCTS "${dist_file}"
+      COMMENT "Packaging Flash Exec and the configured stdexec headers" VERBATIM)
+  endif()
+endif()
+
 add_library(flash_qwen STATIC)
 add_library(FlashExec::qwen ALIAS flash_qwen)
 set_target_properties(flash_qwen PROPERTIES EXPORT_NAME qwen POSITION_INDEPENDENT_CODE ON)
