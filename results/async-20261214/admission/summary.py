@@ -21,7 +21,9 @@ def summarize(path):
         rounds = len(group) // 2
         if not rounds or rounds % 2 or 2 * rounds != len(group):
             raise ValueError("incomplete block")
-        names = ("callback", "starts_on")
+        names = tuple(sorted({r["api"] for r in group}))
+        if names not in (("callback", "starts_on"), ("custom", "nvexec")):
+            raise ValueError(f"unexpected comparison {names}")
         for i in range(0, len(group), 4):
             block = group[i:i+4]
             if ([int(r["round"]) for r in block] != [i//2, i//2, i//2+1, i//2+1]

@@ -1,0 +1,4 @@
+chain_bytes=64 operations=228 rounds=21 iterations=20000
+raw p50_ns=602.617 p90_ns=677.175 new_calls=0
+inline p50_ns=591.663 p90_ns=621.966 new_calls=0
+connect_start p50_ns=595.344 p90_ns=658.825 new_calls=0
