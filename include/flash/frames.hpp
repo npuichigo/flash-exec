@@ -1,6 +1,6 @@
 #pragma once
 #include "batch.hpp"
-#include "execution.hpp"
+#include "detail/completion.hpp"
 #include <exception>
 #include <optional>
 #include <stdexcept>
@@ -12,74 +12,45 @@ namespace flash {
 // A single-threaded progress context. Starting a sender enqueues the work.
 // poll() also works when an adaptor has wrapped the downstream receiver.
 template <class Driver, class Input, class Output> class FrameQueue {
-    static_assert(std::is_nothrow_move_constructible_v<Output>);
-    struct Pending {
-        virtual void deliver(Output) noexcept = 0;
-        virtual void fail(std::exception_ptr) noexcept = 0;
-    };
+    using Event = detail::Completion<Output>;
     Driver& runner_;
-    Pending* pending_[max_frames]{};
+    Event events_[max_frames];
     bool closed_ = false;
 
-    template <class R> struct Operation final : Pending {
-#ifndef FLASH_DIRECT
-        using operation_state_concept = ex::operation_state_tag;
-#endif
+    struct Launch {
         FrameQueue& owner;
         int id;
         Input batch;
-        R receiver;
-        Operation(FrameQueue& f, int i, Input b, R r)
-            : owner(f), id(i), batch(b), receiver(std::move(r)) {}
-        Operation(Operation&&) = delete;
-        void start() noexcept {
-            try {
-                if (owner.closed_) throw std::logic_error("frame queue closed");
-                if (id < 0 || id >= max_frames || owner.pending_[id])
-                    throw std::logic_error("invalid or occupied frame");
-                owner.runner_.launch(id, batch);
-                owner.pending_[id] = this;
-            } catch (...) {
-                fail(std::current_exception());
-            }
-        }
-        void deliver(Output s) noexcept override { ex::set_value(std::move(receiver), std::move(s)); }
-        void fail(std::exception_ptr e) noexcept override {
-            ex::set_error(std::move(receiver), std::move(e));
+        Event& operator()() {
+            if (owner.closed_) throw std::logic_error("frame queue closed");
+            if (id < 0 || id >= max_frames || owner.events_[id].pending())
+                throw std::logic_error("invalid or occupied frame");
+            owner.runner_.launch(id, batch);
+            return owner.events_[id];
         }
     };
 
   public:
     explicit FrameQueue(Driver& r) : runner_(r) {}
     FrameQueue(const FrameQueue&) = delete;
-    struct Step {
-#ifndef FLASH_DIRECT
-        using sender_concept = ex::sender_tag;
-        using completion_signatures =
-            ex::completion_signatures<ex::set_value_t(Output), ex::set_error_t(std::exception_ptr)>;
-#endif
-        FrameQueue& owner;
-        int id;
-        Input batch;
-        template <class R> auto connect(R r) && { return Operation<R>(owner, id, batch, std::move(r)); }
-    };
-    Step step(int id, Input b) { return {*this, id, b}; }
+    using Step = typename Event::template Sender<Launch>;
+    Step step(int id, Input batch) { return {Launch{*this, id, batch}}; }
     bool poll(int id) noexcept {
-        if (id < 0 || id >= max_frames || !pending_[id]) return false;
+        if (id < 0 || id >= max_frames || !events_[id].pending()) return false;
         try {
             auto result = runner_.poll(id);
             if (!result) return false;
-            std::exchange(pending_[id], nullptr)->deliver(std::move(*result));
+            events_[id].deliver(std::move(*result));
         } catch (...) {
-            std::exchange(pending_[id], nullptr)->fail(std::current_exception());
+            events_[id].fail(std::current_exception());
         }
         return true;
     }
     void shutdown(std::exception_ptr e) noexcept {
         if (std::exchange(closed_, true)) return;
         runner_.drain();
-        for (auto& p : pending_)
-            if (p) std::exchange(p, nullptr)->fail(e);
+        for (auto& event : events_)
+            event.fail(e);
     }
 
     // Single-owner FIFO. Input spans must stay valid until consume(input, output)
