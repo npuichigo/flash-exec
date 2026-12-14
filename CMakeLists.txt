@@ -172,6 +172,10 @@ if(FLASH_EXEC_BUILD_TESTS)
     add_test(NAME ${name} COMMAND test-${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 30)
   endforeach()
+  if(TARGET bench-verify AND FLASH_EXEC_MANUAL_VERIFICATION)
+    add_test(NAME verification-control COMMAND test-verification --manual)
+    set_tests_properties(verification-control PROPERTIES TIMEOUT 30)
+  endif()
   if(flash_needs_cuda AND FLASH_EXEC_BUILD_QWEN35)
     set(FLASH_EXEC_TEST_QWEN35 "" CACHE FILEPATH "Optional Qwen3.5-0.8B FX35 checkpoint")
     if(FLASH_EXEC_TEST_QWEN35)
@@ -187,6 +191,11 @@ if(FLASH_EXEC_BUILD_TESTS)
       if(TARGET bench-verify)
         add_test(NAME bench-verify COMMAND bench-verify "${FLASH_EXEC_TEST_QWEN35}"
           "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 1)
+        if(FLASH_EXEC_MANUAL_VERIFICATION)
+          add_test(NAME paired-join COMMAND bench-verify --compare-joins "${FLASH_EXEC_TEST_QWEN35}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 2)
+          set_tests_properties(paired-join PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+        endif()
         add_test(NAME replay-qwen35 COMMAND bench-replay --qwen35 "${FLASH_EXEC_TEST_QWEN35}"
           "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
         add_test(NAME arrivals-qwen35 COMMAND bench-replay --arrivals

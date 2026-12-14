@@ -1,6 +1,8 @@
 #include "task.hpp"
+#include "../benchmarks/manual_join.hpp"
 #include <atomic>
 #include <array>
+#include <string_view>
 
 using namespace flash;
 using test::Task;
@@ -12,7 +14,9 @@ enum class Fault { none, launch, read, state, missing, short_row, zero, too_many
 // Each slot normally produces two consecutive IDs. Odd inputs produce
 // just one, followed by deliberately invalid padding. The two completion
 // events can be signalled in either order.
-struct Fake final : Runner, Verification {
+struct Fake final : bench::JoinControl, Verification {
+    static inline bool control = false;
+    Fake() { manual = control; }
     struct Block {
         Tokens ids, lengths;
         bool read = false, updated = false;
@@ -95,6 +99,7 @@ void early_cut() {
     Fake gpu;
     gpu.state = false;
     Engine e(gpu, {1, 32, 4}, 100);
+    assert(gpu.selected == Fake::control);
     Tokens seen;
     Task a(e, {{10}, 12, 11, {}, [&](int id) { seen.push_back(id); }});
     Task b(e, {{50}, 8, -1, {}, {}, {52}});
@@ -208,7 +213,8 @@ void shutdown_and_errors() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    Fake::control = argc == 2 && std::string_view(argv[1]) == "--manual";
     early_cut();
     overlap();
     mixed_lengths();

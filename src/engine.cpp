@@ -2,6 +2,10 @@
 #include "flash/frames.hpp"
 #include "verification.hpp"
 #include <memory>
+#include <variant>
+#ifdef FLASH_EXEC_MANUAL_VERIFICATION
+#include "../benchmarks/manual_join.hpp"
+#endif
 
 namespace flash {
 
@@ -105,17 +109,30 @@ struct Engine::Worker {
     std::deque<Job*> waiting;
     std::vector<Job*> cancelled;
     Frame ring[max_frames], prompt;
-    Window frames;
-    std::optional<VerificationWindow<Worker>> verification;
+    using Verified = VerificationWindow<Worker>;
+#ifdef FLASH_EXEC_MANUAL_VERIFICATION
+    using Manual = VerificationWindow<Worker, bench::ManualJoin>;
+    std::variant<Window, Verified, Manual> decode_window;
+#else
+    std::variant<Window, Verified> decode_window;
+#endif
     std::optional<Window> prefill;
 
     Worker(Inbox& e, Runner& r)
         : engine(e), runner(r), pack(r.pack_prompts()), slots(e.limits_.slots),
-          frames(r, e.limits_.depth, Readback{*this}) {
+          decode_window(std::in_place_type<Window>, r, e.limits_.depth, Readback{*this}) {
         cancelled.reserve(e.max_pending_);
         for (int i = 0; i < e.limits_.depth; ++i)
             ring[i].reserve(e.limits_);
-        if (auto* check = r.verification()) verification.emplace(r, *check, *this, e.limits_.depth);
+        if (auto* check = r.verification()) {
+#ifdef FLASH_EXEC_MANUAL_VERIFICATION
+            if (auto* control = dynamic_cast<bench::JoinControl*>(&r); control && control->manual) {
+                decode_window.emplace<Manual>(r, *check, *this, e.limits_.depth);
+                control->selected = true;
+            } else
+#endif
+                decode_window.emplace<Verified>(r, *check, *this, e.limits_.depth);
+        }
         if (auto* other = r.prompt_runner()) {
             prefill.emplace(*other, 1, Readback{*this});
             prompt.reserve(e.limits_);
@@ -308,10 +325,7 @@ struct Engine::Worker {
     }
 
     void run() noexcept {
-        if (verification)
-            drive(*verification);
-        else
-            drive(frames);
+        std::visit([this](auto& decode) { drive(decode); }, decode_window);
     }
 
     // Each window owns its completion policy. The progress loop treats

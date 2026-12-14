@@ -3,15 +3,30 @@
 
 namespace flash {
 
+namespace detail {
+struct VerificationJoin {
+    Completion<> updated;
+    bool done = false;
+    auto join(auto publish) { return ex::when_all(std::move(publish), updated.wait()); }
+    void complete() noexcept { done = true; }
+    bool poll(Verification& verifier, int id) {
+        if (updated.pending() && verifier.state_ready(id)) updated.deliver();
+        return done;
+    }
+    void stop(std::exception_ptr e) noexcept { updated.fail(e); }
+};
+} // namespace detail
+
 // A verification has two independent completion signals. The host can
 // deliver tokens, check stop IDs and schedule more work after the first.
 // Recycling a frame or a request slot requires both.
-template <class Sink> class VerificationWindow {
+template <class Sink, class Join = detail::VerificationJoin> class VerificationWindow {
     struct Frame {
         VerificationWindow& owner;
         int id;
         Batch batch;
-        bool gate, checked = false, done = false;
+        bool gate, checked = false;
+        Join state;
         std::exception_ptr error;
 
         void publish(Samples ids) {
@@ -25,29 +40,10 @@ template <class Sink> class VerificationWindow {
             checked = true;
         }
 
-        // The benchmark control keeps the same launch, readback and publish
-        // sender. Only the way we wait for the second completion changes.
-#ifdef FLASH_EXEC_MANUAL_VERIFICATION
-        bool state_ready = false;
-        auto join(auto publish) { return publish; }
-        bool poll_state() {
-            if (!state_ready) state_ready = owner.verifier_.state_ready(id);
-            return state_ready && done;
-        }
-        void stop(std::exception_ptr) noexcept {}
-#else
-        detail::Completion<> updated;
-        auto join(auto publish) { return ex::when_all(std::move(publish), updated.wait()); }
-        bool poll_state() {
-            if (updated.pending() && owner.verifier_.state_ready(id)) updated.deliver();
-            return done;
-        }
-        void stop(std::exception_ptr e) noexcept { updated.fail(e); }
-#endif
         struct Finish {
             using receiver_concept = ex::receiver_tag;
             Frame& frame;
-            void set_value() noexcept { frame.done = true; }
+            void set_value() noexcept { frame.state.complete(); }
             void set_error(std::exception_ptr e) noexcept { frame.error = e; }
             void set_stopped() noexcept { frame.error = std::make_exception_ptr(std::exception{}); }
         };
@@ -59,7 +55,7 @@ template <class Sink> class VerificationWindow {
                 f.owner.readbacks_.step(f.id, f.batch) |
                 ex::then([&f](Samples ids) { f.publish(ids); }) |
                 ex::upon_error([&f](std::exception_ptr e) noexcept { f.error = std::move(e); });
-            return f.join(std::move(publish));
+            return f.state.join(std::move(publish));
         }
         decltype(ex::connect(operation(std::declval<Frame&>()), std::declval<Finish>())) op;
         Frame(VerificationWindow& w, int i, Batch b, bool wait)
@@ -71,7 +67,7 @@ template <class Sink> class VerificationWindow {
         bool poll() {
             owner.readbacks_.poll(id);
             if (error) std::rethrow_exception(error);
-            return poll_state();
+            return state.poll(owner.verifier_, id);
         }
     };
 
@@ -116,7 +112,7 @@ template <class Sink> class VerificationWindow {
         if (!reason && count_) reason = std::make_exception_ptr(std::exception{});
         readbacks_.shutdown(reason);
         for (auto& frame : active_) {
-            if (frame) frame->stop(reason);
+            if (frame) frame->state.stop(reason);
             frame.reset();
         }
         count_ = 0;

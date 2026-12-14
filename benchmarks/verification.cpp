@@ -3,6 +3,7 @@
 #include "flash/inference.hpp"
 #include <array>
 #include "prompts.hpp"
+#include "manual_join.hpp"
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
@@ -18,19 +19,20 @@ using Prompts = std::vector<Tokens>;
 constexpr Limits limits{8, 512, 1024};
 constexpr int eos = 248046, end_of_text = 248044;
 #ifdef FLASH_EXEC_MANUAL_VERIFICATION
-constexpr auto join = "manual";
+constexpr bool manual_default = true;
 #else
-constexpr auto join = "sender";
+constexpr bool manual_default = false;
 #endif
 
 // The separate prompt runner produces one initial token per request. Count
 // decode work on the parent, including any block that arrived after a stop.
-struct Meter final : Runner {
+struct Meter final : bench::JoinControl {
     Runner& model;
     int remaining{}, launches{}, rows{}, accepted{}, rejected{};
     Clock::time_point recycled;
     std::binary_semaphore released{0};
-    explicit Meter(Runner& gpu) : model(gpu) {
+    Meter(Runner& gpu, bool control) : model(gpu) {
+        manual = control;
         if (!gpu.prompt_runner()) throw std::invalid_argument("need a separate prompt runner");
     }
     void reset(int size) {
@@ -75,9 +77,12 @@ struct Config {
     Meter meter;
     Engine engine;
 
-    Config(const char* path, const char* label, qwen35::Options opts)
-        : name(label), options(opts), model(qwen35::make_runner(path, limits, opts)), meter(*model),
-          engine(meter, limits, qwen35::vocabulary_size) {}
+    Config(const char* path, const char* label, qwen35::Options opts, bool manual = manual_default)
+        : name(label), options(opts), model(qwen35::make_runner(path, limits, opts)),
+          meter(*model, manual), engine(meter, limits, qwen35::vocabulary_size) {
+        if (opts.mtp && meter.selected != manual)
+            throw std::logic_error("engine did not select the requested join");
+    }
 };
 
 enum Case { fixed1, fixed8, short1, short8, mixed };
@@ -143,18 +148,51 @@ struct Trial {
             throw std::runtime_error("inconsistent verification counters");
         if (round < 0) return;
         auto ms = [&](auto t) { return Milliseconds(t - begin).count(); };
-        std::cout << join << ',' << (c.options.mtp ? c.options.draft_vocab : 0) << ',' << round << ','
-                  << position << ',' << c.name << ',' << names[kind] << ',' << size << ',' << inputs
-                  << ',' << emitted << ',' << ms(first) << ',' << ms(end) << ',' << ms(m.recycled)
-                  << ',' << m.launches << ',' << m.rows << ',' << m.accepted << ',' << m.rejected << ','
+        std::cout << (m.manual ? "manual" : "sender") << ','
+                  << (c.options.mtp ? c.options.draft_vocab : 0) << ',' << round << ',' << position
+                  << ',' << c.name << ',' << names[kind] << ',' << size << ',' << inputs << ','
+                  << emitted << ',' << ms(first) << ',' << ms(end) << ',' << ms(m.recycled) << ','
+                  << m.launches << ',' << m.rows << ',' << m.accepted << ',' << m.rejected << ','
                   << discarded << ',' << hash << '\n';
     }
 };
+
+template <size_t N>
+void measure(const Prompts& prompts, std::array<Config*, N> variants, int rounds, unsigned seed) {
+    constexpr int count = int(N);
+    std::array cases{fixed1, fixed8, short1, short8, mixed};
+    std::array<std::array<Config*, N>, 5> orders;
+    orders.fill(variants);
+    std::mt19937 rng(seed);
+    std::cout << std::fixed << std::setprecision(6)
+              << "join,draft_vocab,round,position,mode,case,requests,inputs,tokens,first_ms,end_ms,"
+                 "released_ms,decode_batches,decode_rows,accepted,rejected,discarded,hash\n";
+    for (int round = N == 2 ? -8 : -4; round < rounds; ++round) {
+        std::shuffle(cases.begin(), cases.end(), rng);
+        for (Case kind : cases) {
+            auto& order = orders[kind];
+            if (round % count == 0) std::shuffle(order.begin(), order.end(), rng);
+            for (int pos = 0; pos < count; ++pos) {
+                Trial trial{prompts, kind, (round % 8 + 8) % 8};
+                trial.measure(*order[(round % count + count + pos) % count], round, pos);
+            }
+        }
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) try {
+    bool reverse = argc > 1 && std::string_view(argv[1]) == "--reverse-joins";
+    bool paired = reverse || (argc > 1 && std::string_view(argv[1]) == "--compare-joins");
+    if (paired) {
+        if (!manual_default)
+            throw std::invalid_argument("configure with FLASH_EXEC_MANUAL_VERIFICATION=ON");
+        ++argv;
+        --argc;
+    }
     if (argc < 3 || argc > 5) {
-        std::cerr << "usage: bench-verify MODEL.fxq PROMPTS.ids [ROUNDS [DRAFT_VOCAB]]\n";
+        std::cerr << "usage: bench-verify [--compare-joins | --reverse-joins] MODEL.fxq PROMPTS.ids "
+                     "[ROUNDS [DRAFT_VOCAB]]\n";
         return 2;
     }
     auto prompts = bench::prompts(argv[2], qwen35::vocabulary_size, limits.context - 128);
@@ -163,28 +201,17 @@ int main(int argc, char** argv) try {
     int vocab = argc > 4 ? bench::integer(argv[4]) : qwen35::vocabulary_size;
     if (vocab > qwen35::vocabulary_size || vocab % 8)
         throw std::invalid_argument("draft vocabulary must be a multiple of 8 in [8, 248320]");
+    if (paired) {
+        Config first(argv[1], "mtp", {.draft_vocab = vocab}, reverse);
+        Config second(argv[1], "mtp", {.draft_vocab = vocab}, !reverse);
+        measure(prompts, std::array{&first, &second}, rounds, reverse ? 1237 : 4097);
+        return 0;
+    }
     Config ar(argv[1], "ar", {.mtp = false});
     Config mtp(argv[1], "mtp", {.draft_vocab = vocab});
     Config late(argv[1], "late", {.draft_vocab = vocab, .early_readback = false});
     Config ahead(argv[1], "ahead", {.draft_vocab = vocab, .check_before_launch = false});
-    std::array cases{fixed1, fixed8, short1, short8, mixed};
-    std::array<std::array<Config*, 4>, 5> orders;
-    orders.fill({&ar, &mtp, &late, &ahead});
-    std::mt19937 rng(4097);
-    std::cout << std::fixed << std::setprecision(6)
-              << "join,draft_vocab,round,position,mode,case,requests,inputs,tokens,first_ms,end_ms,"
-                 "released_ms,decode_batches,decode_rows,accepted,rejected,discarded,hash\n";
-    for (int round = -4; round < rounds; ++round) {
-        std::shuffle(cases.begin(), cases.end(), rng);
-        for (Case kind : cases) {
-            auto& order = orders[kind];
-            if (round % 4 == 0) std::shuffle(order.begin(), order.end(), rng);
-            for (int pos = 0; pos < 4; ++pos) {
-                Trial trial{prompts, kind, (round % 8 + 8) % 8};
-                trial.measure(*order[(round % 4 + 4 + pos) % 4], round, pos);
-            }
-        }
-    }
+    measure(prompts, std::array{&ar, &mtp, &late, &ahead}, rounds, 4097);
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
