@@ -1,5 +1,6 @@
 #pragma once
-#include "flash/frames.hpp"
+#include "flash/batch.hpp"
+#include "flash/detail/completion.hpp"
 
 namespace flash {
 
@@ -7,29 +8,18 @@ namespace flash {
 // deliver tokens, check stop IDs and schedule more work after the first.
 // Recycling a frame or a request slot requires both.
 template <class Sink> class VerificationWindow {
-    struct Source {
+    struct Frame {
         Runner& runner;
         Verification& verifier;
-        int frame;
-        void launch(int, Batch) noexcept {} // both events are armed by the one GPU launch
-        std::optional<Samples> poll(int branch) {
-            if (branch == 0) return runner.poll(frame);
-            if (verifier.state_ready(frame)) return Samples{};
-            return std::nullopt;
-        }
-        void drain() noexcept {} // the window drains the shared runner once
-    };
-
-    struct Frame {
-        Source source;
+        int id;
         Sink& sink;
         Batch batch;
         bool gate, checked = false, safe = false;
         std::exception_ptr error;
 
         void publish(Samples ids) {
-            auto accepted = source.verifier.accepted(source.frame);
-            const int width = source.verifier.width();
+            auto accepted = verifier.accepted(id);
+            const int width = verifier.width();
             if (accepted.size() != batch.select.size() || ids.size() != accepted.size() * width)
                 throw std::runtime_error("invalid verification shape");
             for (int count : accepted)
@@ -39,7 +29,8 @@ template <class Sink> class VerificationWindow {
         }
 
 #if !defined(FLASH_DIRECT) && !defined(FLASH_EXEC_MANUAL_VERIFICATION)
-        FrameQueue<Source, Batch, Samples> events{source};
+        detail::Completion<Samples> readback;
+        detail::Completion<> updated;
         struct Finish {
             using receiver_concept = ex::receiver_tag;
             Frame& frame;
@@ -50,44 +41,44 @@ template <class Sink> class VerificationWindow {
 
         static auto operation(Frame& f) {
             return ex::just() | ex::let_value([&f] {
-                       f.source.runner.launch(f.source.frame, f.batch);
-                       // Record a failure on either branch immediately. Waiting for
-                       // when_all to report it could hang on a broken device. The
-                       // worker drains the runner before completing the other branch.
-                       auto failed = [&f](std::exception_ptr e) noexcept {
-                           if (!f.error) f.error = std::move(e);
-                       };
-                       auto readback = f.events.step(0, f.batch) |
-                                       ex::then([&f](Samples ids) { f.publish(ids); }) |
-                                       ex::upon_error(failed);
-                       auto state = f.events.step(1, f.batch) | ex::then([](Samples) {}) |
-                                    ex::upon_error(failed);
-                       return ex::when_all(std::move(readback), std::move(state));
+                       f.runner.launch(f.id, f.batch);
+                       // A malformed result must fail immediately, even if the
+                       // device never signals the other event.
+                       auto publish = f.readback.wait() |
+                                      ex::then([&f](Samples ids) { f.publish(ids); }) |
+                                      ex::upon_error([&f](std::exception_ptr e) noexcept {
+                                          f.error = std::move(e);
+                                      });
+                       return ex::when_all(std::move(publish), f.updated.wait());
                    });
         }
         decltype(ex::connect(operation(std::declval<Frame&>()), std::declval<Finish>())) op;
-        Frame(Source s, Sink& listener, Batch b, bool wait)
-            : source(s), sink(listener), batch(b), gate(wait),
+        Frame(Runner& r, Verification& v, int i, Sink& listener, Batch b, bool wait)
+            : runner(r), verifier(v), id(i), sink(listener), batch(b), gate(wait),
               op(ex::connect(operation(*this), Finish{*this})) {}
         void start() {
             ex::start(op);
             if (error) std::rethrow_exception(error);
         }
         void poll() {
-            events.poll(0);
-            if (!error) events.poll(1);
+            if (readback.pending())
+                if (auto ids = runner.poll(id)) readback.deliver(*ids);
             if (error) std::rethrow_exception(error);
+            if (updated.pending() && verifier.state_ready(id)) updated.deliver();
         }
-        void stop(std::exception_ptr e) noexcept { events.shutdown(e); }
+        void stop(std::exception_ptr e) noexcept {
+            readback.fail(e);
+            updated.fail(e);
+        }
 #else
         bool state = false;
-        Frame(Source s, Sink& listener, Batch b, bool wait)
-            : source(s), sink(listener), batch(b), gate(wait) {}
-        void start() { source.runner.launch(source.frame, batch); }
+        Frame(Runner& r, Verification& v, int i, Sink& listener, Batch b, bool wait)
+            : runner(r), verifier(v), id(i), sink(listener), batch(b), gate(wait) {}
+        void start() { runner.launch(id, batch); }
         void poll() {
             if (!checked)
-                if (auto ids = source.poll(0)) publish(*ids);
-            if (!state) state = source.poll(1).has_value();
+                if (auto ids = runner.poll(id)) publish(*ids);
+            if (!state) state = verifier.state_ready(id);
             safe = state && checked;
         }
         void stop(std::exception_ptr) noexcept {}
@@ -117,7 +108,7 @@ template <class Sink> class VerificationWindow {
     void submit(Batch batch) {
         int id = next();
         bool gate = verifier_.check_before_launch() && sink_.may_finish(batch, verifier_.width());
-        auto& f = active_[id].emplace(Source{runner_, verifier_, id}, sink_, batch, gate);
+        auto& f = active_[id].emplace(runner_, verifier_, id, sink_, batch, gate);
         ++count_;
         f.start();
     }

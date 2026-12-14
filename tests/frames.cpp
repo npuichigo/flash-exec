@@ -38,6 +38,43 @@ template <class Exception> void expect(auto action, std::string_view message) {
     assert(false && "missing exception");
 }
 
+#ifndef FLASH_DIRECT
+void rearm_on_completion() {
+    // Completing a signal can immediately arm a new waiter on the same slot.
+    using namespace flash;
+    struct Receiver {
+        using receiver_concept = ex::receiver_tag;
+        int& value;
+        void set_value(int n) noexcept { value = n; }
+        void set_error(std::exception_ptr) noexcept { value = -1; }
+        void set_stopped() noexcept { value = -2; }
+    };
+    detail::Completion<> ready;
+    detail::Completion<int> ids;
+    int result = 0;
+    auto pair = ex::when_all(ready.wait(), ids.wait());
+    auto next = std::move(pair) | ex::let_value([&](int& first) {
+                    return ids.wait() | ex::then([&first](int second) { return first + second; });
+                });
+    auto op = ex::connect(std::move(next), Receiver{result});
+    assert(!ids.pending() && !ready.pending());
+    ex::start(op);
+    assert(ids.pending() && ready.pending());
+    int duplicate = 0;
+    auto second = ex::connect(ids.wait(), Receiver{duplicate});
+    ex::start(second);
+    assert(duplicate == -1 && ids.pending());
+    ready.deliver();
+    assert(!ready.pending() && ids.pending() && result == 0);
+    ids.deliver(2);
+    assert(ids.pending() && result == 0);
+    ids.deliver(3);
+    assert(!ids.pending() && result == 5);
+    ids.fail(std::make_exception_ptr(std::runtime_error("shutdown")));
+    assert(result == 5);
+}
+#endif
+
 void ordered_delivery() {
     Driver driver;
     std::vector<int> received;
@@ -106,6 +143,9 @@ void failure_and_drain() {
 } // namespace
 
 int main() {
+#ifndef FLASH_DIRECT
+    rearm_on_completion();
+#endif
     ordered_delivery();
     failure_and_drain();
     std::cout << "frame tests passed\n";
