@@ -125,6 +125,50 @@ python tools/stream_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
   --out build/stream.json
 ```
 
+### Compare graph coverage and scheduling
+
+Both Python sweeps leave each engine's CUDA Graph settings at their
+defaults unless you select an override. Keep the engine versions, model,
+streaming interval, clients and memory limits fixed. Run a fresh process
+for each setting. The JSON records the explicit overrides under
+`graph_options`. Inspect the engine logs to verify the resulting shapes.
+
+| Flag | Effect |
+| --- | --- |
+| `--full-graphs` | vLLM `FULL` mode or SGLang full prefill graphs |
+| `--vllm-capture-sizes 1,2,4,8,16,32,64,128` | With full graphs, set increasing prefill token counts up to `--rows`. Decode request counts keep their default grid. |
+| `--sglang-prefill-slots 64` | With full graphs, set request capacity per prefill graph. The engine still has `--slots` request slots. |
+| `--sglang-mixed-chunk` | Enable mixed prefill and decode batches independently of graph coverage. |
+
+On Qwen3, `math_sweep.py --disable-overlap` also works without draft
+tokens. It passes `async_scheduling=False` to vLLM or
+`disable_overlap_schedule=True` to SGLang. Flash Exec's `--depth 1`
+limits the number of in-flight frames. These controls test a scheduling
+choice within each engine. They change different parts of the engines.
+
+### Measure GPU activity during a pass
+
+On a dedicated GPU with NVML GPM support and the `nvidia-ml-py` bindings,
+add `--gpu-activity` to `math_sweep.py`. Select the idle GPU by its full
+UUID so the benchmark and NVML agree on the device. For example, on a
+machine where GPU 0 is free, run the following in the Flash Exec environment.
+
+```bash
+export CUDA_VISIBLE_DEVICES=$(nvidia-smi -i 0 --query-gpu=uuid --format=csv,noheader)
+python tools/math_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
+  --lib build/stream.so --data build/test.jsonl --gpu-activity --out build/activity.json
+python tools/compare_serving.py build/activity.json
+```
+
+The tool reads [NVML's graphics and compute activity counter](https://docs.nvidia.com/deploy/pdf/NVML_API_Reference_Guide.pdf#page=347)
+immediately before and after each timed pass. Use multi-second passes.
+The JSON holds one `gpu_active_pct` per pass. The CSV weights them by
+elapsed time for each policy. All processes on the GPU contribute.
+The percentage estimates the time when any compute or graphics work
+was active. It says little about how many SMs were busy. Time outside
+that activity can include host work, transfers and device dependencies.
+The counter alone cannot identify a CPU bottleneck.
+
 ## Independent arrival times
 
 Pass `--arrival-rate` to offer a fixed trace of requests per second.

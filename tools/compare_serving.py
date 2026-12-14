@@ -28,6 +28,11 @@ def summarize(report):
     if cpu is not None and (not isinstance(cpu, list) or len(cpu) != len(runs)
                             or any(type(t) not in (int, float) or not 0 <= t < math.inf for t in cpu)):
         raise ValueError("invalid process CPU readings")
+    activity = report.get("gpu_active_pct")
+    if "gpu_active_pct" in report and (
+            not isinstance(activity, list) or len(activity) != len(runs)
+            or any(type(pct) not in (int, float) or not 0 <= pct <= 100 for pct in activity)):
+        raise ValueError("invalid GPU activity readings")
     requests = runs[0]["requests"]
     for run in runs:
         sec = run["seconds"]
@@ -45,6 +50,11 @@ def summarize(report):
         extra = dict(poll_us=report.get("poll_us", ""), cpu_cores="")
         if report["engine"] == "native" and cpu is not None:
             extra["cpu_cores"] = sum(t for t, p in zip(cpu, policies) if p == policy) / seconds
+        if activity is not None:
+            active = sum(pct * run["seconds"] for pct, run, p in zip(activity, runs, policies) if p == policy)
+            extra["gpu_active_pct"] = active / seconds
+        if "graph_options" in report:
+            extra["graph_options"] = json.dumps(report["graph_options"], sort_keys=True, separators=(",", ":"))
         if timed:
             extra.update(arrival_rate=report["arrival_rate"],
                          mean_dispatch_p95_ms=mean(r["dispatch_p95_ms"] for r in group))
@@ -92,7 +102,7 @@ def main():
     args = parser.parse_args()
     # Validate all inputs before writing any rows.
     rows = list(compare((p.stem, json.loads(p.read_text())) for p in args.paths))
-    writer = csv.DictWriter(sys.stdout, rows[0].keys(), lineterminator="\n")
+    writer = csv.DictWriter(sys.stdout, list(dict.fromkeys(k for row in rows for k in row)), lineterminator="\n")
     writer.writeheader()
     for row in rows:
         writer.writerow({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()})

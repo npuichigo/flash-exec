@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 from contextlib import contextmanager
+from copy import deepcopy
 from importlib.metadata import version
 from pathlib import Path
 from statistics import median
@@ -17,9 +18,47 @@ from bench import flash_settings, workload
 from flash_stream import FlashStream, Qwen35
 
 
-def qwen35_options(args):
-    """Single-device settings for Qwen3.5 token-ID inference."""
+def graph_options(args):
+    """Explicit backend overrides. Leave engine defaults alone unless requested."""
+    if args.full_graphs and args.engine == "flash":
+        raise ValueError("--full-graphs applies to vLLM and SGLang")
+    if args.vllm_capture_sizes is not None and not (args.engine == "vllm" and args.full_graphs):
+        raise ValueError("--vllm-capture-sizes requires vLLM and --full-graphs")
+    slots = args.sglang_prefill_slots
+    if slots is not None and not (args.engine == "sglang" and args.full_graphs and 1 <= slots <= args.slots):
+        raise ValueError("--sglang-prefill-slots needs SGLang, --full-graphs and 1 to --slots")
+    if args.sglang_mixed_chunk and args.engine != "sglang":
+        raise ValueError("--sglang-mixed-chunk requires SGLang")
+    if args.engine == "vllm" and args.full_graphs:
+        config = dict(cudagraph_mode="FULL")
+        if args.vllm_capture_sizes is not None:
+            try:
+                sizes = [int(s) for s in args.vllm_capture_sizes.split(",")]
+            except ValueError:
+                raise ValueError("provide comma-separated capture sizes") from None
+            if sorted(set(sizes)) != sizes or sizes[0] < 1 or sizes[-1] > args.rows:
+                raise ValueError("capture sizes must increase strictly from 1 or more up to --rows")
+            config["prefill_cudagraph_capture_token_sizes"] = sizes
+        return dict(compilation_config=config)
+    flags = {}
+    if args.sglang_mixed_chunk:
+        flags["enable_mixed_chunk"] = True
+    if args.engine == "sglang" and args.full_graphs:
+        if slots is None:
+            flags["cuda_graph_backend_prefill"] = "full"
+        else:
+            flags["cuda_graph_config"] = dict(prefill=dict(backend="full", full_prefill_max_req=slots))
+    return flags
+
+
+def model_options(args):
+    """Model and overlap settings for a single device."""
     if not getattr(args, "qwen35", False):
+        if getattr(args, "disable_overlap", False):
+            if args.engine == "vllm":
+                return dict(async_scheduling=False)
+            if args.engine == "sglang":
+                return dict(disable_overlap_schedule=True)
         return {}
     draft = args.draft_tokens
     if args.engine == "flash":
@@ -46,7 +85,7 @@ def qwen35_options(args):
 def backend(args):
     interval = getattr(args, "stream_interval", 1)
     sampling = getattr(args, "sampling", {})
-    extra = qwen35_options(args)
+    extra = model_options(args) | deepcopy(args.graph_options)
     if args.engine == "flash":
         engine = FlashStream(args.lib, args.weights, args.slots, args.context, args.rows, args.depth,
                              stream_interval=interval, seed=getattr(args, "seed", 0),
@@ -162,6 +201,8 @@ async def run(args):
                 rows=args.rows, context=args.context, prefix_cache=False, temperature=0,
                 rounds=args.rounds, repeat=args.repeat, warmup=args.warmup, spacing_ms=args.spacing_ms,
                 results={})
+    if args.graph_options:
+        info["graph_options"] = args.graph_options
     if args.engine == "flash":
         info.update(version=hashlib.sha256(args.lib.read_bytes()).hexdigest(), depth=args.depth,
                     poll_us=args.poll_us, settings=flash_settings())
@@ -207,6 +248,10 @@ def parser():
     ap.add_argument("--warmup", type=int, default=2)
     ap.add_argument("--depth", type=int, choices=(1, 2), default=2)
     ap.add_argument("--poll-us", type=int, default=0, help="Flash Exec wait between missed device polls")
+    ap.add_argument("--full-graphs", action="store_true", help="vLLM FULL or SGLang full prefill graphs")
+    ap.add_argument("--vllm-capture-sizes", help="increasing comma-separated prefill sizes for --full-graphs")
+    ap.add_argument("--sglang-prefill-slots", type=int, help="request capacity per full prefill graph")
+    ap.add_argument("--sglang-mixed-chunk", action="store_true", help="enable SGLang mixed chunked prefill")
     ap.add_argument("--out", type=Path, required=True)
     return ap
 
@@ -215,6 +260,10 @@ def parse_options(ap):
     args = ap.parse_args()
     if not 0 <= args.poll_us < 2**31 or (args.poll_us and args.engine != "flash"):
         ap.error("--poll-us needs Flash Exec and a nonnegative 32-bit interval")
+    try:
+        args.graph_options = graph_options(args)
+    except ValueError as error:
+        ap.error(str(error))
     return args
 
 
