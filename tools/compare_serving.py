@@ -34,8 +34,15 @@ def summarize(report):
             or any(type(pct) not in (int, float) or not 0 <= pct <= 100 for pct in activity)):
         raise ValueError("invalid GPU activity readings")
     requests = runs[0]["requests"]
+    post_dispatch = "post_dispatch_ttft_p95_ms" in runs[0]
     for run in runs:
         sec = run["seconds"]
+        if ("post_dispatch_ttft_p95_ms" in run) != post_dispatch:
+            raise ValueError("incomplete dispatch measurements")
+        if post_dispatch:
+            after = run["post_dispatch_ttft_p95_ms"]
+            if not timed or type(after) not in (float, int) or not 0 <= after <= run["ttft_p95_ms"]:
+                raise ValueError("invalid time from dispatch to first token")
         if (requests < 1 or run["requests"] != requests or
                 (timed and not 0 <= run["dispatch_p95_ms"] <= run["ttft_p95_ms"]) or
                 not 0 <= run["strict_hits"] <= requests or not 0 < sec < math.inf or
@@ -58,6 +65,8 @@ def summarize(report):
         if timed:
             extra.update(arrival_rate=report["arrival_rate"],
                          mean_dispatch_p95_ms=mean(r["dispatch_p95_ms"] for r in group))
+            if post_dispatch:
+                extra["mean_post_dispatch_ttft_p95_ms"] = mean(r["post_dispatch_ttft_p95_ms"] for r in group)
         yield dict(policy=policy, repeats=len(group), questions=requests, min_correct=min(hits),
                    max_correct=max(hits), seconds=seconds / len(group), correct_s=sum(hits) / seconds,
                    output_tokens_s=tokens / seconds,
