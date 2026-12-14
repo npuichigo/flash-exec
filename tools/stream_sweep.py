@@ -31,7 +31,9 @@ def qwen35_options(args):
         return {}
     draft = args.draft_tokens
     if args.engine == "flash":
-        return dict(qwen35=Qwen35(mtp=draft > 0, draft_vocab=args.draft_vocab))
+        policy = getattr(args, "verification", None)
+        return dict(qwen35=Qwen35(mtp=draft > 0, draft_vocab=args.draft_vocab,
+                                  early_readback=policy != "late", check_before_launch=policy != "ahead"))
     if args.engine == "vllm":
         flags = dict(language_model_only=True, async_scheduling=not args.disable_overlap,
                      gpu_memory_utilization=0.5, seed=args.seed)
