@@ -46,7 +46,8 @@ async def main(lib, path):
             (256, 2, Qwen35(check_before_launch=False)),
             (256, 2, Qwen35(early_readback=False)),
             (8, 2, Qwen35(mtp=False))):
-        with FlashStream(lib, path, 8, 64, rows, depth, stream_interval=3, qwen35=opts) as stream:
+        with FlashStream(lib, path, 8, 64, rows, depth, stream_interval=3, qwen35=opts,
+                         poll_us=50 if rows == 9 else 0) as stream:
             async def ask(i):
                 chunks = [part async for part in stream.generate(prompt(i), 24, stop_ids=[EOS, 248044])]
                 if [x for part in chunks for x in part] != CITIES[i] + [EOS]:

@@ -49,7 +49,8 @@ def backend(args):
     extra = qwen35_options(args)
     if args.engine == "flash":
         engine = FlashStream(args.lib, args.weights, args.slots, args.context, args.rows, args.depth,
-                             stream_interval=interval, seed=getattr(args, "seed", 0), **extra, **sampling)
+                             stream_interval=interval, seed=getattr(args, "seed", 0),
+                             poll_us=args.poll_us, **extra, **sampling)
         try:
             yield engine.generate
         finally:
@@ -163,7 +164,7 @@ async def run(args):
                 results={})
     if args.engine == "flash":
         info.update(version=hashlib.sha256(args.lib.read_bytes()).hexdigest(), depth=args.depth,
-                    settings=flash_settings())
+                    poll_us=args.poll_us, settings=flash_settings())
     else:
         info.update(version=version(args.engine))
     raw = {}
@@ -205,8 +206,16 @@ def parser():
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--warmup", type=int, default=2)
     ap.add_argument("--depth", type=int, choices=(1, 2), default=2)
+    ap.add_argument("--poll-us", type=int, default=0, help="Flash Exec wait between missed device polls")
     ap.add_argument("--out", type=Path, required=True)
     return ap
+
+
+def parse_options(ap):
+    args = ap.parse_args()
+    if not 0 <= args.poll_us < 2**31 or (args.poll_us and args.engine != "flash"):
+        ap.error("--poll-us needs Flash Exec and a nonnegative 32-bit interval")
+    return args
 
 
 if __name__ == "__main__":
@@ -215,7 +224,7 @@ if __name__ == "__main__":
     ap.add_argument("--shapes", default="64x128,1024x128")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--spacing-ms", type=float, default=0, help="spacing of initial arrivals")
-    args = ap.parse_args()
+    args = parse_options(ap)
     if (args.engine == "flash" and not args.weights) or min(args.rounds, args.repeat, args.warmup) < 1:
         ap.error("provide Flash weights and positive trial counts")
     asyncio.run(run(args))

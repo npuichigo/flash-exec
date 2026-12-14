@@ -115,6 +115,13 @@ keeps these readings in pass order. Use
 for time-weighted `cpu_cores` by policy. The field stays blank for older
 reports without CPU measurements.
 
+The Linux adapter accepts the same per-engine option with
+`FlashStream(library, weights, slots=8, poll_us=50)`. This only controls
+the native progress thread. Python continues to wait for eventfd
+notifications. Use `--poll-us 50` on the Flash Exec side of
+`tools/stream_sweep.py` or `tools/math_sweep.py` to record the interval in a
+streaming report. Process CPU measurements are available in native replay.
+
 ## Independent arrivals
 
 When the next request comes from another asynchronous operation, `let_value` links the two. The timer here simulates a network arrival. A real transport can provide the incoming sender. Each request has its own operation state and error handler.

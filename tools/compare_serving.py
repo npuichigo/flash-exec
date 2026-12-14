@@ -42,11 +42,9 @@ def summarize(report):
         hits = [r["strict_hits"] for r in group]
         seconds = sum(r["seconds"] for r in group)
         tokens = sum(r["output_tokens"] for r in group)
-        extra = {}
-        if report["engine"] == "native":
-            extra.update(poll_us=report.get("poll_us", ""), cpu_cores="")
-            if cpu is not None:
-                extra["cpu_cores"] = sum(t for t, p in zip(cpu, policies) if p == policy) / seconds
+        extra = dict(poll_us=report.get("poll_us", ""), cpu_cores="")
+        if report["engine"] == "native" and cpu is not None:
+            extra["cpu_cores"] = sum(t for t, p in zip(cpu, policies) if p == policy) / seconds
         if timed:
             extra.update(arrival_rate=report["arrival_rate"],
                          mean_dispatch_p95_ms=mean(r["dispatch_p95_ms"] for r in group))

@@ -253,7 +253,7 @@ async def run(args):
         if args.engine == "flash" and args.draft_tokens:
             report["verification"] = args.verification or "mtp"
     if args.engine == "flash":
-        report.update(version=sha256(args.lib.read_bytes()).hexdigest(),
+        report.update(version=sha256(args.lib.read_bytes()).hexdigest(), poll_us=args.poll_us,
                       settings=flash_settings())
     else:
         report.update(version=version(args.engine))
@@ -314,7 +314,7 @@ def unpack(encoded):
 
 
 if __name__ == "__main__":
-    from stream_sweep import parser
+    from stream_sweep import parse_options, parser
     ap = parser()
     ap.add_argument("--qwen35", action="store_true", help="use the Qwen3.5-0.8B text-only setup")
     ap.add_argument("--draft-tokens", type=int, default=0,
@@ -339,7 +339,7 @@ if __name__ == "__main__":
     check.add_argument("--export-prompts", action="store_true", help="write bench-replay input to --out and exit")
     check.add_argument("--rescore", action="store_true", help="verify scores from saved output IDs")
     check.add_argument("--regrade", type=Path, help="write recalculated scores to a new JSON and NPZ pair")
-    opts = ap.parse_args()
+    opts = parse_options(ap)
     if opts.draft_tokens < 0 or opts.draft_tokens >= opts.context:
         ap.error("draft length must be nonnegative and shorter than the context")
     if opts.qwen35 and (opts.thinking or opts.sample):
