@@ -10,7 +10,7 @@ import numpy as np
 from math_sweep import DATA_SHA256, grade, metrics, pack, prepare
 
 CONFIG = ("slots", "clients", "dynamic_clients", "context", "rows", "draft_vocab",
-          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us")
+          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us", "depth")
 
 
 def leases(meta, rows):
@@ -40,6 +40,8 @@ def records(stream, n, cap):
         if meta["requests"] != n or meta["mode"] not in ("continuous", "waves"):
             raise ValueError("expected a closed-loop replay of exactly the supplied workload")
         current = tuple(meta.get(k) for k in (*CONFIG, "max_tokens")) + ("cpu_seconds" in meta,)
+        if "depth" in meta and (type(meta["depth"]) is not int or meta["depth"] not in (1, 2)):
+            raise ValueError("invalid replay frame depth")
         if type(meta.get("poll_us", 0)) is not int or meta.get("poll_us", 0) < 0:
             raise ValueError("invalid poll interval")
         if "cpu_seconds" in meta:

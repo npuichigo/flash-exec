@@ -100,7 +100,7 @@ def compare(reports):
                        draft_tokens=report.get("draft_tokens", ""),
                        draft_vocab=report["draft_vocab"] if report.get("draft_tokens") else "",
                        verification=report.get("verification", ""),
-                       depth=report.get("depth", "") if flash else "",
+                       depth=report.get("depth", "") if flash or native else "",
                        disable_overlap=report.get("disable_overlap", "") if not (flash or native) else "",
                        **totals)
 
