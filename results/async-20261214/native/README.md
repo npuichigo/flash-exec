@@ -47,14 +47,14 @@ ctest --test-dir build/native -R 'qwen-(nvexec|stream)' --output-on-failure
 
 r=results/async-20261214
 FLASH_GRAPHS=1 build/native/bench-stream --nvexec build/qwen.fxq \
-  "$r/data/prompts.txt" 64 384 > build/run.csv
+  benchmarks/qwen3.ids 64 384 > build/run.csv
 python3 "$r/admission/summary.py" build/run.csv
 python3 "$r/admission/summary.py" "$r"/native/{graph,eager}-*.csv
 ```
 
 Set `FLASH_GRAPHS=0` for eager submission. Use `FLASH_BACKEND=nvexec`
 to select native submission for one application. The comparison command
-selects both backends automatically on Unix.
+selects both backends through per-engine options.
 
 ## Smaller probes
 

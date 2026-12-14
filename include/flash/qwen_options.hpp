@@ -17,6 +17,7 @@ struct Options {
     bool fast = true;
     bool high_priority = false;
     bool trace = false;
+    bool copy_stream = true; // false queues asynchronous readback on the compute stream
 
     // Hopper. An empty budget uses available memory, zero reserves the entire
     // slot table. Positive budgets are in tokens rounded down to whole pages.

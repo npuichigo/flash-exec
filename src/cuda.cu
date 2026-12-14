@@ -554,7 +554,8 @@ struct Gpu final : Runner {
             res.stream = borrowed;
         else
             res.init_stream(options);
-        check(cudaStreamCreateWithFlags(&res.copy, cudaStreamNonBlocking));
+        if (options.copy_stream)
+            check(cudaStreamCreateWithFlags(&res.copy, cudaStreamNonBlocking));
         plan = describe(s, path);
         if (plan.regions.back().waits.empty()) throw std::logic_error("readback has no producer");
         check(cublasCreate(&res.blas));
@@ -620,7 +621,7 @@ struct Gpu final : Runner {
         result = res.allocate<int>(max_frames * l.slots);
         feedback = shared ? shared->feedback : res.allocate<int>(l.slots);
         for (auto& f : res.frames) {
-            check(cudaEventCreateWithFlags(&f.produced, cudaEventDisableTiming));
+            if (res.copy) check(cudaEventCreateWithFlags(&f.produced, cudaEventDisableTiming));
             check(cudaEventCreateWithFlags(&f.ready, cudaEventDisableTiming));
             f.rows = res.allocate<Row>(n, true);
             f.selection = res.allocate<int>(selection_words, true);
@@ -829,7 +830,7 @@ struct Gpu final : Runner {
         // after the last producer needed by the independent readback region.
         auto& waits = plan.regions.back().waits;
         auto signal = [&](int region) {
-            if (!recording && count && region == *waits.rbegin())
+            if (!recording && res.copy && count && region == *waits.rbegin())
                 check(cudaEventRecord(f.produced, res.stream));
         };
         if (capture && full_decode) {
@@ -855,12 +856,14 @@ struct Gpu final : Runner {
             if (f.ready) check(cudaEventRecordWithFlags(f.ready, res.stream, cudaEventRecordExternal));
             return;
         }
+        // A prompt fragment without samples completes on the producer.
+        auto delivery = count && res.copy ? res.copy : res.stream;
         if (count) {
-            check(cudaStreamWaitEvent(res.copy, f.produced, 0));
+            if (res.copy) check(cudaStreamWaitEvent(delivery, f.produced, 0));
             check(cudaMemcpyAsync(f.output, result + id * l.slots, f.count * sizeof(int),
-                                  cudaMemcpyDeviceToHost, res.copy));
+                                  cudaMemcpyDeviceToHost, delivery));
         }
-        check(cudaEventRecord(f.ready, count ? res.copy : res.stream));
+        check(cudaEventRecord(f.ready, delivery));
     }
     std::optional<Samples> poll(int id) override {
         auto& f = res.frames[id];
@@ -871,7 +874,7 @@ struct Gpu final : Runner {
     }
     void drain() noexcept override {
         cudaStreamSynchronize(res.stream);
-        cudaStreamSynchronize(res.copy);
+        if (res.copy) cudaStreamSynchronize(res.copy);
         if (res.trace) {
 #ifdef FLASH_HOPPER
             if (paged)
