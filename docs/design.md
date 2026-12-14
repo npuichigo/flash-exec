@@ -147,6 +147,7 @@ branches from that common producer. The output projection depends on
 both completions. CUDA can run them together. This uses the existing
 stream and adds no events, workers or host waits. With graphs disabled,
 the same calls execute in stream order.
+[H100 node traces](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/attention/graphs) show how much time the branches shared.
 
 **Application composition.** In [first-token](../examples/first_token.cpp),
 `let_value` starts a dependent generation at the first token and
