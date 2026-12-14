@@ -1,5 +1,9 @@
 # How much of the serving gain comes from overlap?
 
+This earlier study uses the engines’ original graph settings. See the
+[follow-up](../overhead-20261214/README.md) for tuned baselines, the
+updated Flash Exec attention path and a breakdown of GPU activity.
+
 On one H100 with Qwen3-0.6B and 64 continuous clients, Flash Exec
 delivered **115.44 correct answers/s**, vLLM 65.00 and SGLang 54.93.
 That is **1.78× vLLM** and **2.10× SGLang** for this workload. The advantage
@@ -92,7 +96,7 @@ submission. The counts give the range across the three passes.
 In a separate 64-client series with two process orders and six passes,
 the 0.6B rates were 111.65, 56.13 and 55.94. The same engine columns on 4B gave
 67.37, 60.05 and 50.90. In particular, vLLM varied from 56.13 to 66.23
-on 0.6B across these earlier series. The headline uses the latest
+on 0.6B across these earlier series. The first table here uses the
 six-pass check for all three engines.
 With a requested stream interval of eight tokens, the 0.6B rates were
 112.71, 55.68 and 54.66. See the [offline batches](../offline-20261214/README.md)

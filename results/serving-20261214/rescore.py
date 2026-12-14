@@ -13,9 +13,9 @@ sys.path.insert(0, str(ROOT.parents[1] / "tools"))
 from math_sweep import INVALID, check_saved, prepare
 
 
-def rescore(reports, data, family, model):
-    source = ROOT / "reports"
-    flags = outcomes()
+def rescore(reports, data, family, model, reference=ROOT):
+    source = reference / "reports"
+    flags = outcomes(reference)
     options = SimpleNamespace(model=model, data=data, qwen35=family == "qwen3.5-0.8b",
                               thinking=False, max_tokens=512, limit=1319, regrade=None,
                               context=1020 if family == "qwen3.5-0.8b" else 2048)
@@ -30,9 +30,9 @@ def rescore(reports, data, family, model):
             for i, _ in enumerate(json.loads(path.read_text())["runs"]):
                 result = saved[f"pred{i}"][:, 0]
                 symbols = np.where(result == saved["gold"], "+", np.where(result == INVALID, ".", "-"))
-                require("".join(symbols) == flags[relative.with_suffix("").as_posix(), i], relative)
+                require("".join(symbols) == flags.pop((relative.with_suffix("").as_posix(), i)), relative)
                 passed += 1
-    require(passed > 0, family)
+    require(passed > 0 and not any(key.startswith(family + "/") for key, _ in flags), family)
     print(f"Verified {passed} passes and {passed * 1319:,} answers for {family}")
 
 
@@ -42,4 +42,5 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path, help="original GSM8K test.jsonl")
     parser.add_argument("family", choices=sorted(p.name for p in (ROOT / "reports").iterdir() if p.is_dir()))
     parser.add_argument("model", type=Path, help="local model directory with the original tokenizer")
+    parser.add_argument("--reference", type=Path, default=ROOT, help="checked-in study with reports and outcomes.tsv")
     rescore(**vars(parser.parse_args()))

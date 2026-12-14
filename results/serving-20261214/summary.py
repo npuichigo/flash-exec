@@ -17,9 +17,9 @@ def require(ok, label):
         raise ValueError(f"inconsistent results for {label}")
 
 
-def outcomes():
+def outcomes(root=ROOT):
     saved = {}
-    with (ROOT / "outcomes.tsv").open() as data:
+    with (root / "outcomes.tsv").open() as data:
         for row in csv.DictReader(data, delimiter="\t"):
             key = row["report"], int(row["pass"])
             flags = row["strict"]

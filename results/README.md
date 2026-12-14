@@ -6,7 +6,8 @@ tests time local clients with tokenized inputs. They exclude HTTP.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
-| [How many useful replies arrive?](serving-20261214/README.md) | GSM8K, natural stops, continuous clients or scheduled arrivals | Correct answers/s, score range and p95 latency |
+| [Where does the time go?](overhead-20261214/README.md) | Tuned CUDA Graphs, continuous clients and timed arrivals | Correct answers/s, GPU activity, queueing and first-token latency |
+| [How does serving scale?](serving-20261214/README.md) | Earlier GSM8K runs, varying load, readback and draft length | Correct answers/s, score range and p95 latency |
 | [How does length affect streaming?](fixed-20261214/README.md) | Three Qwen3 sizes, 45 combinations of lengths and concurrency | Output tokens/s and p95 time to first and last token |
 | [Where do smaller engines win?](offline-20261214/README.md) | Five engines, batches of eight and mixed batches of 256 | Median time until every reply is complete |
 | [Which changes help inside Flash Exec?](async-20261214/README.md) | Paired comparisons of host scheduling, readback, MTP and DiT | Relative costs with specific parts held fixed |
@@ -48,6 +49,6 @@ or tokenizer. The large token archives are separate from this checkout.
 
 A comparison between engines measures all of their differences together.
 For the cost of using stdexec in the same engine, start with the
-[frame window](async-20261214/pipeline/README.md). For the unresolved
+[continuous batching control](async-20261214/window/README.md). For the unresolved
 Compute Sanitizer finding, see the
 [standalone cuBLAS test](async-20261214/diagnostics/README.md).
