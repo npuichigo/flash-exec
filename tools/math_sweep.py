@@ -1,9 +1,11 @@
 """Qwen3 and Qwen3.5 on GSM8K, with matched token prompts and natural stops."""
 import asyncio
+from contextlib import ExitStack, contextmanager, nullcontext
 from decimal import Decimal
 from hashlib import sha256
 from importlib.metadata import version
 import json
+import os
 from pathlib import Path
 import random
 import re
@@ -16,6 +18,49 @@ INSTRUCTION = ("Solve this math word problem. Show your reasoning briefly. "
                "End with a line of the form #### <number>, with only your numeric answer after ####.")
 NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)")
 INVALID = -(2**63)
+
+
+@contextmanager
+def gpu_activity(report, enabled):
+    """Sample whole-device graphics/compute activity around each timed pass."""
+    if not enabled:
+        yield nullcontext
+        return
+    import pynvml as nv
+
+    with ExitStack() as cleanup:
+        nv.nvmlInit()
+        cleanup.callback(nv.nvmlShutdown)
+        visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+        if visible is None and nv.nvmlDeviceGetCount() == 1:
+            device = nv.nvmlDeviceGetHandleByIndex(0)
+        elif visible and visible.startswith("GPU-") and "," not in visible:
+            device = nv.nvmlDeviceGetHandleByUUID(visible)
+        else:
+            raise ValueError("--gpu-activity needs CUDA_VISIBLE_DEVICES set to one GPU UUID")
+        if not nv.nvmlGpmQueryDeviceSupport(device).isSupportedDevice:
+            raise RuntimeError("NVML GPU performance monitoring is unavailable on this device")
+        query = nv.c_nvmlGpmMetricsGet_t()
+        query.version = nv.NVML_GPM_METRICS_GET_VERSION
+        query.numMetrics = 1
+        query.metrics[0].metricId = nv.NVML_GPM_METRIC_GRAPHICS_UTIL
+        query.sample1 = nv.nvmlGpmSampleAlloc()
+        cleanup.callback(nv.nvmlGpmSampleFree, query.sample1)
+        query.sample2 = nv.nvmlGpmSampleAlloc()
+        cleanup.callback(nv.nvmlGpmSampleFree, query.sample2)
+        report["gpu_active_pct"] = []
+
+        @contextmanager
+        def sample():
+            nv.nvmlGpmSampleGet(device, query.sample1)
+            yield
+            nv.nvmlGpmSampleGet(device, query.sample2)
+            metric = nv.nvmlGpmMetricsGet(query).metrics[0]
+            if metric.nvmlReturn != nv.NVML_SUCCESS or not 0 <= metric.value <= 100:
+                raise RuntimeError(f"invalid NVML activity reading ({metric.nvmlReturn}, {metric.value})")
+            report["gpu_active_pct"].append(metric.value)
+
+        yield sample
 
 
 def number(text, strict):
@@ -247,6 +292,10 @@ async def run(args):
                   repeat=args.repeat, data_sha256=DATA_SHA256, instruction=INSTRUCTION,
                   workload_sha256=sha256(json.dumps(prompts).encode()).hexdigest(),
                   input_tokens=sum(map(len, prompts)), runs=[])
+    if args.graph_options:
+        report["graph_options"] = args.graph_options
+    if args.disable_overlap:
+        report["disable_overlap"] = True
     if args.qwen35:
         report.update(qwen35=True, draft_tokens=args.draft_tokens, draft_vocab=args.draft_vocab,
                       disable_overlap=args.disable_overlap)
@@ -275,7 +324,7 @@ async def run(args):
         policies = [p for r in range(args.repeat)
                     for p in (("waves", "continuous") if r % 2 else ("continuous", "waves"))]
         report.update(policies=policies, warmup_per_policy=min(32, len(prompts)))
-    with backend(args) as generate:
+    with backend(args) as generate, gpu_activity(report, args.gpu_activity) as sample:
         for _ in range(args.warmup):
             await measure(generate, prompts[:report["warmup_questions"]], args.clients,
                           warm_cap, stops, arrivals=arrivals)
@@ -283,8 +332,9 @@ async def run(args):
             for waves in (True, False):
                 await measure(generate, prompts[:32], args.clients, args.max_tokens, stops, waves=waves)
         for rep, policy in enumerate(policies):
-            elapsed, ids, us = await measure(generate, prompts, args.clients, args.max_tokens, stops,
-                                             waves=policy == "waves", arrivals=arrivals)
+            with sample():
+                elapsed, ids, us = await measure(generate, prompts, args.clients, args.max_tokens, stops,
+                                                 waves=policy == "waves", arrivals=arrivals)
             predictions = grade(tok, ids, args.thinking)
             stats = metrics(elapsed, ids, us, predictions, gold, stops, arrivals)
             report["runs"].append(stats)
@@ -323,6 +373,7 @@ if __name__ == "__main__":
     ap.add_argument("--verification", choices=("mtp", "late", "ahead"),
                     help="Flash MTP policy from bench-verify, early readback and stop check by default")
     ap.add_argument("--disable-overlap", action="store_true", help="vLLM or SGLang overlap control")
+    ap.add_argument("--gpu-activity", action="store_true", help="record NVML GPM activity per measured pass")
     load = ap.add_mutually_exclusive_group()
     load.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
     load.add_argument("--arrival-rate", type=int, help="offer requests/s on a fixed clock, queue beyond --clients")
@@ -344,8 +395,8 @@ if __name__ == "__main__":
         ap.error("draft length must be nonnegative and shorter than the context")
     if opts.qwen35 and (opts.thinking or opts.sample):
         ap.error("the Qwen3.5 comparison uses greedy answers with thinking disabled")
-    if not opts.qwen35 and (opts.draft_tokens or opts.disable_overlap):
-        ap.error("drafting and the overlap control require --qwen35")
+    if not opts.qwen35 and opts.draft_tokens:
+        ap.error("drafting requires --qwen35")
     if opts.engine == "flash" and (opts.draft_tokens > 1 or opts.disable_overlap):
         ap.error("Flash Exec supports AR and one-token MTP. Use --depth 1 to disable lookahead.")
     if opts.verification and (opts.engine != "flash" or opts.draft_tokens != 1):

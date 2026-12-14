@@ -1,19 +1,22 @@
 """CPU checks for the correctness and timing of the natural-stop benchmark."""
 import asyncio
+from contextlib import redirect_stderr
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from math_sweep import (INVALID, arrival_times, final_text, measure, metrics, number,
+from math_sweep import (INVALID, arrival_times, final_text, gpu_activity, measure, metrics, number,
                         pack, trace_bytes, unpack)
-from stream_sweep import qwen35_options
+from stream_sweep import model_options, parse_options, parser
 from grade_replay import leases, records
 from compare_serving import compare
 import compare_prefixes as prefixes
@@ -185,35 +188,108 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class OptionTests(unittest.TestCase):
+    def options(self, *args):
+        with patch.object(sys, "argv", ["sweep", "--model", "m", "--out", "r", *args]):
+            return parse_options(parser()).graph_options
+
+    def test_graph_options(self):
+        for engine in ("flash", "vllm", "sglang"):
+            self.assertEqual(self.options(engine), {})
+        self.assertEqual(self.options("vllm", "--full-graphs"),
+                         {"compilation_config": {"cudagraph_mode": "FULL"}})
+        config = self.options("vllm", "--full-graphs", "--vllm-capture-sizes", "1,4,16")
+        self.assertEqual(config["compilation_config"]["prefill_cudagraph_capture_token_sizes"], [1, 4, 16])
+        self.assertEqual(self.options("sglang", "--full-graphs"), {"cuda_graph_backend_prefill": "full"})
+        self.assertEqual(self.options("sglang", "--sglang-mixed-chunk"), {"enable_mixed_chunk": True})
+        self.assertEqual(self.options("sglang", "--full-graphs", "--sglang-prefill-slots", "64",
+                                      "--sglang-mixed-chunk"),
+                         dict(enable_mixed_chunk=True, cuda_graph_config=dict(
+                             prefill=dict(backend="full", full_prefill_max_req=64))))
+        for args in [("flash", "--full-graphs"), ("flash", "--sglang-mixed-chunk"),
+                     ("vllm", "--full-graphs", "--sglang-prefill-slots", "1"),
+                     ("sglang", "--sglang-prefill-slots", "1"),
+                     ("sglang", "--full-graphs", "--sglang-prefill-slots", "129"),
+                     ("vllm", "--vllm-capture-sizes", "1"),
+                     ("sglang", "--full-graphs", "--vllm-capture-sizes", "1")]:
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.options(*args)
+        for sizes in ("", "1,0", "0", "1,1", "1,8193", "3,2", "1,two"):
+            with self.subTest(sizes=sizes), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.options("vllm", "--full-graphs", "--vllm-capture-sizes", sizes)
+
+    def test_qwen3_overlap(self):
+        for engine, option in [("vllm", dict(async_scheduling=False)),
+                               ("sglang", dict(disable_overlap_schedule=True))]:
+            self.assertEqual(model_options(SimpleNamespace(engine=engine)), {})
+            self.assertEqual(model_options(SimpleNamespace(engine=engine, disable_overlap=True)), option)
+
     def test_qwen35(self):
         args = SimpleNamespace(qwen35=True, draft_tokens=1, draft_vocab=248320, slots=8,
                                disable_overlap=False, seed=3, context=1020, engine="flash")
-        self.assertTrue(qwen35_options(args)["qwen35"].mtp)
+        self.assertTrue(model_options(args)["qwen35"].mtp)
         for policy in ("mtp", "late", "ahead"):
             args.verification = policy
-            config = qwen35_options(args)["qwen35"]
+            config = model_options(args)["qwen35"]
             self.assertEqual(config.early_readback, policy != "late")
             self.assertEqual(config.check_before_launch, policy != "ahead")
         args.verification = None
         for depth in range(1, 6):
             args.draft_tokens = depth
             args.engine = "vllm"
-            vllm = qwen35_options(args)
+            vllm = model_options(args)
             self.assertEqual(vllm["speculative_config"]["num_speculative_tokens"], depth)
             self.assertTrue(vllm["async_scheduling"])
             args.engine = "sglang"
-            sglang = qwen35_options(args)
+            sglang = model_options(args)
             self.assertEqual(sglang["speculative_num_steps"], depth)
             self.assertEqual(sglang["speculative_num_draft_tokens"], depth + 1)
             self.assertFalse(sglang["disable_overlap_schedule"])
         args.draft_tokens = 0
-        self.assertNotIn("speculative_algorithm", qwen35_options(args))
+        self.assertNotIn("speculative_algorithm", model_options(args))
         args.engine = "vllm"
-        self.assertNotIn("speculative_config", qwen35_options(args))
+        self.assertNotIn("speculative_config", model_options(args))
         args.engine = "flash"
-        self.assertFalse(qwen35_options(args)["qwen35"].mtp)
+        self.assertFalse(model_options(args)["qwen35"].mtp)
         args.qwen35 = False
-        self.assertEqual(qwen35_options(args), {})
+        self.assertEqual(model_options(args), {})
+
+
+class ActivityTests(unittest.TestCase):
+    def test_opt_in(self):
+        report = {}
+        with patch.dict(sys.modules, pynvml=None), gpu_activity(report, False) as sample:
+            with sample():
+                pass
+        self.assertEqual(report, {})
+
+    def test_measure_and_cleanup(self):
+        nv = Mock(NVML_SUCCESS=0)
+        metric = SimpleNamespace(value=85.3, nvmlReturn=0)
+        nv.c_nvmlGpmMetricsGet_t.return_value = SimpleNamespace(metrics=[metric])
+        nv.nvmlGpmMetricsGet.return_value = SimpleNamespace(metrics=[metric])
+        nv.nvmlGpmSampleAlloc.side_effect = ["first", "last"]
+        report = {}
+        with (patch.dict(sys.modules, pynvml=nv), patch.dict(os.environ, CUDA_VISIBLE_DEVICES="GPU-test"),
+              self.assertRaises(RuntimeError), gpu_activity(report, True) as sample):
+            with sample():
+                pass
+            metric.nvmlReturn = 1
+            with sample():
+                pass
+        self.assertEqual(report["gpu_active_pct"], [85.3])
+        nv.nvmlDeviceGetHandleByUUID.assert_called_once_with("GPU-test")
+        self.assertEqual(nv.nvmlGpmSampleGet.call_count, 4)
+        self.assertEqual([c.args[0] for c in nv.nvmlGpmSampleFree.call_args_list], ["last", "first"])
+        nv.nvmlShutdown.assert_called_once()
+
+    def test_reject_ambiguous_device(self):
+        for value in ("", "0", "GPU-test,GPU-other"):
+            nv = Mock()
+            with (patch.dict(sys.modules, pynvml=nv), patch.dict(os.environ, CUDA_VISIBLE_DEVICES=value),
+                  self.assertRaises(ValueError), gpu_activity({}, True)):
+                pass
+            nv.nvmlShutdown.assert_called_once()
+            nv.nvmlGpmSampleAlloc.assert_not_called()
 
 
 class ComparisonTests(unittest.TestCase):
@@ -241,12 +317,17 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((cont["correct_s"], cont["output_tokens_s"]), (0.75, 4))
         self.assertEqual((cont["min_correct"], cont["max_correct"]), (1, 2))
         self.assertEqual((waves["repeats"], waves["correct_s"]), (1, 1))
-        timed = dict(report, poll_us=50, cpu_seconds=[.2, 1.2, .4])
+        timed = dict(report, poll_us=50, cpu_seconds=[.2, 1.2, .4], gpu_active_pct=[20, 40, 80])
         a, b, c, d = compare([("original", report), ("timed", timed)])
         self.assertEqual((a["cpu_cores"], b["poll_us"]), ("", ""))
         self.assertEqual(c["poll_us"], 50)
         self.assertAlmostEqual(c["cpu_cores"], .15)
         self.assertAlmostEqual(d["cpu_cores"], 1.2)
+        self.assertNotIn("gpu_active_pct", a)
+        self.assertEqual((c["gpu_active_pct"], d["gpu_active_pct"]), (65, 40))
+        for bad in [None, 3, [45, 60], [True, 1, 2], [101, 1, 2], [-1, 1, 2], [float("nan"), 1, 2]]:
+            with self.assertRaises(ValueError):
+                list(compare([("bad", dict(report, gpu_active_pct=bad))]))
         for invalid in [dict(cpu_seconds=[.1, .1]), dict(cpu_seconds=[.1, -1, .1]),
                         dict(workload_sha256="new"), dict(max_tokens=4), dict(policies=[]),
                         dict(runs=[first, last, dict(last, seconds=float("nan"))])]:
