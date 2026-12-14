@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from math_sweep import INVALID, final_text, measure, metrics, number, pack, unpack
 from stream_sweep import qwen35_options
 from grade_replay import leases, records
+from compare_serving import compare
 
 
 class ScoreTests(unittest.TestCase):
@@ -111,10 +112,17 @@ class OptionTests(unittest.TestCase):
         args = SimpleNamespace(qwen35=True, draft_tokens=1, draft_vocab=248320, slots=8,
                                disable_overlap=False, seed=3, context=1020, engine="flash")
         self.assertTrue(qwen35_options(args)["qwen35"].mtp)
-        args.engine = "vllm"
-        self.assertEqual(qwen35_options(args)["speculative_config"]["num_speculative_tokens"], 1)
-        args.engine = "sglang"
-        self.assertEqual(qwen35_options(args)["speculative_num_draft_tokens"], 2)
+        for depth in range(1, 6):
+            args.draft_tokens = depth
+            args.engine = "vllm"
+            vllm = qwen35_options(args)
+            self.assertEqual(vllm["speculative_config"]["num_speculative_tokens"], depth)
+            self.assertTrue(vllm["async_scheduling"])
+            args.engine = "sglang"
+            sglang = qwen35_options(args)
+            self.assertEqual(sglang["speculative_num_steps"], depth)
+            self.assertEqual(sglang["speculative_num_draft_tokens"], depth + 1)
+            self.assertFalse(sglang["disable_overlap_schedule"])
         args.draft_tokens = 0
         self.assertNotIn("speculative_algorithm", qwen35_options(args))
         args.engine = "vllm"
@@ -125,7 +133,34 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(qwen35_options(args), {})
 
 
+class ComparisonTests(unittest.TestCase):
+    def test_weighted_rates_and_matching_work(self):
+        first = dict(seconds=1, requests=3, strict_hits=1, output_tokens=6,
+                     ttft_p95_ms=1, latency_p95_ms=4)
+        last = dict(first, seconds=3, strict_hits=2, output_tokens=10)
+        report = dict(engine="native", max_tokens=5, stop_ids=[99], input_tokens=8,
+                      data_sha256="labels", workload_sha256="questions",
+                      policies=["continuous", "waves", "continuous"], runs=[first, first, last])
+        cont, waves = compare([("test", report)])
+        self.assertEqual((cont["correct_s"], cont["output_tokens_s"]), (0.75, 4))
+        self.assertEqual((cont["min_correct"], cont["max_correct"]), (1, 2))
+        self.assertEqual((waves["repeats"], waves["correct_s"]), (1, 1))
+        for invalid in [dict(workload_sha256="new"), dict(max_tokens=4), dict(policies=[]),
+                        dict(runs=[first, last, dict(last, seconds=float("nan"))])]:
+            with self.assertRaises(ValueError):
+                list(compare([("base", report), ("other", dict(report, **invalid))]))
+
+
 class ReplayTests(unittest.TestCase):
+    def test_mixed_replay_settings(self):
+        header = dict(requests=1, slots=1, mode="continuous", max_tokens=2,
+                      draft_vocab=0, output_tokens=1)
+        row = dict(ids=[51], start_us=1, at_us=[2], end_us=3)
+        for change in (dict(draft_vocab=248320), dict(max_tokens=3), dict(slots=2)):
+            lines = [header, row, dict(header, **change), row]
+            with self.assertRaises(ValueError):
+                list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
+
     def test_reuse_after_release(self):
         header = dict(requests=2, slots=1, mode="waves", decode_steps=1,
                       decode_rows=1, output_tokens=3)

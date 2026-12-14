@@ -50,11 +50,16 @@ python tools/math_sweep.py flash "${common[@]}" "${trial[@]}" --weights "$WEIGHT
   --lib build/stream.so --out build/flash.json
 python tools/math_sweep.py vllm "${common[@]}" "${trial[@]}" --out build/vllm.json
 python tools/math_sweep.py sglang "${common[@]}" "${trial[@]}" --out build/sglang.json
+python tools/compare_serving.py build/{flash,vllm,sglang}.json
 ```
 
-* `--draft-tokens 0` selects ordinary autoregressive decoding.
-  The other engines also support `--draft-tokens 3` in this harness.
-  `--disable-overlap` selects their scheduling control.
+* `--draft-tokens 0` selects ordinary autoregressive decoding. Flash Exec
+  also supports one draft token. To test longer chains with vLLM or SGLang,
+  change `--draft-tokens` and use a fresh output path for each length.
+  The adapter passes the length to vLLM as `num_speculative_tokens`.
+  For SGLang it requests that many steps with top-k one and includes an
+  extra position for the target. `--disable-overlap` selects the other
+  engines' scheduling control.
 * Flash Exec uses the full 248,320-row vocabulary by default. Its optional
   `--draft-vocab 32768` shortens the draft projection only. The target
   verifies against the full vocabulary.
@@ -84,6 +89,21 @@ The strict grader requires a single integer-valued answer after the final
 of angle brackets. A separate last-number score helps diagnose formatting
 errors. Correct answers per second uses the strict score. Neither captures
 all semantically correct explanations.
+
+## Reporting multiple passes
+
+[compare_serving.py](../tools/compare_serving.py) reads the saved JSON
+reports using only the Python standard library. It writes one CSV row per
+file and policy. The two throughput columns divide total correct answers
+and total generated IDs by total wall time. The seconds column is mean
+wall time per pass. Latencies are means of per-pass p95s. Use the minimum
+and maximum correct counts to see whether repeated runs scored alike.
+
+Summarize native runs separately. The tool compares recorded workload
+hashes, caps and client settings while allowing draft length and scheduling
+controls to vary. Model directory names alone cannot verify the weights.
+Keep the snapshot, hardware and streaming interval fixed when comparing
+engines. For a same-depth test and a tuning sweep, report both results.
 
 ## Qwen3
 

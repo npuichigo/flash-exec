@@ -257,7 +257,8 @@ if __name__ == "__main__":
     from stream_sweep import parser
     ap = parser()
     ap.add_argument("--qwen35", action="store_true", help="use the Qwen3.5-0.8B text-only setup")
-    ap.add_argument("--draft-tokens", type=int, choices=(0, 1, 3), default=0)
+    ap.add_argument("--draft-tokens", type=int, default=0,
+                    help="Qwen3.5 draft length, zero for AR, at most one for Flash Exec")
     ap.add_argument("--draft-vocab", type=int, choices=(248320, 32768), default=248320)
     ap.add_argument("--disable-overlap", action="store_true", help="vLLM or SGLang overlap control")
     ap.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
@@ -275,6 +276,8 @@ if __name__ == "__main__":
     check.add_argument("--rescore", action="store_true", help="verify scores from saved output IDs")
     check.add_argument("--regrade", type=Path, help="write recalculated scores to a new JSON and NPZ pair")
     opts = ap.parse_args()
+    if opts.draft_tokens < 0 or opts.draft_tokens >= opts.context:
+        ap.error("draft length must be nonnegative and shorter than the context")
     if opts.qwen35 and (opts.thinking or opts.sample):
         ap.error("the Qwen3.5 comparison uses greedy answers with thinking disabled")
     if not opts.qwen35 and (opts.draft_tokens or opts.disable_overlap):
