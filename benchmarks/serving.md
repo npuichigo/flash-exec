@@ -124,3 +124,38 @@ python tools/stream_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
   --lib build/stream.so --slots 8 --clients 1,8 --shapes 64x128,1024x128 \
   --out build/stream.json
 ```
+
+## Independent arrival times
+
+Pass `--arrival-rate` to offer a fixed trace of requests per second.
+For example, use the Qwen3.5 `common` array above with eight clients,
+one draft token and 24 arrivals/s.
+
+```bash
+timed=(--arrival-rate 24 --draft-tokens 1 --repeat 3)
+python tools/math_sweep.py flash "${common[@]}" "${timed[@]}" --weights "$WEIGHTS" \
+  --lib build/stream.so --out build/flash-24.json
+python tools/math_sweep.py vllm "${common[@]}" "${timed[@]}" --out build/vllm-24.json
+python tools/math_sweep.py sglang "${common[@]}" "${timed[@]}" --out build/sglang-24.json
+python tools/compare_serving.py build/{flash,vllm,sglang}-24.json
+```
+
+Each arrival has its own due time. The first is zero. The remaining
+gaps are exponential draws using `--seed`, rescaled together so the last
+arrival is at `(requests - 1) / rate` seconds. The resulting offsets
+are rounded to microseconds. Each warmup and measured repetition replays
+the entire trace with the same output cap. A sibling `.us` file contains
+the offsets in the format used by [bench-replay](replay.md#independent-arrivals).
+The report includes its digest. The comparison rejects different traces.
+
+The Python driver limits concurrent submissions to `--clients`. Late
+requests wait in arrival order. Their deadlines stay fixed even when
+earlier requests are still running. The p95 dispatch delay covers both
+client backlog and timer jitter. Time to first token and time to the full
+answer start at the scheduled arrival, including that delay. The native
+C++ benchmark submits on arrival and queues in the engine instead.
+
+Rate measurements include the initial ramp and final drain. At low
+load, the arrival rate limits throughput. At high load, inspect queue
+delay and latency alongside correct answers per second. Results describe
+a finite trace. An overloaded run cannot establish a steady-state rate.

@@ -10,13 +10,38 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from math_sweep import INVALID, final_text, measure, metrics, number, pack, unpack
+from math_sweep import (INVALID, arrival_times, final_text, measure, metrics, number,
+                        pack, trace_bytes, unpack)
 from stream_sweep import qwen35_options
 from grade_replay import leases, records
 from compare_serving import compare
 
 
 class ScoreTests(unittest.TestCase):
+    def test_independent_trace(self):
+        arrivals = arrival_times(101, 10, 41)
+        self.assertEqual(arrivals[0], 0)
+        self.assertEqual(arrivals[-1], 10_000_000)
+        self.assertTrue((np.diff(arrivals) >= 0).all())
+        self.assertEqual(trace_bytes(arrivals), trace_bytes(arrival_times(101, 10, 41)))
+        np.testing.assert_array_equal(arrivals, np.fromstring(trace_bytes(arrivals), sep=" "))
+        for count, rate in ((1, 5), (2, 0)):
+            with self.assertRaises(ValueError):
+                arrival_times(count, rate, 41)
+
+    def test_late_dispatch_included_in_latency(self):
+        us = np.array([[0, 1000, 2000], [10000, 11000, 12000]])
+        def trial(arrivals):
+            return metrics(.012, np.array([[51], [51]]), us, np.ones((2, 2)),
+                           np.ones(2), [51], arrivals)
+        self.assertEqual(trial(None)["ttft_p95_ms"], 1)
+        timed = trial(np.array([0, 2000]))
+        self.assertAlmostEqual(timed["dispatch_p95_ms"], 7.6)
+        self.assertAlmostEqual(timed["ttft_p95_ms"], 8.6)
+        self.assertAlmostEqual(timed["latency_p95_ms"], 9.6)
+        with self.assertRaises(ValueError):
+            trial(np.array([0, 11000]))
+
     def test_thinking_is_excluded(self):
         class FakeTokenizer:
             def decode(self, ids, **kw):
@@ -70,6 +95,16 @@ class ScoreTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_arrival_backlog(self):
+        async def generate(prompt, cap, *, stop_ids):
+            await asyncio.sleep(0)
+            yield [prompt[0], stop_ids[0]]
+        arrivals = np.array([0, 0, 2000])
+        _, ids, times = await measure(generate, [[3], [5], [7]], 1, 2, [42], arrivals=arrivals)
+        self.assertEqual(ids[:, 0].tolist(), [3, 5, 7])
+        self.assertTrue((times[:, 0] >= arrivals).all())
+        self.assertTrue((times[1:, 0] >= times[:-1, -1]).all())
+
     async def test_distinct_refill_policies(self):
         for waves in (False, True):
             finished = set()
@@ -140,6 +175,19 @@ class OptionTests(unittest.TestCase):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_arrival_workload_matches(self):
+        run = dict(seconds=1, requests=3, strict_hits=1, output_tokens=6,
+                   dispatch_p95_ms=2, ttft_p95_ms=3, latency_p95_ms=5)
+        report = dict(engine="native", max_tokens=2, stop_ids=[99], input_tokens=8,
+                      data_sha256="labels", workload_sha256="questions",
+                      policies=["arrivals"], runs=[run], arrival_rate=50, arrival_sha256="trace")
+        row, = compare([("test", report)])
+        self.assertEqual(row["mean_dispatch_p95_ms"], 2)
+        for change in (dict(arrival_rate=20), dict(arrival_sha256="other"),
+                       dict(policies=["continuous"]), dict(runs=[dict(run, dispatch_p95_ms=10)])):
+            with self.assertRaises(ValueError):
+                list(compare([("base", report), ("other", dict(report, **change))]))
+
     def test_weighted_rates_and_matching_work(self):
         first = dict(seconds=1, requests=3, strict_hits=1, output_tokens=6,
                      ttft_p95_ms=1, latency_p95_ms=4)

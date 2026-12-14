@@ -18,12 +18,17 @@ CLIENT = ("model", "dtype", "slots", "clients", "context", "rows", "temperature"
 def summarize(report):
     runs = report["runs"]
     policies = report.get("policies", ["continuous"] * len(runs))
-    if not runs or len(runs) != len(policies) or set(policies) - {"continuous", "waves"}:
+    timed = "arrival_rate" in report
+    allowed = {"arrivals"} if timed else {"continuous", "waves"}
+    if not runs or len(runs) != len(policies) or set(policies) - allowed:
         raise ValueError("missing runs or invalid policies")
+    if timed and (report["arrival_rate"] < 1 or not report.get("arrival_sha256")):
+        raise ValueError("invalid arrival experiment")
     requests = runs[0]["requests"]
     for run in runs:
         sec = run["seconds"]
         if (requests < 1 or run["requests"] != requests or
+                (timed and not 0 <= run["dispatch_p95_ms"] <= run["ttft_p95_ms"]) or
                 not 0 <= run["strict_hits"] <= requests or not 0 < sec < math.inf or
                 not requests <= run["output_tokens"] <= requests * report["max_tokens"] or
                 not 0 <= run["ttft_p95_ms"] <= run["latency_p95_ms"] < math.inf):
@@ -33,11 +38,15 @@ def summarize(report):
         hits = [r["strict_hits"] for r in group]
         seconds = sum(r["seconds"] for r in group)
         tokens = sum(r["output_tokens"] for r in group)
+        extra = {}
+        if timed:
+            extra.update(arrival_rate=report["arrival_rate"],
+                         mean_dispatch_p95_ms=mean(r["dispatch_p95_ms"] for r in group))
         yield dict(policy=policy, repeats=len(group), questions=requests, min_correct=min(hits),
                    max_correct=max(hits), seconds=seconds / len(group), correct_s=sum(hits) / seconds,
                    output_tokens_s=tokens / seconds,
                    mean_ttft_p95_ms=mean(r["ttft_p95_ms"] for r in group),
-                   mean_latency_p95_ms=mean(r["latency_p95_ms"] for r in group))
+                   mean_latency_p95_ms=mean(r["latency_p95_ms"] for r in group), **extra)
 
 
 def compare(reports):
@@ -50,6 +59,7 @@ def compare(reports):
         if native:
             signature.update({k: report.get(k) for k in ("model", "slots", "context", "rows")})
         signature.update(native=native, qwen35=report.get("qwen35", False),
+                         arrival_rate=report.get("arrival_rate"), arrival_sha256=report.get("arrival_sha256"),
                          warmup_per_policy=report.get("warmup_per_policy", 0))
         for totals in summarize(report):
             signature["requests"] = totals["questions"]

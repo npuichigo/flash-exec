@@ -5,6 +5,7 @@ from hashlib import sha256
 from importlib.metadata import version
 import json
 from pathlib import Path
+import random
 import re
 from time import perf_counter_ns
 
@@ -74,7 +75,20 @@ def prepare(args):
     return tok, prompts, stops, gold
 
 
-async def measure(generate, prompts, clients, cap, stops, *, waves=False):
+def arrival_times(count, rate, seed):
+    """Exponential gaps rescaled to the requested mean rate, in microseconds."""
+    if count < 2 or rate < 1:
+        raise ValueError("need at least two arrivals and a positive rate")
+    rng = random.Random(seed)
+    times = np.cumsum([0.] + [rng.expovariate(1) for _ in range(count - 1)])
+    return np.rint(times * ((count - 1) * 1e6 / (rate * times[-1]))).astype(np.int64)
+
+
+def trace_bytes(arrivals):
+    return "".join(f"{t}\n" for t in arrivals).encode("ascii")
+
+
+async def measure(generate, prompts, clients, cap, stops, *, waves=False, arrivals=None):
     n = len(prompts)
     ids = np.full((n, cap), -1, dtype=np.int32)
     us = np.full((n, cap + 2), -1, dtype=np.int64)
@@ -94,13 +108,32 @@ async def measure(generate, prompts, clients, cap, stops, *, waves=False):
             if used < 1 or (used < cap and ids[i, used-1] not in stops):
                 raise RuntimeError(f"unexpected end of answer {i} at token {used}, last={ids[i, used-1]}")
 
-    chunk = clients if waves else n
-    for base in range(0, n, chunk):
-        count = min(chunk, n - base)
-        counter = iter(range(base, base + count))
+    if arrivals is not None:
+        # A finite request trace can outpace the client pool. Never move an
+        # arrival to account for a late dispatch or a slow prior completion.
+        available = asyncio.Semaphore(clients)
+
+        async def one(index):
+            try:
+                await client((index,))
+            finally:
+                available.release()
+
         async with asyncio.TaskGroup() as group:
-            for _ in range(min(count, clients)):
-                group.create_task(client(counter))
+            for i, offset in enumerate(arrivals):
+                due = origin + int(offset) * 1000
+                while (wait := due - perf_counter_ns()) > 0:
+                    await asyncio.sleep(wait / 1e9)
+                await available.acquire()
+                group.create_task(one(i))
+    else:
+        chunk = clients if waves else n
+        for base in range(0, n, chunk):
+            count = min(chunk, n - base)
+            counter = iter(range(base, base + count))
+            async with asyncio.TaskGroup() as group:
+                for _ in range(min(count, clients)):
+                    group.create_task(client(counter))
     return (perf_counter_ns() - origin) / 1e9, ids, us
 
 
@@ -123,7 +156,7 @@ def grade(tok, ids, thinking=False):
     return np.asarray(predictions, dtype=np.int64)
 
 
-def metrics(elapsed, ids, us, predictions, gold, stops):
+def metrics(elapsed, ids, us, predictions, gold, stops, arrivals=None):
     n, cap = ids.shape
     if us.shape != (n, cap + 2) or predictions.shape != (n, 2) or gold.shape != (n,):
         raise ValueError("bad response shape")
@@ -142,14 +175,23 @@ def metrics(elapsed, ids, us, predictions, gold, stops):
             (us[:, -1] < ends).any() or us[:, -1].max() > elapsed * 1e6 + 1):
         raise ValueError("unordered delivery")
     strict, loose = (predictions == gold[:, None]).sum(axis=0)
+    start = us[:, 0]
+    extra = {}
+    if arrivals is not None:
+        if (arrivals.shape != (n,) or arrivals[0] != 0 or (np.diff(arrivals) < 0).any()
+                or (start < arrivals).any()):
+            raise ValueError("invalid arrival trace or early submission")
+        extra["dispatch_p95_ms"] = float(np.percentile(start - arrivals, 95) / 1000)
+        start = arrivals
+        first = us[:, 1] - start
     return dict(seconds=elapsed, requests=n, strict_hits=int(strict), last_number_hits=int(loose),
                 strict_answers=int((predictions[:, 0] != INVALID).sum()),
                 stopped=int(terminal.sum()), output_tokens=int(lengths.sum()),
                 output_tokens_s=float(lengths.sum()/elapsed), questions_s=n/elapsed,
                 correct_s=float(strict / elapsed), ttft_p95_ms=float(np.percentile(first, 95)/1000),
                 itl_p95_ms=float(np.percentile(gaps, 95)/1000) if gaps.size else None,
-                latency_p95_ms=float(np.percentile(us[:, -1]-us[:, 0], 95)/1000),
-                completion_sha256=sha256(ids.tobytes()).hexdigest())
+                latency_p95_ms=float(np.percentile(us[:, -1]-start, 95)/1000),
+                completion_sha256=sha256(ids.tobytes()).hexdigest(), **extra)
 
 
 def check_saved(args, tok, prompts, stops, gold):
@@ -159,12 +201,17 @@ def check_saved(args, tok, prompts, stops, gold):
         if (not np.array_equal(raw["gold"], gold) or
                 report["workload_sha256"] != sha256(json.dumps(prompts).encode()).hexdigest()):
             raise ValueError("labels or input prompts changed")
+        arrivals = None
+        if "arrival_rate" in report:
+            arrivals = arrival_times(len(prompts), report["arrival_rate"], report["seed"])
+            if sha256(trace_bytes(arrivals)).hexdigest() != report["arrival_sha256"]:
+                raise ValueError("arrival trace changed")
         new = dict(gold=gold)
         for i in range(len(report["runs"])):
             ids = raw[f"ids{i}"]
             pred = grade(tok, ids, report.get("thinking", False))
             original = report["runs"][i]
-            updated = metrics(original["seconds"], ids, unpack(raw[f"us{i}"]), pred, gold, stops)
+            updated = metrics(original["seconds"], ids, unpack(raw[f"us{i}"]), pred, gold, stops, arrivals)
             if updated["completion_sha256"] != original["completion_sha256"]:
                 raise ValueError("different generated tokens")
             if args.regrade:
@@ -212,7 +259,17 @@ async def run(args):
         report.update(version=version(args.engine))
     raw = dict(gold=gold)
     policies = ["continuous"] * args.repeat
-    warm_cap = min(args.max_tokens, 64) if args.qwen35 or args.compare_refill else args.max_tokens
+    arrivals = None
+    if args.arrival_rate is not None:
+        policies = ["arrivals"] * args.repeat
+        arrivals = arrival_times(len(prompts), args.arrival_rate, args.seed)
+        trace = trace_bytes(arrivals)
+        args.out.with_suffix(".us").write_bytes(trace)
+        report.update(policies=policies, arrival_rate=args.arrival_rate, warmup_questions=len(prompts),
+                      arrival_sha256=sha256(trace).hexdigest())
+    warm_cap = args.max_tokens
+    if arrivals is None and (args.qwen35 or args.compare_refill):
+        warm_cap = min(args.max_tokens, 64)
     report["warmup_cap"] = warm_cap
     if args.compare_refill:
         policies = [p for r in range(args.repeat)
@@ -220,15 +277,16 @@ async def run(args):
         report.update(policies=policies, warmup_per_policy=min(32, len(prompts)))
     with backend(args) as generate:
         for _ in range(args.warmup):
-            await measure(generate, prompts[:args.slots], args.clients, warm_cap, stops)
+            await measure(generate, prompts[:report["warmup_questions"]], args.clients,
+                          warm_cap, stops, arrivals=arrivals)
         if args.compare_refill:
             for waves in (True, False):
                 await measure(generate, prompts[:32], args.clients, args.max_tokens, stops, waves=waves)
         for rep, policy in enumerate(policies):
             elapsed, ids, us = await measure(generate, prompts, args.clients, args.max_tokens, stops,
-                                             waves=policy == "waves")
+                                             waves=policy == "waves", arrivals=arrivals)
             predictions = grade(tok, ids, args.thinking)
-            stats = metrics(elapsed, ids, us, predictions, gold, stops)
+            stats = metrics(elapsed, ids, us, predictions, gold, stops, arrivals)
             report["runs"].append(stats)
             raw[f"ids{rep}"], raw[f"pred{rep}"] = ids, predictions
             # Store valid clocks as offsets from the preceding token, leaving
@@ -265,7 +323,9 @@ if __name__ == "__main__":
     ap.add_argument("--verification", choices=("mtp", "late", "ahead"),
                     help="Flash MTP policy from bench-verify, early readback and stop check by default")
     ap.add_argument("--disable-overlap", action="store_true", help="vLLM or SGLang overlap control")
-    ap.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
+    load = ap.add_mutually_exclusive_group()
+    load.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
+    load.add_argument("--arrival-rate", type=int, help="offer requests/s on a fixed clock, queue beyond --clients")
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--limit", type=int, default=1319)
     ap.add_argument("--clients", type=int, default=64)
@@ -296,6 +356,8 @@ if __name__ == "__main__":
         ap.error("provide --weights for Flash Exec inference")
     if opts.compare_refill and opts.sample:
         ap.error("the refill comparison uses greedy answers")
+    if opts.arrival_rate is not None and (opts.arrival_rate < 1 or opts.limit < 2):
+        ap.error("arrival replay requires a positive rate and at least two prompts")
     if opts.sample and opts.engine not in ("flash", "vllm"):
         ap.error("the sampled benchmark uses flash or vllm")
     opts.sampling = (dict(temperature=.6 if opts.thinking else .7,
