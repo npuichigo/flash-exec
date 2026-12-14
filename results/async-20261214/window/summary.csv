@@ -1,0 +1,5 @@
+window,operators,passes,min_correct,max_correct,correct_s,output_tokens_s,ms_per_64,sender_cost_pct,lower_pct,upper_pct
+sender,sender,32,660,674,124.11437,29432.75044,2.17445,,,
+direct,sender,32,671,679,124.31182,29439.86613,2.17392,0.02418,-0.57938,0.68282
+sender,raw,32,665,677,123.53872,29276.93551,2.18602,-0.52939,-0.95411,-0.05885
+direct,raw,32,659,682,124.58379,29551.54943,2.16571,0.40363,-0.59293,1.18753
