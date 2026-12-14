@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
+OVERHEAD = "overhead-20261214"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
@@ -43,9 +44,52 @@ def scores(r):
                 high=int(r["max_correct"]))
 
 
+def outcomes(folder):
+    with (ROOT / folder / "outcomes.tsv").open() as f:
+        return {(r["report"], int(r["pass"])): r["strict"] for r in csv.DictReader(f, delimiter="\t")}
+
+
+def overhead():
+    flags = outcomes(OVERHEAD)
+    panels = {"pooled": "Both cards", "rotation": "Card A", "second": "Card B",
+              "coverage": "Graph coverage", "stages": "Flash Exec changes", "scheduling": "Scheduling"}
+    labels = {"flash-default": "Earlier build", "flash-one": "One frame",
+              "flash-base": "Earlier build", "flash-buckets": "Mixed buckets",
+              "flash-parallel": "Parallel attention", "vllm-wide": "Full · 51 sizes",
+              "sglang-both": "Full + mixed", "sglang-mixed": "Mixed chunks"}
+    for r in rows(OVERHEAD):
+        family, suite, case, engine = (r[k] for k in ("model", "suite", "case", "engine"))
+        paths = ["rotation", "second"] if suite == "pooled" else [suite]
+        orders = "abc" if paths[0] in ("rotation", "second") else "ab"
+        per_process = 3 if suite not in panels else 4
+        results = [flags[f"{family}/{s}/{case}.{order}", i] for s in paths
+                   for order in orders for i in range(per_process)]
+        if len(results) != int(r["passes"]):
+            raise ValueError(f"incomplete pass data for {family}/{suite}/{case}")
+        data = dict(model=model(family), engine=engine, passes=len(results), flags=results, **scores(r))
+        label = NAMES[engine]
+        if suite in panels:
+            timing_ms = dict(wall=float(r["wall_ms_64"]), busy=float(r["active_ms_64"]),
+                             outside=float(r["outside_ms_64"]))
+            if suite in ("pooled", "rotation", "second"):
+                yield dict(**data, mode="tuned", label=label, panel=panels[suite])
+            else:
+                label += " · " + labels.get(case, case.split("-")[-1].title())
+            yield dict(**data, **timing_ms, mode="activity", label=label, panel=panels[suite])
+            continue
+        study, _, value = suite.partition("-")
+        rate = int(value) if study == "rate" else 220
+        panel = {"rate": "64 clients", "limit": "Client limit", "slots": "SGLang graph slots"}[study]
+        if study == "limit":
+            label += f" · {value} clients"
+        if study == "slots":
+            label += f" · {case.split('-')[1]} slots"
+        yield dict(**data, mode="arrivals", rate=rate, panel=panel, label=label,
+                   queue=float(r["mean_dispatch_p95_ms"]), after=float(r["mean_post_dispatch_ttft_p95_ms"]))
+
+
 def serving():
-    with (ROOT / SERVING / "outcomes.tsv").open() as f:
-        flags = {(r["report"], int(r["pass"])): r["strict"] for r in csv.DictReader(f, delimiter="\t")}
+    flags = outcomes(SERVING)
     for r in rows(SERVING):
         family, suite = r["suite"].split("/")
         mode, _, n = suite.partition("-")
@@ -82,6 +126,7 @@ def serving():
 
 
 def observations():
+    yield from overhead()
     yield from serving()
     for r in rows(FIXED):
         yield dict(model=r["model"], mode="fixed", clients=int(r["clients"]), passes=int(r["passes"]),

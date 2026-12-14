@@ -23,14 +23,22 @@ python3 results/explore.py -o flash-exec-h100.html
 python3 tools/sender_graph.py results/async-20261214/graph/*.json -o sender-graph.html
 ```
 
-**Inference on one GPU** starts on the six-pass GSM8K check. Switch
-between the models or select first-token latency to see where the ranking
-changes. The charts use all measured passes. The agreement panel compares
-any two measured passes, one question at a time. Choose Flash Exec on
-both sides and passes 1 and 2 on 0.6B to see the score change from 659
-to 672. In the six-pass check, passes 4–6 use the reverse process order.
-Choose **Draft length** for Qwen3.5 or **Qwen + DiT** for placement.
-The [generator](explore.py) rebuilds five summaries from the checked-in
+**Inference on one GPU** starts on the 24-pass GSM8K comparison.
+Select either card to see its 12 passes separately. In the pooled view,
+passes 1–12 ran on card A and 13–24 on card B. The agreement panel compares
+any two measured passes, one question at a time.
+
+- **GPU time** breaks down the time to deliver 64 output tokens. Change
+  the model or graph coverage to see how much falls outside measured GPU
+  activity.
+- **Arrivals** separates waiting for a free client slot from the time
+  between dispatch and the first token.
+- **Original** shows the earlier six-pass check. Choose Flash Exec on both
+  sides and passes 1 and 2 on 0.6B to see the score change from 659 to 672.
+- **Draft length** compares Qwen3.5 settings. **Qwen + DiT** explores where
+  to run a diffusion job alongside eight requests.
+
+The [generator](explore.py) rebuilds the summaries from the checked-in
 measurements and rejects stale CSV files.
 
 **Inside the sender graph** replays individual host traces. Select a
