@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Before the CPU sees the token · Flash Exec</title>
+<style>
+:root {color-scheme:dark; --ink:#ebf4fc; --sub:#adbfce; --line:#314351; --teal:#70ffd1; --orange:#ffbc7a;
+       --blue:#95bcff; font:16px/1.5 system-ui,sans-serif; color:var(--ink); background:#0a151e}
+* {box-sizing:border-box}
+body {max-width:1080px; padding:30px 26px 62px; margin:auto}
+header {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;
+        color:var(--teal); font-size:14px; font-weight:670; letter-spacing:.06em; text-transform:uppercase}
+small, p, footer {color:var(--sub)}
+small, label, button, select {font-size:14px}
+h1 {font-size:clamp(28px,4vw,46px); line-height:1.13; letter-spacing:-.045em; margin:22px 0 10px}
+p {margin:0 0 18px; max-width:86ch}
+b {color:var(--ink)}
+a {color:var(--teal)}
+code,.number,output,td {font-variant-numeric:tabular-nums}
+#settings {display:flex; gap:18px; align-items:end; flex-wrap:wrap; border-top:1px solid var(--line); padding:14px 0 3px}
+label {color:var(--sub); font-weight:540}
+select,button {font-family:inherit; background:#142735; color:var(--ink); border:1px solid #456072; padding:8px; border-radius:7px; cursor:pointer}
+button:hover,select:hover {border-color:var(--teal)}
+button[aria-pressed=true] {color:var(--teal); border-color:var(--teal)}
+#inspect {display:flex; gap:10px; margin:11px 0 6px; flex-wrap:wrap}
+button:disabled {opacity:.45; cursor:default}
+button {min-width:39px}
+select {display:block; margin-top:4px; min-height:40px}
+:focus-visible {outline:2px solid var(--teal); outline-offset:2px}
+#seek {flex:1 1 270px; min-width:0}
+#position {display:flex; gap:12px; margin-top:4px}
+input {accent-color:var(--teal); flex:1; min-width:0; width:100%; cursor:pointer}
+#pair {color:var(--teal)}
+#keys {display:flex; gap:7px 20px; flex-wrap:wrap; color:var(--sub); font-size:14px; margin:15px 0 0}
+#keys span:before {content:""; display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; background:var(--c)}
+#keys .dot:before {width:3px; margin-left:4px; margin-right:9px}
+#panels {display:grid; gap:15px; margin:12px 0}
+article {background:#0f1f2b; padding:16px 20px; border:1px solid var(--line); border-radius:14px}
+h2 {font-size:20px; letter-spacing:-.02em; margin:0}
+.title {display:flex; gap:10px; align-items:baseline; justify-content:space-between; flex-wrap:wrap}
+.title strong {color:var(--teal); font-size:15px}
+.title strong.later {color:var(--orange)}
+.timeline {display:grid; grid-template-columns:105px 1fr; align-items:center; margin:14px 0 8px; font-size:14px; color:var(--sub)}
+.ylabel {display:grid; grid-template-rows:repeat(3,31px); align-items:center}
+.chart {position:relative; height:93px}
+.track {position:relative; height:31px; border-bottom:1px solid #263f4f}
+.track:first-child {border-top:1px solid #263f4f}
+.bar {position:absolute; top:5px; height:20px; min-width:2px; border-radius:3px; opacity:.95}
+.line {position:absolute; top:0; bottom:0; border-left:2px solid var(--orange); z-index:1}
+.zero {border-left:1px dashed var(--sub); z-index:0}
+.axis {position:relative; height:21px; font-size:12px; font-variant-numeric:tabular-nums}
+.axis span {position:absolute; top:4px}
+.axis :last-child {right:0}
+.measures {display:flex; gap:0 25px; flex-wrap:wrap; font-size:14px; color:var(--sub); padding-top:5px}
+.measures b {margin-left:4px}
+#stats {display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin:10px 0 19px}
+.stat {border-left:3px solid var(--teal); padding-left:13px; color:var(--sub); font-size:14px}
+.stat b {font-size:23px; color:var(--teal); padding-right:7px}
+.stat span {display:block; font-size:13px}
+footer {margin-top:22px; font-size:14px}
+details {padding:11px 0; border-top:1px solid var(--line)}
+summary {font-weight:650; cursor:pointer}
+table {border-collapse:collapse; width:100%; margin-top:14px; font-size:14px}
+td,th {text-align:right; border-bottom:1px solid var(--line); padding:8px 4px}
+td:first-child,th:first-child {text-align:left}
+@media(max-width:600px) {
+  body {padding:18px 12px 36px}
+  header {font-size:12px}
+  p {font-size:14px}
+  article {padding:11px 9px}
+  .timeline {grid-template-columns:78px 1fr; font-size:12px}
+  .title {gap:3px}
+  .title strong {font-size:13px}
+  #settings {gap:9px 15px}
+  #keys {font-size:12px; gap:4px 12px}
+  .stat b {display:block; font-size:21px}
+  .stat {font-size:13px; padding-left:8px}
+  .measures {font-size:13px; gap:2px 12px}
+  select {font-size:14px}
+  table {font-size:12px}
+  td, th {padding:6px 2px}
+  #seek {flex-basis:100%}
+}
+</style>
+<header>Flash Exec / Readback <span>Qwen3-0.6B · H100 · 64 clients</span></header>
+<h1>Before the CPU sees the token</h1>
+<p>When does the GPU start the next batch? The orange line marks the first successful check for the current IDs.
+With two frames the worker can queue the next step before that check.</p>
+<div id="settings">
+  <label>Wait after a miss
+    <select id="wait"><option value="500">500 µs</option><option value="50">50 µs</option><option value="0">Active polling</option></select>
+  </label>
+  <label>Process order
+    <select id="order"><option value="a">Two first</option><option value="b">One first</option></select>
+  </label>
+  <div id="seek">
+    <label for="step">Frame pair <output id="pair" for="step"></output></label>
+    <div id="position">
+      <button id="prev" aria-label="Previous pair">←</button>
+      <input id="step" type="range" min="1" value="1001" max="2696">
+      <button id="next" aria-label="Next pair">→</button>
+    </div>
+  </div>
+</div>
+<div id="inspect">
+  <button id="zoom" aria-pressed="false">Zoom in on readback</button>
+  <button id="late">Find a late start with two frames</button>
+</div>
+<div id="keys">
+  <span style="--c:var(--blue)">Current frame</span>
+  <span style="--c:var(--teal)">Next frame</span>
+  <span class="dot" style="--c:var(--orange)">Worker observes current IDs</span>
+</div>
+<div id="panels"></div>
+<p><b>0 µs</b> marks the end of the current GPU graph or last kernel. The dashed line is aligned across runs.
+The two traces use the same frame number. Requests and batch shapes can differ.</p>
+<h2>How often does the GPU start before the worker sees the IDs?</h2>
+<div id="stats"></div>
+<details>
+  <summary>Inspect the timestamps for this pair</summary>
+  <table>
+    <thead><tr><th>Event (µs)</th><th>One frame</th><th>Two frames</th></tr></thead>
+    <tbody id="values"></tbody>
+  </table>
+</details>
+<footer>
+  Nsight Systems traces of full GSM8K passes. The host bar spans the first staging call through submission of the next readback.
+  GPU bars cover graphs and kernels, including gaps within each frame. The blue copy bar shows the current transfer with a
+  two-pixel minimum width. The marker tracks event observation on the engine worker. Application delivery follows.
+  Each percentage uses every adjacent pair in that run. The slider covers the frame numbers available in both.
+  Tracing can perturb timings. Use the unprofiled study for throughput.
+  <br>Source · results/async-20261214/timeline
+</footer>
+<script type="application/json" id="data">__TRACES__</script>
+<script>
+"use strict"
+const traces = JSON.parse(document.getElementById("data").textContent)
+const $ = id => document.getElementById(id)
+function node(tag, text, cls) {
+  const n = document.createElement(tag)
+  if (text != null) n.textContent = text
+  if (cls) n.className = cls
+  return n
+}
+const fmt = ns => (ns / 1000).toLocaleString("en", {minimumFractionDigits:2,maximumFractionDigits:2})
+let runs
+function select() {
+  const key = "-" + $("wait").value + "." + $("order").value
+  runs = [traces["1"+key],traces["2"+key]]
+  $("step").max = Math.min(...runs.map(r => r.frames.length)) - 1
+  $("stats").replaceChildren()
+  for (const [i,r] of runs.entries()) {
+    const n = r.frames.length - 1
+    let count = 0
+    for (let j = 0; j < n; j++) if (r.frames[j+1][2] < r.frames[j][6]) count++
+    const block = node("div",null,"stat")
+    block.append(node("b",(100*count/n).toFixed(2)+"%"),i ? "Two frames" : "One frame",
+                 node("span",count.toLocaleString("en")+" of "+n.toLocaleString("en")+" transitions"),
+                 node("span",r.hits+" / 1,319 correct"))
+    $("stats").append(block)
+  }
+  draw()
+}
+function draw() {
+  const step = Number($("step").value)
+  $("pair").textContent = step+" → "+(step+1)
+  $("prev").disabled = step === 1
+  $("next").disabled = step === Number($("step").max)
+  const pairs = runs.map(r => {
+    const current = r.frames[step-1], next = r.frames[step], ref = current[3]
+    return {a:current.map(x => x-ref), b:next.map(x => x-ref), ids:current[7]}
+  })
+  const zoom = $("zoom").getAttribute("aria-pressed") === "true"
+  const right = zoom ? Math.max(35000,...pairs.flatMap(p => [p.a[6],p.b[2]]))*1.18 :
+                       Math.max(...pairs.flatMap(p => [p.a[6],p.b[3],p.b[1]]))
+  const left = zoom ? -.35*right : Math.min(...pairs.flatMap(p => [p.a[2],p.b[0]]))
+  const margin = .025*(right-left)
+  const x = t => 100*(t-left+margin)/(right-left+2*margin)
+  const panels = $("panels")
+  panels.replaceChildren()
+  for (const [i,{a,b,ids}] of pairs.entries()) {
+    const article = node("article")
+    const title = node("div",null,"title")
+    const lead = a[6]-b[2]
+    const message = "GPU starts "+fmt(Math.abs(lead))+" µs "+(lead > 0 ? "before" : "after")+" the check"
+    title.append(node("h2",i ? "Two frames" : "One frame"),node("strong",message,lead > 0 ? "" : "later"))
+    article.append(title)
+    const grid = node("div",null,"timeline")
+    const labels = node("div",null,"ylabel")
+    for (const s of ["Host queues","GPU runs","Copy IDs"]) labels.append(node("span",s))
+    const chart = node("div",null,"chart")
+    for (const segments of [[[b[0],b[1],1]],[[a[2],0,0],[b[2],b[3],1]],[[a[4],a[5],0]]]) {
+      const track = node("div",null,"track")
+      for (const [start,end,next] of segments) {
+        if (end <= left-margin || start >= right+margin) continue
+        const bar = node("div",null,"bar")
+        bar.style.background = next ? "var(--teal)" : "var(--blue)"
+        bar.style.left = Math.max(0,x(start))+"%"
+        bar.style.width = (Math.min(100,x(end))-Math.max(0,x(start)))+"%"
+        bar.title = fmt(start)+" to "+fmt(end)+" µs"
+        track.append(bar)
+      }
+      chart.append(track)
+    }
+    for (const [t,cls] of [[0,"line zero"],[a[6],"line"]]) {
+      const line = node("div",null,cls)
+      line.style.left = x(t)+"%"
+      chart.append(line)
+    }
+    const axis = node("div",null,"axis")
+    const zero = node("span","0")
+    zero.style.left = x(0)+"%"
+    zero.style.transform = "translateX(-50%)"
+    zero.hidden = x(0) < 28 || x(0) > 72
+    axis.append(node("span",Math.round((left-margin)/1000)+" µs"),zero,node("span","+"+Math.round((right+margin)/1000)+" µs"))
+    grid.append(labels,chart,node("span"),axis)
+    const metrics = node("div",null,"measures")
+    for (const [key,val] of [["Gap",fmt(b[2])+" µs"],["Copy to check",fmt(a[6]-a[5])+" µs"],["IDs copied",ids]]) {
+      const item = node("span",key)
+      item.append(node("b",val))
+      metrics.append(item)
+    }
+    article.append(grid,metrics)
+    panels.append(article)
+  }
+  const body = $("values")
+  body.replaceChildren()
+  for (const [key,frame,index] of [["Next staging begins","b",0],["Next copy queued","b",1],["Current GPU start","a",2],
+    ["Current GPU finish","a",3],["Current copy starts","a",4],["Current copy ends","a",5],["Worker sees IDs","a",6],
+    ["Next GPU start","b",2],["Next GPU finish","b",3]]) {
+    const tr = body.insertRow()
+    tr.append(node("td",key),...pairs.map(p => node("td",fmt(p[frame][index]))))
+  }
+}
+$("prev").onclick = () => { $("step").stepDown(); draw() }
+$("next").onclick = () => { $("step").stepUp(); draw() }
+$("zoom").onclick = () => {
+  const enable = $("zoom").getAttribute("aria-pressed") !== "true"
+  $("zoom").setAttribute("aria-pressed",String(enable))
+  $("zoom").textContent = enable ? "Show full steps" : "Zoom in on readback"
+  draw()
+}
+$("late").onclick = () => {
+  const frames = runs[1].frames
+  const max = Number($("step").max), start = Number($("step").value)
+  for (let i = 0; i < max; i++) {
+    const j = (start+i) % max
+    if (frames[j+1][2] >= frames[j][6]) {
+      $("step").value = j+1
+      draw()
+      break
+    }
+  }
+}
+$("step").oninput = draw
+$("wait").onchange = $("order").onchange = select
+select()
+</script>
+</html>
