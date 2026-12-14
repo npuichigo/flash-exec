@@ -5,6 +5,7 @@
 #include "prompts.hpp"
 #include "admissions.hpp"
 #include "arrivals.hpp"
+#include "refill.hpp"
 #include <chrono>
 #include <iomanip>
 #include <iostream>
@@ -36,6 +37,7 @@ struct Schedule {
     std::vector<int> offsets;
     bool callback = false;
     int round = 0;
+    bool refill = false, waves = false;
 };
 
 Schedule read_arrivals(const char* path, bool callback, size_t count) {
@@ -51,7 +53,7 @@ Schedule read_arrivals(const char* path, bool callback, size_t count) {
 }
 
 void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Tokens& stops, bool warm,
-            const Schedule& schedule = {}, const bench::Admissions* meter = nullptr) {
+            const Schedule& schedule = {}, bench::Admissions* meter = nullptr) {
     std::vector<Answer> answers(prompts.size());
     for (auto& answer : answers)
         answer.times.reserve(cap);
@@ -73,12 +75,20 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
     };
     size_t sender_bytes = 0;
     double seconds = 0;
-    if (schedule.offsets.empty()) {
-        auto requests = generate_n<limits.slots>(engine.get_scheduler(), prompts.size(), make, consume);
+    auto run = [&](auto requests) {
         sender_bytes = sizeof(requests);
         start = Clock::now();
         if (!ex::sync_wait(std::move(requests))) throw std::runtime_error("stopped");
         seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    };
+    if (schedule.refill) {
+        meter->begin(prompts.size());
+        auto worker = engine.get_scheduler();
+        auto work = bench::refill<limits.slots>(worker, prompts.size(), schedule.waves, make, consume);
+        run(ex::starts_on(ex::inline_scheduler{}, std::move(work)));
+        meter->wait();
+    } else if (schedule.offsets.empty()) {
+        run(generate_n<limits.slots>(engine.get_scheduler(), prompts.size(), make, consume));
     } else {
         exec::timed_thread_context timer;
         // Give the timer queue time to arm before the first arrival. Record
@@ -103,25 +113,33 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
     std::cout << std::setprecision(12) << "{\"seconds\":" << seconds
               << ",\"requests\":" << answers.size() << ",\"output_tokens\":" << tokens
               << ",\"slots\":" << limits.slots << ",\"mode\":\""
-              << (sender_bytes        ? "continuous"
+              << (schedule.waves      ? "waves"
+                  : sender_bytes      ? "continuous"
                   : schedule.callback ? "callback"
                                       : "composed")
               << "\"";
-    if (sender_bytes)
-        std::cout << ",\"sender_bytes\":" << sender_bytes;
-    else
-        std::cout << ",\"round\":" << schedule.round;
+    if (sender_bytes) std::cout << ",\"sender_bytes\":" << sender_bytes;
+    if (schedule.refill || !sender_bytes) std::cout << ",\"round\":" << schedule.round;
+    if (schedule.refill)
+        std::cout << ",\"decode_steps\":" << meter->steps << ",\"decode_rows\":" << meter->rows;
     std::cout << "}\n";
     for (size_t i = 0; i < answers.size(); ++i) {
         auto& a = answers[i];
         std::cout << "{";
-        if (!schedule.offsets.empty()) {
-            auto [time, slot] = meter->admitted.at(a.order);
+        if (schedule.refill || !schedule.offsets.empty()) {
+            auto [time, slot, released] = meter->admitted.at(a.order);
             auto admit = std::chrono::duration_cast<std::chrono::microseconds>(time - start).count();
             if (admit < a.begin || admit > a.times.front())
                 throw std::logic_error("invalid admission order");
-            std::cout << "\"due_us\":" << schedule.offsets[i] << ",\"admit_us\":" << admit
-                      << ",\"slot\":" << slot << ',';
+            if (schedule.refill) {
+                auto end =
+                    std::chrono::duration_cast<std::chrono::microseconds>(released - start).count();
+                if (end < a.end) throw std::logic_error("slot released before reply");
+                std::cout << "\"release_us\":" << end << ',';
+            } else {
+                std::cout << "\"due_us\":" << schedule.offsets[i] << ',';
+            }
+            std::cout << "\"admit_us\":" << admit << ",\"slot\":" << slot << ',';
         }
         std::cout << "\"start_us\":" << a.begin << ",\"end_us\":" << a.end << ",\"ids\":";
         print_array(a.ids);
@@ -137,13 +155,17 @@ int main(int argc, char** argv) try {
     int pos = 1;
     const char* trace = nullptr;
     int pairs = 0;
-    if (pos + 2 < argc && std::string_view(argv[pos]) == "--compare-arrivals") {
+    bool refill = pos + 1 < argc && std::string_view(argv[pos]) == "--compare-refill";
+    if (refill) {
+        pairs = bench::integer(argv[pos + 1]);
+        pos += 2;
+    } else if (pos + 2 < argc && std::string_view(argv[pos]) == "--compare-arrivals") {
         trace = argv[pos + 1];
         pairs = bench::integer(argv[pos + 2]);
         pos += 3;
     }
     bool callback = pos < argc && std::string_view(argv[pos]) == "--callback-arrivals";
-    if (!trace && pos + 1 < argc && (callback || std::string_view(argv[pos]) == "--arrivals")) {
+    if (!pairs && pos + 1 < argc && (callback || std::string_view(argv[pos]) == "--arrivals")) {
         trace = argv[pos + 1];
         pos += 2;
     }
@@ -151,7 +173,7 @@ int main(int argc, char** argv) try {
     if (q35) ++pos;
     if (argc - pos < 2 || argc - pos > (q35 ? 4 : 3)) {
         std::cerr << "usage: bench-replay [--arrivals FILE | --callback-arrivals FILE | "
-                     "--compare-arrivals FILE PAIRS] [--qwen35] "
+                     "--compare-arrivals FILE PAIRS | --compare-refill PAIRS] [--qwen35] "
                      "MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";
         return 2;
     }
@@ -161,24 +183,30 @@ int main(int argc, char** argv) try {
     auto run = [&](std::unique_ptr<Runner> gpu, int vocab, Tokens stops) {
         auto prompts = bench::prompts(argv[pos + 1], vocab, limits.context + 1 - cap);
         auto schedule = read_arrivals(trace, callback, prompts.size());
-        bench::Admissions events(*gpu, prompts.size());
-        Runner& runner = trace ? static_cast<Runner&>(events) : *gpu;
+        schedule.refill = refill;
+        bench::Admissions events(*gpu, prompts.size(), limits.slots);
+        Runner& runner = trace || refill ? static_cast<Runner&>(events) : *gpu;
         Engine engine(runner, limits, vocab);
         auto warm = std::span(prompts).first(std::min(prompts.size(), size_t(limits.slots)));
-        replay(engine, warm, std::min(cap, 64), stops, true);
+        Schedule startup;
+        startup.refill = refill;
+        replay(engine, warm, std::min(cap, 64), stops, true, startup, &events);
         if (!pairs) {
             events.admitted.clear();
             replay(engine, prompts, cap, stops, false, schedule, &events);
             return;
         }
-        // Exercise the actual shape distribution before timing. Reverse
-        // the order of the two paths every round on this same engine.
-        for (int round = -2; round < pairs; ++round) {
+        // Warm both paths. For large corpora bound closed-loop warmup.
+        for (int round = refill ? -1 : -2; round < pairs; ++round) {
             for (int which = 0; which < 2; ++which) {
                 schedule.round = round;
-                schedule.callback = (round % 2 != 0) != bool(which);
+                bool control = (round % 2 != 0) != bool(which);
+                schedule.callback = !refill && control;
+                schedule.waves = refill && control;
                 events.admitted.clear();
-                replay(engine, prompts, cap, stops, round < 0, schedule, &events);
+                auto subset = std::span(prompts);
+                if (round < 0 && refill && subset.size() > 32) subset = subset.first(32);
+                replay(engine, subset, cap, stops, round < 0, schedule, &events);
             }
         }
     };
