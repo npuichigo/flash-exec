@@ -133,6 +133,8 @@ class Engine {
             return !owner.owner_before(other.owner) && !other.owner.owner_before(owner);
         }
         [[nodiscard]] Schedule schedule() const noexcept;
+        // Submit from a continuation without retaining a reference to Engine.
+        [[nodiscard]] Generation generate(Request request) const { return {owner, std::move(request)}; }
     };
     [[nodiscard]] Scheduler get_scheduler() const noexcept { return Scheduler(inbox_); }
 
