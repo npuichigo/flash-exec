@@ -1,7 +1,9 @@
 #include "flash/engine.hpp"
 #include "flash/frames.hpp"
 #include "verification.hpp"
+#include <chrono>
 #include <memory>
+#include <semaphore>
 #include <variant>
 #ifdef FLASH_EXEC_MANUAL_VERIFICATION
 #include "../benchmarks/manual_join.hpp"
@@ -18,7 +20,10 @@ struct Engine::Inbox {
     // Producers post a reason before waking a parked worker. A stop
     // callback can run synchronously, even with the queue locked.
     enum : unsigned { changed = 1, stopped = 2 };
+    // Every transition from zero posts one permit. Only the worker clears
+    // the bits, after taking that permit. Concurrent signals coalesce.
     std::atomic<unsigned> events_{0};
+    std::binary_semaphore wake_{0};
     std::deque<Job*> pending_;
     // The lock protects the intrusive FIFO. The atomic head also lets a
     // busy worker skip that lock when no continuation needs service.
@@ -31,7 +36,7 @@ struct Engine::Inbox {
     Inbox(Limits limits, int vocab, int max_pending)
         : limits_(limits), vocab_(vocab), max_pending_(max_pending) {}
     void notify(unsigned event = changed) noexcept {
-        if (!events_.fetch_or(event, std::memory_order_release)) events_.notify_one();
+        if (!events_.fetch_or(event, std::memory_order_release)) wake_.release();
     }
     void submit(Job*);
     Control* pop_control() {
@@ -223,7 +228,8 @@ struct Engine::Worker {
         if (idle && !engine.first_.load(std::memory_order_relaxed) &&
             (engine.groups_ || engine.pending_.empty())) {
             lock.unlock();
-            engine.events_.wait(0, std::memory_order_acquire);
+            engine.wake_.acquire();
+            consume_events();
             return true;
         }
         if (engine.groups_) return true;
@@ -315,6 +321,10 @@ struct Engine::Worker {
         cancelled.clear();
     }
 
+    void consume_events() {
+        if (engine.events_.exchange(0, std::memory_order_acquire) & Inbox::stopped) cancel_waiting();
+    }
+
     bool submit_batch(auto& decode) {
         auto& f = ring[decode.next()];
         plan(f);
@@ -333,9 +343,8 @@ struct Engine::Worker {
     void drive(auto& decode) noexcept {
         try {
             while (!engine.closing_) {
-                if (engine.events_.load(std::memory_order_relaxed) &&
-                    (engine.events_.exchange(0, std::memory_order_acquire) & Inbox::stopped))
-                    cancel_waiting();
+                if (engine.events_.load(std::memory_order_relaxed) && engine.wake_.try_acquire())
+                    consume_events();
                 // One continuation per turn keeps a self-rescheduling chain
                 // from starving device progress or request admission.
                 if (auto* task = engine.pop_control()) task->complete(true);
@@ -344,12 +353,21 @@ struct Engine::Worker {
                     prompt.select.clear();
                 }
                 // Fill the window before checking the oldest token on the CPU.
-                if (!decode.full()) {
+                const bool full = decode.full();
+                if (!full) {
                     if (!admit(decode.empty())) break;
                     if (submit_batch(decode)) continue;
                 }
-                if (!decode.poll() && !engine.first_.load(std::memory_order_relaxed))
+                if (decode.poll() || engine.first_.load(std::memory_order_relaxed)) continue;
+                // A verifier can publish IDs and unblock the next launch
+                // before the state update lets us retire the old frame.
+                if (full && !decode.full()) continue;
+                if (decode.empty() && (!prefill || prefill->empty())) continue;
+                const int us = engine.limits_.poll_us;
+                if (!us)
                     std::this_thread::yield();
+                else if (engine.wake_.try_acquire_for(std::chrono::microseconds(us)))
+                    consume_events();
             }
         } catch (...) {
             std::lock_guard lock(engine.mutex_);

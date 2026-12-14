@@ -118,12 +118,12 @@ void early_cut() {
     assert(gpu.updates == 2 && gpu.launches == 2 && gpu.delivered == 2);
 }
 
-void overlap() {
+void overlap(int interval = 0) {
     for (bool gate : {true, false}) {
         Fake gpu;
         gpu.gate = gate;
         gpu.state = false;
-        Engine e(gpu, {1, 32, 4}, 100);
+        Engine e(gpu, {1, 32, 4, 2, {}, interval}, 100);
         Task t(e, {{10}, 12, 14});
         t.start();
         wait_for(gpu.launches, 2);
@@ -132,7 +132,8 @@ void overlap() {
         wait_for(gpu.delivered, 1);
         assert(gpu.first_poll == (gate ? 1 : 2));
         assert(gpu.launches == 2 && gpu.releases == 0);
-        gpu.state = true;
+        auto update = ex::schedule(e.get_scheduler()) | ex::then([&] { gpu.state = true; });
+        assert(ex::sync_wait(std::move(update)));
         assert(t.get() == (Tokens{11, 12, 13, 14}));
         wait_for(gpu.releases, 1);
         assert(gpu.launches == (gate ? 2 : 3));
@@ -217,6 +218,7 @@ int main(int argc, char** argv) {
     Fake::control = argc == 2 && std::string_view(argv[1]) == "--manual";
     early_cut();
     overlap();
+    overlap(10'000'000);
     mixed_lengths();
     shutdown_and_errors();
 }

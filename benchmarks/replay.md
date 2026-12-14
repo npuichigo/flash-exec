@@ -79,6 +79,42 @@ scoped operations. Use a separate report for the refill comparison.
 `--compare-refill` also honors `--clients`, including the wave width.
 Independent arrivals have no client cap.
 
+## Trade CPU time for a longer interval between device polls
+
+The default worker yields between polls while frames are in flight.
+When there is no work, it blocks until a submission or shutdown.
+To let the worker sleep between unsuccessful polls too, set
+`Limits::poll_us` in C++ or `FLASH_POLL_US` on the model CLI.
+For example, these limits request a 50 µs wait.
+
+```cpp
+flash::Limits limits{.slots = 128, .context = 2048, .rows = 8192, .poll_us = 50};
+```
+
+New submissions, scheduler operations, queued stops and shutdown can
+interrupt the wait. Device completions are observed on the next poll.
+The worker checks again immediately if a verified token unlocked the next
+launch, even while the state update is pending. No timer thread or
+CUDA host callback is involved. The OS can wake a thread late. Measure
+latency as well as CPU consumption before selecting a nonzero interval.
+
+In the native replay, use `--poll-us` before the model path or mode flags.
+
+```sh
+build/bench-replay --poll-us 0 --clients 8 --repeat 3 model.fxq prompts.ids 512 > poll.jsonl
+build/bench-replay --poll-us 50 --clients 8 --repeat 3 model.fxq prompts.ids 512 > wait.jsonl
+```
+
+For closed workloads each pass header includes `cpu_seconds` from the
+process CPU clock around the same sender as the wall timer. It includes
+worker, caller and runtime helper threads. Divide total CPU seconds by
+total wall seconds for the mean number of CPU cores used by the process.
+A value above one is possible. The [native grader](../tools/grade_replay.py)
+keeps these readings in pass order. Use
+[compare_serving.py](../tools/compare_serving.py) on the graded reports
+for time-weighted `cpu_cores` by policy. The field stays blank for older
+reports without CPU measurements.
+
 ## Independent arrivals
 
 When the next request comes from another asynchronous operation, `let_value` links the two. The timer here simulates a network arrival. A real transport can provide the incoming sender. Each request has its own operation state and error handler.

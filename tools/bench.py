@@ -221,6 +221,7 @@ def main():
         info.update(binary=args.binary.name, version=hashlib.sha256(args.binary.read_bytes()).hexdigest(),
                     rows=args.rows, settings=flash_settings(), backend=os.getenv("FLASH_BACKEND", "custom"),
                     operator_path=os.getenv("FLASH_OPS", "sender"), frame_depth=int(os.getenv("FLASH_DEPTH", 2)),
+                    poll_us=int(os.getenv("FLASH_POLL_US", 0)),
                     fast_kernels_requested=os.getenv("FLASH_FAST", "1") != "0",
                     cuda_graphs_requested=os.getenv("FLASH_GRAPHS", "1") != "0")
     else:

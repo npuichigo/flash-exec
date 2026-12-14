@@ -7,6 +7,7 @@
 #include "arrivals.hpp"
 #include "refill.hpp"
 #include <chrono>
+#include <ctime>
 #include <iomanip>
 #include <iostream>
 
@@ -78,12 +79,17 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
         answers[i].ids = std::move(ids);
     };
     size_t sender_bytes = 0;
-    double seconds = 0;
+    double seconds = 0, cpu_seconds = 0;
     auto run = [&](auto requests) {
         sender_bytes = sizeof(requests);
+        auto cpu_start = std::clock();
         start = Clock::now();
         if (!ex::sync_wait(std::move(requests))) throw std::runtime_error("stopped");
         seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        auto cpu_end = std::clock();
+        if (cpu_start == std::clock_t(-1) || cpu_end < cpu_start)
+            throw std::runtime_error("process CPU clock unavailable");
+        cpu_seconds = double(cpu_end - cpu_start) / CLOCKS_PER_SEC;
     };
     if (schedule.refill) {
         meter->begin(prompts.size());
@@ -129,8 +135,9 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
                   : schedule.callback ? "callback"
                                       : "composed")
               << "\"";
+    std::cout << ",\"poll_us\":" << limits.poll_us;
     if (sender_bytes)
-        std::cout << ",\"sender_bytes\":" << sender_bytes
+        std::cout << ",\"cpu_seconds\":" << cpu_seconds << ",\"sender_bytes\":" << sender_bytes
                   << ",\"clients\":" << (schedule.clients ? schedule.clients : fixed_clients)
                   << ",\"dynamic_clients\":" << (schedule.clients ? "true" : "false");
     if (schedule.repeat)
@@ -171,7 +178,7 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
 int main(int argc, char** argv) try {
     int pos = 1;
     Limits limits{fixed_clients, 1020, 1024};
-    int clients = 0, repeat = 0;
+    int clients = 0, repeat = 0, poll_us = 0;
     while (pos < argc) {
         std::string_view flag = argv[pos];
         if (flag == "--clients" && pos + 1 < argc) {
@@ -181,6 +188,9 @@ int main(int argc, char** argv) try {
             limits = {bench::integer(argv[pos + 1]), bench::integer(argv[pos + 2]),
                       bench::integer(argv[pos + 3])};
             pos += 4;
+        } else if (flag == "--poll-us" && pos + 1 < argc) {
+            poll_us = bench::integer(argv[pos + 1], 0);
+            pos += 2;
         } else if (flag == "--repeat" && pos + 1 < argc) {
             repeat = bench::integer(argv[pos + 1]);
             pos += 2;
@@ -188,6 +198,7 @@ int main(int argc, char** argv) try {
             break;
         }
     }
+    limits.poll_us = poll_us;
     limits.validate();
     if (limits.slots > 1024 || limits.context > 40960 || limits.rows > 16384)
         throw std::invalid_argument("invalid slots, context or token budget");
@@ -214,7 +225,7 @@ int main(int argc, char** argv) try {
     bool q35 = pos < argc && std::string_view(argv[pos]) == "--qwen35";
     if (q35) ++pos;
     if (argc - pos < 2 || argc - pos > (q35 ? 4 : 3)) {
-        std::cerr << "usage: bench-replay [--limits SLOTS CONTEXT ROWS] [--clients N] "
+        std::cerr << "usage: bench-replay [--limits SLOTS CONTEXT ROWS] [--clients N] [--poll-us US] "
                      "[--repeat N | --arrivals FILE | --callback-arrivals FILE | "
                      "--compare-arrivals FILE PAIRS | --compare-refill PAIRS] [--qwen35] "
                      "MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";

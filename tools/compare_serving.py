@@ -24,6 +24,10 @@ def summarize(report):
         raise ValueError("missing runs or invalid policies")
     if timed and (report["arrival_rate"] < 1 or not report.get("arrival_sha256")):
         raise ValueError("invalid arrival experiment")
+    cpu = report.get("cpu_seconds")
+    if cpu is not None and (not isinstance(cpu, list) or len(cpu) != len(runs)
+                            or any(type(t) not in (int, float) or not 0 <= t < math.inf for t in cpu)):
+        raise ValueError("invalid process CPU readings")
     requests = runs[0]["requests"]
     for run in runs:
         sec = run["seconds"]
@@ -39,6 +43,10 @@ def summarize(report):
         seconds = sum(r["seconds"] for r in group)
         tokens = sum(r["output_tokens"] for r in group)
         extra = {}
+        if report["engine"] == "native":
+            extra.update(poll_us=report.get("poll_us", ""), cpu_cores="")
+            if cpu is not None:
+                extra["cpu_cores"] = sum(t for t, p in zip(cpu, policies) if p == policy) / seconds
         if timed:
             extra.update(arrival_rate=report["arrival_rate"],
                          mean_dispatch_p95_ms=mean(r["dispatch_p95_ms"] for r in group))

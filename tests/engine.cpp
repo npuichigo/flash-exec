@@ -222,10 +222,10 @@ void await_launches(Mock& m, int n) {
 // No frame can retire and no further launch can trigger a queue scan.
 // Both a request stop and a sibling sender must be able to free the one
 // queue entry before we let the device progress again.
-void cancel_without_progress() {
+void cancel_without_progress(int interval = 0) {
     Mock m;
     m.hold = true;
-    Engine e(m, {1, 5, 1, 1}, 100, 1);
+    Engine e(m, {1, 5, 1, 1, {}, interval}, 100, 1);
     Task active(e, {{1}, 1});
     active.start();
     await_launches(m, 1);
@@ -251,7 +251,9 @@ void cancel_without_progress() {
     Task replacement(e, {{8}, 1});
     replacement.start();
     assert(m.launches == 1 && !m.retired);
-    m.hold = false;
+    // Scheduling on the same worker also interrupts a long device wait.
+    auto resume = ex::schedule(e.get_scheduler()) | ex::then([&] { m.hold = false; });
+    assert(ex::sync_wait(std::move(resume)));
     assert(active.get() == Tokens{2} && replacement.get() == Tokens{9});
     assert(m.launches == 2);
 
@@ -260,6 +262,44 @@ void cancel_without_progress() {
                                         std::chrono::steady_clock::now() + 1min);
     auto answer = ex::sync_wait(std::move(fast));
     assert(answer && std::get<0>(*answer) == Tokens{8});
+}
+
+void timed_progress() {
+    struct Delayed : Mock {
+        int attempts = 0;
+        std::optional<Samples> poll(int frame) override {
+            if (++attempts == 1) return std::nullopt;
+            return Mock::poll(frame);
+        }
+    } runner;
+    try {
+        Engine bad(runner, {1, 5, 1, 1, {}, -1}, 100);
+        assert(false);
+    } catch (const std::invalid_argument&) {
+    }
+    Engine e(runner, {1, 5, 1, 1, {}, 50}, 100);
+    Task request(e, {{4}, 1});
+    request.start();
+    // A timeout must resume device progress even with no other producers.
+    assert(request.get() == Tokens{5});
+    assert(runner.attempts == 2);
+}
+
+void parked_shutdown() {
+    Mock runner;
+    runner.hold = true;
+    std::unique_ptr<Task> task;
+    auto work = std::async(std::launch::async, [&] {
+        Engine e(runner, {1, 5, 1, 1, {}, 10'000'000}, 100);
+        task = std::make_unique<Task>(e, Request{{8}, 1});
+        task->start();
+        await_launches(runner, 1);
+        // A schedule operation establishes that the worker is still live.
+        assert(ex::sync_wait(ex::schedule(e.get_scheduler())));
+    });
+    assert(work.wait_for(3s) == std::future_status::ready);
+    work.get();
+    assert(runner.drained && task->get().empty());
 }
 
 void cancel_while_grouped() {
@@ -531,6 +571,9 @@ int main() {
     cancellation();
     cancel_while_occupied();
     cancel_without_progress();
+    cancel_without_progress(10'000'000);
+    timed_progress();
+    parked_shutdown();
     cancel_while_grouped();
     errors();
     pipelined();
