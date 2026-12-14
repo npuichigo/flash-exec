@@ -140,14 +140,40 @@ Engine load_engine(const std::string& checkpoint, Limits l, qwen::Path path) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc != 5) throw std::invalid_argument("usage: flash-exec MODEL.fxq SLOTS CONTEXT MAX_ROWS");
+#ifdef FLASH_EXEC_QWEN35
+    bool hybrid = argc > 1 && std::string_view(argv[1]) == "--qwen35";
+    qwen35::Options options;
+    if (hybrid) {
+        ++argv;
+        --argc;
+        if (argc > 1 && std::string_view(argv[1]) == "--no-mtp") {
+            options.mtp = false;
+            ++argv;
+            --argc;
+        } else if (argc > 2 && std::string_view(argv[1]) == "--draft-vocab") {
+            options.draft_vocab = number(argv[2]);
+            argv += 2;
+            argc -= 2;
+        }
+    }
+#endif
+    if (argc != 5)
+        throw std::invalid_argument("usage: flash-exec "
+#ifdef FLASH_EXEC_QWEN35
+                                    "[--qwen35 [--no-mtp | --draft-vocab N]] "
+#endif
+                                    "MODEL.fxq SLOTS CONTEXT MAX_ROWS");
     Limits l{number(argv[2]), number(argv[3]), number(argv[4])};
     if (const char* depth = std::getenv("FLASH_DEPTH")) l.depth = number(depth);
     l.validate();
     if (l.slots > 1024 || l.context > 40960 || l.rows > 16384)
         throw std::invalid_argument("invalid slots, context or token budget");
-    auto path = qwen::path_from_env();
-    auto engine = load_engine(argv[1], l, path);
+    auto engine = [&]() -> Engine {
+#ifdef FLASH_EXEC_QWEN35
+        if (hybrid) return qwen35::load(argv[1], l, options);
+#endif
+        return load_engine(argv[1], l, qwen::path_from_env());
+    }();
     std::vector<Request> requests;
     for (std::string line; std::getline(std::cin, line);) {
         if (line.empty()) {
