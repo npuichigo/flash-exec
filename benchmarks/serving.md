@@ -1,0 +1,98 @@
+# Matched serving workloads
+
+Use one GPU and one resident engine per process. Clients submit token IDs,
+consume incremental ID batches and stop at an inclusive end token or the
+length cap. These tests exclude network transport, prompt tokenization,
+model loading, warmup and answer grading. A client can receive multiple
+tokens in one chunk. Every token in that chunk shares the arrival timestamp.
+
+The C++ replay takes the shortest path into Flash Exec. For cross-engine
+comparisons, use the same Python client with each engine. Linux Python
+3.11+, NumPy and tokenizers suffice for Qwen3.5 with exported weights.
+Qwen3 prompt preparation also uses Transformers. Use separate environments
+for vLLM and SGLang. We tested vLLM 0.34.0 and SGLang 1.0.0 on H100.
+
+## GSM8K with natural stops
+
+Set `MODEL` to the local Qwen3.5-0.8B snapshot. Set `WEIGHTS` to the
+file produced by [export_qwen35.py](../tools/export_qwen35.py). Build
+with `FLASH_EXEC_BACKEND=cuda` and `FLASH_EXEC_BUILD_BENCHMARKS=ON`.
+Use a Bash shell from the project root. The grader checks the SHA-256 of
+the [original test split](https://github.com/openai/grade-school-math/tree/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data).
+
+```bash
+curl -fL https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl -o build/test.jsonl
+common=(--model "$MODEL" --data build/test.jsonl --qwen35 --slots 8 --clients 8
+        --context 1020 --rows 1024 --max-tokens 512 --seed 1493 --warmup 1)
+python tools/math_sweep.py flash "${common[@]}" --export-prompts --out build/questions.ids
+build/bench-replay --compare-refill 4 --qwen35 "$WEIGHTS" build/questions.ids 512 \
+  > build/native.jsonl
+python tools/grade_replay.py --model "$MODEL" --qwen35 --data build/test.jsonl \
+  --prompts build/questions.ids --input build/native.jsonl --keep-tokens --out build/native.json
+```
+
+The [replay guide](replay.md) explains the scheduling policies. The native
+grader verifies the prompts, stop positions, token timestamps and total
+output count. When lease times are present it also checks that every slot
+was released before its next admission. Occupancy is the time integral of
+leased slots divided by capacity times the last release timestamp.
+`mean_rows` counts actual decode participants per launch. Neither metric
+measures GPU utilization.
+
+## Same streaming client for three engines
+
+Run each line in the matching environment with the variables above.
+The first comparison uses one draft token for all engines.
+
+```bash
+trial=(--compare-refill --repeat 2 --draft-tokens 1)
+python tools/math_sweep.py flash "${common[@]}" "${trial[@]}" --weights "$WEIGHTS" \
+  --lib build/stream.so --out build/flash.json
+python tools/math_sweep.py vllm "${common[@]}" "${trial[@]}" --out build/vllm.json
+python tools/math_sweep.py sglang "${common[@]}" "${trial[@]}" --out build/sglang.json
+```
+
+* `--draft-tokens 0` selects ordinary autoregressive decoding.
+  The other engines also support `--draft-tokens 3` in this harness.
+  `--disable-overlap` selects their scheduling control.
+* Flash Exec uses the full 248,320-row vocabulary by default. Its optional
+  `--draft-vocab 32768` shortens the draft projection only. The target
+  verifies against the full vocabulary.
+* With `--compare-refill`, each repetition tests both policies with the
+  same loaded engine. The order reverses every repetition. The first
+  eight questions warm the engine for up to 64 tokens each, then both
+  policies see up to 32 warmup questions. Without that flag, each
+  repetition uses continuous clients only.
+* All three use BF16 greedy text generation with prefix caching disabled.
+  The no-thinking prompt includes an empty thinking block. The recorded
+  workload digest identifies the ordered list of input token IDs.
+  Engine memory budgets and kernel choices can differ. Compare scores,
+  output lengths, interactivity and throughput together.
+
+Each run produces JSON and a companion NPZ containing generated IDs,
+predictions, reference answers and compressed timestamps. With the original
+tokenizer and test file, recheck a run without a GPU.
+
+```bash
+python tools/math_sweep.py flash "${common[@]}" --rescore --out build/flash.json
+python tools/math_sweep.py flash "${common[@]}" --rescore --out build/native.json
+python tests/test_math.py
+```
+
+The strict grader requires a single integer-valued answer after the final
+`####`. It permits commas, a trailing period and one surrounding pair
+of angle brackets. A separate last-number score helps diagnose formatting
+errors. Correct answers per second uses the strict score. Neither captures
+all semantically correct explanations.
+
+## Qwen3
+
+For Qwen3, omit `--qwen35` and the draft controls. Point the variables at
+the corresponding Qwen3 model and FXQ file. To compare fixed shapes and
+arrival spacing, use [stream_sweep.py](../tools/stream_sweep.py).
+
+```bash
+python tools/stream_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
+  --lib build/stream.so --slots 8 --clients 1,8 --shapes 64x128,1024x128 \
+  --out build/stream.json
+```

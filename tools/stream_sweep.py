@@ -1,0 +1,227 @@
+"""Closed-loop async token-ID serving. Time each yield at the same Python boundary."""
+import argparse
+import asyncio
+import hashlib
+import itertools
+import json
+import os
+from contextlib import contextmanager
+from importlib.metadata import version
+from pathlib import Path
+from statistics import median
+from time import perf_counter
+
+import numpy as np
+from tokenizers import Tokenizer
+
+from bench import workload
+from flash_stream import FlashStream, Qwen35
+
+
+def flash_settings():
+    names = ("ATTENTION", "BACKEND", "BUCKETS", "FA3_DECODE", "FAST", "FULL_PREFILL",
+             "GQA", "GRAPHS", "KV_TOKENS", "MMA", "OPS", "PACK", "PHASE_FIXED",
+             "PHASE_SMS", "PRIORITY", "SEPARATE", "TUNE_GEMM", "XQA")
+    return {k: os.environ[k] for k in ("FLASH_" + s for s in names) if k in os.environ}
+
+
+def qwen35_options(args):
+    """Single-device settings for Qwen3.5 token-ID inference."""
+    if not getattr(args, "qwen35", False):
+        return {}
+    draft = args.draft_tokens
+    if args.engine == "flash":
+        return dict(qwen35=Qwen35(mtp=draft > 0, draft_vocab=args.draft_vocab))
+    if args.engine == "vllm":
+        flags = dict(language_model_only=True, async_scheduling=not args.disable_overlap,
+                     gpu_memory_utilization=0.5, seed=args.seed)
+        if draft:
+            flags["speculative_config"] = dict(method="mtp", num_speculative_tokens=draft)
+        return flags
+    flags = dict(enable_multimodal=False, max_total_tokens=max(16384, args.slots * args.context),
+                 disable_overlap_schedule=args.disable_overlap, mem_fraction_static=0.5,
+                 cuda_graph_max_bs_decode=args.slots, attention_backend="fa3",
+                 random_seed=args.seed, log_level="warning")
+    if draft:
+        flags.update(speculative_algorithm="EAGLE", speculative_num_steps=draft,
+                     speculative_eagle_topk=1, speculative_num_draft_tokens=draft + 1)
+    return flags
+
+
+@contextmanager
+def backend(args):
+    interval = getattr(args, "stream_interval", 1)
+    sampling = getattr(args, "sampling", {})
+    extra = qwen35_options(args)
+    if args.engine == "flash":
+        engine = FlashStream(args.lib, args.weights, args.slots, args.context, args.rows, args.depth,
+                             stream_interval=interval, seed=getattr(args, "seed", 0), **extra, **sampling)
+        try:
+            yield engine.generate
+        finally:
+            engine.close()
+        return
+    if args.engine == "vllm":
+        from vllm import SamplingParams
+        from vllm.engine.arg_utils import AsyncEngineArgs
+        from vllm.sampling_params import RequestOutputKind
+        from vllm.v1.engine.async_llm import AsyncLLM
+        opts = AsyncEngineArgs(model=str(args.model), dtype="bfloat16", tensor_parallel_size=1,
+                               max_model_len=args.context, max_num_seqs=args.slots,
+                               max_num_batched_tokens=args.rows, enable_prefix_caching=False,
+                               skip_tokenizer_init=True, disable_log_stats=True,
+                               stream_interval=interval, **extra)
+        engine = AsyncLLM.from_engine_args(opts)
+        seq = itertools.count()
+
+        async def generate(prompt, outputs, *, stop_ids=()):
+            i = next(seq)
+            options = dict(sampling, seed=args.seed + i) if sampling else dict(temperature=0)
+            params = SamplingParams(**options, ignore_eos=not stop_ids, max_tokens=outputs,
+                                    stop_token_ids=list(stop_ids) or None,
+                                    detokenize=False, output_kind=RequestOutputKind.DELTA)
+            async for response in engine.generate({"prompt_token_ids": prompt}, params, str(i)):
+                if response.outputs and response.outputs[0].token_ids:
+                    yield response.outputs[0].token_ids
+    else:
+        if sampling:
+            raise ValueError("this SGLang adapter supports greedy decoding")
+        import sglang as sgl
+        engine = sgl.Engine(model_path=str(args.model), dtype="bfloat16", tp_size=1,
+                            context_length=args.context, max_running_requests=args.slots,
+                            chunked_prefill_size=args.rows, stream_interval=interval,
+                            skip_tokenizer_init=True, disable_radix_cache=True,
+                            incremental_streaming_output=True, **extra)
+
+        async def generate(prompt, outputs, *, stop_ids=()):
+            params = dict(temperature=0., ignore_eos=not stop_ids, max_new_tokens=outputs)
+            if stop_ids:
+                params.update(stop_token_ids=list(stop_ids), no_stop_trim=True)
+            iterator = await engine.async_generate(input_ids=prompt, sampling_params=params, stream=True)
+            async for response in iterator:
+                if response["output_ids"]:
+                    yield response["output_ids"]
+    try:
+        yield generate
+    finally:
+        engine.shutdown()
+
+
+async def measure(generate, prompts, clients, outputs, spacing):
+    """At most 'clients' concurrent requests. Each client immediately refills its slot."""
+    n = len(prompts)
+    stamps = np.zeros((n, outputs + 2), dtype=np.float64)
+    results = [None] * n
+    chunks = [0] * n
+    origin = perf_counter()
+
+    async def client(i):
+        if spacing:
+            await asyncio.sleep(max(0, i * spacing / 1000 - (perf_counter() - origin)))
+        for j in range(i, n, clients):
+            ids = []
+            starts = stamps[j]
+            starts[0] = perf_counter()
+            async for part in generate(prompts[j], outputs):
+                now = perf_counter()
+                k = 1 + len(ids)
+                ids.extend(part)
+                if not len(part) or len(ids) > outputs:
+                    raise RuntimeError("unexpected streaming chunk length")
+                starts[k:k + len(part)] = now
+                chunks[j] += 1
+            starts[-1] = perf_counter()
+            if len(ids) != outputs:
+                raise RuntimeError(f"request {j} returned {len(ids)} of {outputs} tokens")
+            results[j] = ids
+
+    async with asyncio.TaskGroup() as group:
+        for i in range(clients):
+            group.create_task(client(i))
+    elapsed = perf_counter() - origin
+    return elapsed, (stamps - origin) * 1000, results, sum(chunks)
+
+
+def summarize(elapsed, ms, results, chunks, tok, answers):
+    if not np.isfinite(ms).all() or (np.diff(ms, axis=1) < 0).any():
+        raise ValueError("invalid token timestamps")
+    requests, outputs = len(results), len(results[0])
+    latency = ms[:, -1] - ms[:, 0]
+    first = ms[:, 1] - ms[:, 0]
+    gaps = np.diff(ms[:, 1:-1], axis=1)
+    tpot = gaps.mean(axis=1)
+    hits = sum(tok.decode(row[:12]).strip().lower().startswith(a.lower())
+               for row, a in zip(results, answers, strict=True))
+    row = dict(seconds=elapsed, output_tokens_s=requests * outputs / elapsed, chunks=chunks,
+               requests=requests, fact_hits=hits,
+               tokens_sha256=hashlib.sha256(json.dumps(results).encode()).hexdigest())
+    for name, x in (("ttft", first), ("itl", gaps), ("tpot", tpot), ("latency", latency)):
+        for q in (50, 95, 99):
+            row[f"{name}_p{q}_ms"] = float(np.percentile(x, q))
+    return row
+
+
+async def run(args):
+    tok = Tokenizer.from_file(str(args.model / "tokenizer.json"))
+    info = dict(engine=args.engine, model=args.model.name, dtype="bfloat16", slots=args.slots,
+                rows=args.rows, context=args.context, prefix_cache=False, temperature=0,
+                rounds=args.rounds, repeat=args.repeat, warmup=args.warmup, spacing_ms=args.spacing_ms,
+                results={})
+    if args.engine == "flash":
+        info.update(version=hashlib.sha256(args.lib.read_bytes()).hexdigest(), depth=args.depth,
+                    settings=flash_settings())
+    else:
+        info.update(version=version(args.engine))
+    raw = {}
+    with backend(args) as generate:
+        for shape in args.shapes.split(","):
+            inputs, outputs = map(int, shape.split("x"))
+            if inputs + outputs > args.context or outputs < 2:
+                raise ValueError("invalid input or output length")
+            for clients in map(int, args.clients.split(",")):
+                if clients < 1 or clients > args.slots:
+                    raise ValueError("invalid concurrency")
+                prompts, answers = workload(tok, clients * args.rounds, inputs)
+                label = f"{shape}@{clients}"
+                runs = []
+                for rep in range(-args.warmup, args.repeat):
+                    trial = await measure(generate, prompts, clients, outputs, args.spacing_ms)
+                    if rep >= 0:
+                        runs.append(summarize(*trial, tok, answers))
+                        raw[f"{label}-{rep}"] = trial[1]
+                workload_id = hashlib.sha256(json.dumps([prompts, outputs]).encode()).hexdigest()
+                info["results"][label] = dict(workload_sha256=workload_id, clients=clients,
+                                               inputs=inputs, outputs=outputs, runs=runs)
+                args.out.write_text(json.dumps(info, indent=2) + "\n")
+                print(args.engine, label, {k: round(median(r[k] for r in runs), 3) for k in
+                                           ("output_tokens_s", "ttft_p95_ms", "itl_p95_ms",
+                                            "tpot_p50_ms", "fact_hits", "chunks")}, flush=True)
+    np.savez_compressed(args.out.with_suffix(".npz"), **raw)
+
+
+def parser():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("engine", choices=("flash", "vllm", "sglang"))
+    ap.add_argument("--model", type=Path, required=True)
+    ap.add_argument("--weights", type=Path)
+    ap.add_argument("--lib", type=Path, default=Path("build/stream.so"))
+    ap.add_argument("--slots", type=int, default=128)
+    ap.add_argument("--rows", type=int, default=8192)
+    ap.add_argument("--context", type=int, default=2048)
+    ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--warmup", type=int, default=2)
+    ap.add_argument("--depth", type=int, choices=(1, 2), default=2)
+    ap.add_argument("--out", type=Path, required=True)
+    return ap
+
+
+if __name__ == "__main__":
+    ap = parser()
+    ap.add_argument("--clients", default="1,8,32,64,128")
+    ap.add_argument("--shapes", default="64x128,1024x128")
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--spacing-ms", type=float, default=0, help="spacing of initial arrivals")
+    args = ap.parse_args()
+    if (args.engine == "flash" and not args.weights) or min(args.rounds, args.repeat, args.warmup) < 1:
+        ap.error("provide Flash weights and positive trial counts")
+    asyncio.run(run(args))
