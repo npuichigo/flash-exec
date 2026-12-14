@@ -4,6 +4,35 @@
 
 namespace flash {
 
+// Only the admission queue is shared with lazy senders. Neither a token
+// handle nor a connected operation keeps the worker or GPU allocation alive.
+struct Engine::Inbox {
+    Limits limits_;
+    int vocab_, max_pending_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::deque<Job*> pending_;
+    unsigned groups_ = 0;
+    std::atomic<bool> closing_{false};
+    std::exception_ptr failed_;
+
+    Inbox(Limits limits, int vocab, int max_pending)
+        : limits_(limits), vocab_(vocab), max_pending_(max_pending) {}
+    void submit(Job*);
+};
+
+Engine::Group::Group(Engine& e) : owner(e.inbox_) {
+    std::lock_guard lock(owner->mutex_);
+    ++owner->groups_;
+}
+Engine::Group::~Group() {
+    {
+        std::lock_guard lock(owner->mutex_);
+        --owner->groups_;
+    }
+    owner->changed_.notify_one();
+}
+
 // Owned by the progress thread. Only admission and shutdown share a lock with
 // submitters. Frame completions and token callbacks run outside that lock.
 struct Engine::Worker {
@@ -29,7 +58,7 @@ struct Engine::Worker {
     };
     using Window = Frames::Window<Readback>;
 
-    Engine& engine;
+    Inbox& engine;
     Runner& runner;
     const bool pack;
     std::vector<Slot> slots;
@@ -39,7 +68,7 @@ struct Engine::Worker {
     Window frames;
     std::optional<Window> prefill;
 
-    Worker(Engine& e, Runner& r)
+    Worker(Inbox& e, Runner& r)
         : engine(e), runner(r), pack(r.pack_prompts()), slots(e.limits_.slots),
           frames(r, e.limits_.depth, Readback{*this}) {
         cancelled.reserve(e.max_pending_);
@@ -245,13 +274,13 @@ struct Engine::Worker {
 };
 
 Engine::Engine(Runner& runner, Limits limits, int vocab, int max_pending)
-    : limits_(limits), vocab_(vocab), max_pending_(max_pending) {
+    : inbox_(std::make_shared<Inbox>(limits, vocab, max_pending)) {
     limits.validate();
     if (vocab < 1 || max_pending < 1)
         throw std::invalid_argument("vocabulary and queue capacity must be positive");
     // Allocate staging buffers before starting the thread. Configuration and
     // allocation failures then propagate to the constructor's caller.
-    auto state = std::make_unique<Worker>(*this, runner);
+    auto state = std::make_unique<Worker>(*inbox_, runner);
     worker_ = std::thread([state = std::move(state)] { state->run(); });
 }
 
@@ -263,37 +292,43 @@ Engine::Engine(std::unique_ptr<Runner> runner, Limits limits, int vocab, int max
 
 Engine::~Engine() {
     {
-        std::lock_guard lock(mutex_);
-        closing_ = true;
+        std::lock_guard lock(inbox_->mutex_);
+        inbox_->closing_ = true;
     }
-    changed_.notify_one();
+    inbox_->changed_.notify_one();
     worker_.join();
 }
 
-void Engine::submit(Job* job) noexcept {
+void Engine::submit(const std::weak_ptr<Inbox>& owner, Job* job) noexcept {
+    auto inbox = owner.lock();
+    if (!inbox || inbox->closing_) return job->cancel();
     try {
-        if (job->stopped()) return job->cancel();
-        auto& r = job->request;
-        if (r.prompt.empty() || r.max_new <= 0 ||
-            r.prompt.size() + r.max_new - 1 > size_t(limits_.context) || r.eos < -1 ||
-            r.eos >= vocab_ ||
-            std::any_of(
-                r.stop_ids.begin(), r.stop_ids.end(), [this](int t) { return t < 0 || t >= vocab_; }) ||
-            std::any_of(
-                r.prompt.begin(), r.prompt.end(), [this](int t) { return t < 0 || t >= vocab_; }))
-            throw std::invalid_argument("invalid tokens or context overflow");
-        job->output.reserve(r.max_new);
-        {
-            std::lock_guard lock(mutex_);
-            if (failed_) std::rethrow_exception(failed_);
-            if (closing_ || pending_.size() >= size_t(max_pending_))
-                throw std::runtime_error("engine closed or queue full");
-            pending_.push_back(job);
-        }
-        changed_.notify_one();
+        inbox->submit(job);
     } catch (...) {
         job->error(std::current_exception());
     }
 }
 
+void Engine::Inbox::submit(Job* job) {
+    if (job->stopped()) return job->cancel();
+    auto& r = job->request;
+    if (r.prompt.empty() || r.max_new <= 0 ||
+        r.prompt.size() + r.max_new - 1 > size_t(limits_.context) || r.eos < -1 || r.eos >= vocab_ ||
+        std::any_of(
+            r.stop_ids.begin(), r.stop_ids.end(), [this](int t) { return t < 0 || t >= vocab_; }) ||
+        std::any_of(r.prompt.begin(), r.prompt.end(), [this](int t) { return t < 0 || t >= vocab_; }))
+        throw std::invalid_argument("invalid tokens or context overflow");
+    job->output.reserve(r.max_new);
+    {
+        std::unique_lock lock(mutex_);
+        if (failed_) std::rethrow_exception(failed_);
+        if (closing_) {
+            lock.unlock();
+            return job->cancel();
+        }
+        if (pending_.size() >= size_t(max_pending_)) throw std::runtime_error("engine queue full");
+        pending_.push_back(job);
+    }
+    changed_.notify_one();
+}
 } // namespace flash
