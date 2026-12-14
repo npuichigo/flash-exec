@@ -56,6 +56,61 @@ async def main(library, weights):
         if await collect(france) != [[12095], [13]]:
             raise AssertionError("slot was not reusable after cancellation")
 
+        # Withhold notifications so the first native operation still owns
+        # its ID after the Python task is cancelled. Force another wrap.
+        loop = asyncio.get_running_loop()
+        loop.remove_reader(engine.fd)
+        submitted = asyncio.Event()
+        start = engine._start_ready
+
+        def submit():
+            start()
+            submitted.set()
+
+        with patch.object(engine, "_start_ready", submit):
+            engine.ids = itertools.count(42)
+            abandoned = asyncio.create_task(collect(france))
+            await submitted.wait()
+            submitted.clear()
+            abandoned.cancel()
+            try:
+                await abandoned
+            except asyncio.CancelledError:
+                pass
+            else:
+                raise AssertionError("expected task cancellation")
+            engine.ids = itertools.count(42)
+            pending = asyncio.create_task(collect(germany))
+            await submitted.wait()
+        loop.add_reader(engine.fd, engine._receive)
+        if await pending != [[19846], [13]]:
+            raise AssertionError("old completion reached a new reader")
+
+        # Once the terminal notice has arrived, reusing the ID is safe even
+        # if the first Python generator still has buffered replies.
+        engine.ids = itertools.count(17)
+        slow = engine.generate(france, 1)
+        if await anext(slow) != [12095]:
+            raise AssertionError("missing buffered reply")
+        while 17 in engine.clients:
+            await asyncio.sleep(0)
+        engine.ids = itertools.count(17)
+        pending = asyncio.create_task(collect(germany))
+        await asyncio.sleep(0)
+        await slow.aclose()
+        if await pending != [[19846], [13]]:
+            raise AssertionError("closing an old reader cancelled a reused ID")
+
+        # No terminal event follows a rejection before engine submission.
+        try:
+            await collect([])
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("accepted an empty prompt")
+        if engine.clients:
+            raise AssertionError("leaked a completed or rejected request ID")
+
     engine.close()
     try:
         await collect(france)
