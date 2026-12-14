@@ -1,0 +1,93 @@
+"""Verify closed-loop bench-replay output, including optional slot lease traces."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+
+import numpy as np
+
+from math_sweep import DATA_SHA256, grade, metrics, pack, prepare
+
+
+def leases(meta, rows):
+    """Validate that a physical slot is never occupied by two requests."""
+    last = [0] * meta["slots"]
+    occupied = 0
+    for row in rows:
+        slot, admit, release = row["slot"], row["admit_us"], row["release_us"]
+        if (not 0 <= slot < len(last) or last[slot] > admit
+                or not row["start_us"] <= admit <= row["at_us"][0]
+                or row["end_us"] > release):
+            raise ValueError("inconsistent slot lease")
+        occupied += release - admit
+        last[slot] = release
+    steps = meta["decode_steps"]
+    count = meta["decode_rows"]
+    if not 0 <= steps <= count <= steps * len(last) or max(last) <= 0:
+        raise ValueError("invalid decode counters")
+    return dict(released_s=max(last) / 1e6, occupied_fraction=occupied / (max(last) * len(last)),
+                decode_rows=count, decode_steps=steps, mean_rows=count / steps if steps else None)
+
+
+def records(stream, n, cap):
+    for line in stream:
+        meta = json.loads(line)
+        if meta["requests"] != n or meta["mode"] not in ("continuous", "waves"):
+            raise ValueError("expected a closed-loop replay of exactly the supplied workload")
+        rows = [json.loads(stream.readline()) for _ in range(n)]
+        ids = np.full((n, cap), -1, dtype=np.int32)
+        us = np.full((n, cap + 2), -1, dtype=np.int64)
+        for i, row in enumerate(rows):
+            length = len(row["ids"])
+            if not 1 <= length <= cap or length != len(row["at_us"]) or min(row["ids"]) < 0:
+                raise ValueError(f"invalid reply {i}")
+            ids[i, :length] = row["ids"]
+            us[i, 0], us[i, -1] = row["start_us"], row["end_us"]
+            us[i, 1:1+length] = row["at_us"]
+        if meta["output_tokens"] != int((ids >= 0).sum()):
+            raise ValueError("incorrect output count")
+        yield meta, ids, us, leases(meta, rows) if "decode_steps" in meta else None
+
+
+def run(args):
+    with args.prompts.open() as f:
+        supplied = [list(map(int, line.split())) for line in f]
+    args.limit = len(supplied)
+    tok, prompts, stops, gold = prepare(args)
+    if supplied != prompts:
+        raise ValueError("prompt file differs from the tokenized questions")
+    report = dict(engine="native", qwen35=args.qwen35, data_sha256=DATA_SHA256,
+                  workload_sha256=sha256(json.dumps(prompts).encode()).hexdigest(),
+                  input_tokens=sum(map(len, prompts)), max_tokens=args.max_tokens,
+                  stop_ids=stops, policies=[], runs=[], leases=[])
+    raw = dict(gold=gold)
+    with args.input.open() as f:
+        for i, (meta, ids, us, usage) in enumerate(records(f, len(prompts), args.max_tokens)):
+            pred = grade(tok, ids)
+            scores = metrics(meta["seconds"], ids, us, pred, gold, stops)
+            report["runs"].append(scores)
+            report["policies"].append(meta["mode"])
+            report["leases"].append(usage)
+            if args.keep_tokens:
+                raw[f"ids{i}"], raw[f"pred{i}"], raw[f"us{i}"] = ids, pred, pack(us)
+            print(i, meta["mode"], round(scores["seconds"], 3), scores["strict_hits"],
+                  round(scores["correct_s"], 3))
+    if not report["runs"]:
+        raise ValueError("no replay results")
+    if args.keep_tokens:
+        np.savez_compressed(args.out.with_suffix(".npz"), **raw)
+    args.out.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--data", type=Path, required=True)
+    ap.add_argument("--model", type=Path, required=True)
+    ap.add_argument("--prompts", type=Path, required=True)
+    ap.add_argument("--input", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--qwen35", action="store_true")
+    ap.add_argument("--keep-tokens", action="store_true", help="save IDs and timestamps for --rescore")
+    ap.add_argument("--max-tokens", type=int, default=512)
+    ap.add_argument("--context", type=int, default=1020)
+    run(ap.parse_args())

@@ -1,0 +1,154 @@
+"""CPU checks for the correctness and timing of the natural-stop benchmark."""
+import asyncio
+import io
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from math_sweep import INVALID, final_text, measure, metrics, number, pack, unpack
+from stream_sweep import qwen35_options
+from grade_replay import leases, records
+
+
+class ScoreTests(unittest.TestCase):
+    def test_thinking_is_excluded(self):
+        class FakeTokenizer:
+            def decode(self, ids, **kw):
+                return ["<think>#### 15", "<think>#### 15</think>\n#### 17",
+                        "#### 42", "<think>#### 15</think>"][ids[0]]
+        tok = FakeTokenizer()
+        for i, expected in enumerate([INVALID, 17, 42, INVALID]):
+            text = final_text(tok, np.array([i, -1]), True)
+            self.assertEqual(number(text, True), expected)
+            self.assertEqual(number(text, False), expected)
+
+    def test_final_number(self):
+        for text, expected in [("#### <18>", 18), ("#### 10\n#### -2,004.00.", -2004),
+                               ("#### +0", 0), ("#### < 2 >.", 2), ("#### 2.5", INVALID),
+                               ("#### <2", INVALID), ("#### 20 km", INVALID),
+                               ("20", INVALID), ("####", INVALID), ("#### 2 3", INVALID),
+                               ("#### 9223372036854775808", INVALID)]:
+            with self.subTest(text=text):
+                self.assertEqual(number(text, True), expected)
+        self.assertEqual(number("step 1. Result is 20 km.", False), 20)
+        self.assertEqual(number("no number", False), INVALID)
+
+    def test_clock_round_trip(self):
+        us = np.array([[100, 106, 106, 110, 115], [119, 125, -1, -1, 128]])
+        np.testing.assert_array_equal(unpack(pack(us)), us)
+        self.assertEqual(pack(us).dtype, np.int32)
+        with self.assertRaises(ValueError):
+            pack(us + 2**31)
+
+    def test_timing_and_stop_checks(self):
+        # The first answer hits the cap, the second hits the second EOS ID.
+        us = np.array([[0, 10, 11, 11, 16], [16, 21, -1, -1, 25]])
+        ids = np.array([[7, 8, 9], [51, -1, -1]])
+        pred = np.array([[1, 1], [INVALID, 2]])
+        gold = np.array([1, 2])
+        def score():
+            return metrics(0.5, ids, us, pred, gold, [50, 51])
+        trial = score()
+        self.assertEqual((trial["strict_hits"], trial["last_number_hits"]), (1, 2))
+        self.assertEqual((trial["stopped"], trial["output_tokens"]), (1, 4))
+        self.assertEqual((trial["correct_s"], trial["questions_s"]), (2, 4))
+        ids[0, 1] = 50
+        with self.assertRaises(ValueError):
+            score()
+        ids[0, 1], ids[1, 0] = 8, 9
+        with self.assertRaises(ValueError):
+            score()
+        ids[1, 0], us[1, -1] = 51, 20
+        with self.assertRaises(ValueError):
+            score()
+
+
+class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_distinct_refill_policies(self):
+        for waves in (False, True):
+            finished = set()
+            active = 0
+
+            async def generate(prompt, cap, *, stop_ids):
+                nonlocal active
+                i = prompt[0]
+                active += 1
+                self.assertLessEqual(active, 2)
+                if i == 0:
+                    await asyncio.sleep(0)
+                if i == 2:
+                    self.assertIn(1, finished)
+                    self.assertEqual(0 in finished, waves)
+                yield [i, stop_ids[0]]
+                active -= 1
+                finished.add(i)
+
+            prompts = [[i] for i in range(5)]
+            _, ids, _ = await measure(generate, prompts, 2, 4, [51], waves=waves)
+            self.assertEqual(ids[:, 0].tolist(), list(range(5)))
+            self.assertEqual(finished, set(range(5)))
+            self.assertEqual(active, 0)
+
+    async def test_chunked_delivery(self):
+        async def generate(prompt, cap, *, stop_ids):
+            yield prompt
+            yield [1, stop_ids[1]]
+        elapsed, ids, times = await measure(generate, [[4], [5]], 1, 5, [50, 51])
+        self.assertGreater(elapsed, 0)
+        self.assertEqual(ids.tolist(), [[4, 1, 51, -1, -1], [5, 1, 51, -1, -1]])
+        self.assertGreaterEqual(times[1, 0], times[0, -1])
+        np.testing.assert_array_equal(times[:, 2], times[:, 3])
+        np.testing.assert_array_equal(times, unpack(pack(times)))
+
+
+class OptionTests(unittest.TestCase):
+    def test_qwen35(self):
+        args = SimpleNamespace(qwen35=True, draft_tokens=1, draft_vocab=248320, slots=8,
+                               disable_overlap=False, seed=3, context=1020, engine="flash")
+        self.assertTrue(qwen35_options(args)["qwen35"].mtp)
+        args.engine = "vllm"
+        self.assertEqual(qwen35_options(args)["speculative_config"]["num_speculative_tokens"], 1)
+        args.engine = "sglang"
+        self.assertEqual(qwen35_options(args)["speculative_num_draft_tokens"], 2)
+        args.draft_tokens = 0
+        self.assertNotIn("speculative_algorithm", qwen35_options(args))
+        args.engine = "vllm"
+        self.assertNotIn("speculative_config", qwen35_options(args))
+        args.engine = "flash"
+        self.assertFalse(qwen35_options(args)["qwen35"].mtp)
+        args.qwen35 = False
+        self.assertEqual(qwen35_options(args), {})
+
+
+class ReplayTests(unittest.TestCase):
+    def test_reuse_after_release(self):
+        header = dict(requests=2, slots=1, mode="waves", decode_steps=1,
+                      decode_rows=1, output_tokens=3)
+        rows = [
+            dict(ids=[6, 51], start_us=0, admit_us=1, at_us=[3, 5],
+                 end_us=5, release_us=7, slot=0),
+            dict(ids=[51], start_us=5, admit_us=7, at_us=[8],
+                 end_us=9, release_us=10, slot=0),
+        ]
+        trace = io.StringIO("\n".join(json.dumps(row) for row in [header, *rows]))
+        [(meta, ids, us, usage)] = list(records(trace, 2, 3))
+        self.assertEqual(meta, header)
+        self.assertEqual(ids.tolist(), [[6, 51, -1], [51, -1, -1]])
+        self.assertEqual(us.tolist(), [[0, 3, 5, -1, 5], [5, 8, -1, -1, 9]])
+        self.assertEqual(usage["occupied_fraction"], 0.9)
+        rows[1]["admit_us"] = 6
+        with self.assertRaises(ValueError):
+            leases(header, rows)
+        rows[1]["admit_us"] = 7
+        rows[0]["release_us"] = 4
+        with self.assertRaises(ValueError):
+            leases(header, rows)
+
+
+if __name__ == "__main__":
+    unittest.main()
