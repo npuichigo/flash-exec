@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -15,6 +16,47 @@ from math_sweep import (INVALID, arrival_times, final_text, measure, metrics, nu
 from stream_sweep import qwen35_options
 from grade_replay import leases, records
 from compare_serving import compare
+import compare_prefixes as prefixes
+
+
+class PrefixTests(unittest.TestCase):
+    def test_first_disagreement(self):
+        prompts = [[11], [12], [13]]
+        a = np.array([[2, 3, 4], [5, 6, 7], [1, 1, 1]])
+        b = np.array([[2, 3, 4], [5, 8, 2], [2, 1, 1]])
+        self.assertEqual(list(prefixes.decisions(prompts, a, b)),
+                         [(1, 1, [12, 5], 6, 8), (2, 0, [13], 1, 2)])
+        self.assertEqual(list(prefixes.decisions(prompts, a, a)), [])
+        b[1, 1] = -1
+        with self.assertRaises(ValueError):
+            list(prefixes.decisions(prompts, a, b))
+        with self.assertRaises(ValueError):
+            list(prefixes.decisions(prompts, a, b[:2]))
+
+    def test_ties(self):
+        stats = prefixes.statistics([0, 0.125, 0.25], [0, 4, 5])
+        self.assertEqual(stats["at_maximum"], 1)
+        self.assertEqual(stats["in_top_five"], 2)
+        self.assertEqual(stats["mean_gap"], 0.125)
+
+    def test_rejects_invalid_token_archives(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.json"
+            ids = np.asarray([[1, 2, -1]], dtype=np.int32)
+            record = dict(requests=1, completion_sha256=sha256(ids.tobytes()).hexdigest())
+            report = dict(data_sha256=prefixes.DATA_SHA256, runs=[record], max_tokens=3,
+                          temperature=0, stop_ids=[2])
+            path.write_text(json.dumps(report))
+            np.savez(path.with_suffix(".npz"), ids0=ids)
+            np.testing.assert_array_equal(prefixes.read(path, 0)[1], ids)
+            with self.assertRaises(ValueError):
+                prefixes.read(path, 1)
+            for key, value in (("temperature", 1), ("stop_ids", [1]), ("stop_ids", [3]),
+                               ("max_tokens", 4), ("runs", [dict(record, completion_sha256="wrong")])):
+                path.write_text(json.dumps(dict(report, **{key: value})))
+                with self.assertRaises(ValueError):
+                    prefixes.read(path, 0)
 
 
 class ScoreTests(unittest.TestCase):
