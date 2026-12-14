@@ -12,7 +12,7 @@ if((CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_
 endif()
 
 find_package(Threads REQUIRED)
-add_library(flash_engine STATIC src/engine.cpp)
+add_library(flash_engine STATIC src/engine.cpp src/token_stream.cpp)
 add_library(FlashExec::engine ALIAS flash_engine)
 set_target_properties(flash_engine PROPERTIES EXPORT_NAME engine POSITION_INDEPENDENT_CODE ON)
 target_compile_features(flash_engine PUBLIC cxx_std_20)
@@ -32,7 +32,7 @@ endif()
 
 if(FLASH_EXEC_BUILD_TESTS)
   enable_testing()
-  foreach(name IN ITEMS engine frames)
+  foreach(name IN ITEMS engine frames readback token_stream)
     add_executable(test-${name} tests/${name}.cpp)
     target_link_libraries(test-${name} PRIVATE FlashExec::engine)
     # These tests use assertions, including in Release builds.

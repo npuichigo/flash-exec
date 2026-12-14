@@ -1,6 +1,9 @@
 #pragma once
 #include "batch.hpp"
 #include "execution.hpp"
+#ifndef FLASH_DIRECT
+#include "token_stream.hpp"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -31,6 +34,10 @@ struct Request {
 using Tokens = std::vector<int>;
 
 class Engine {
+#ifndef FLASH_DIRECT
+    friend class TokenStream;
+#endif
+    struct Inbox;
     // Operation state is owned by the caller until its terminal signal.
     struct Job {
         Request request;
@@ -48,12 +55,12 @@ class Engine {
 #ifndef FLASH_DIRECT
         using operation_state_concept = ex::operation_state_tag;
 #endif
-        Engine& owner;
+        std::weak_ptr<Inbox> owner;
         R receiver;
-        Operation(Engine& e, Request r, R recv)
-            : Job(std::move(r)), owner(e), receiver(std::move(recv)) {}
+        Operation(std::weak_ptr<Inbox> e, Request r, R recv)
+            : Job(std::move(r)), owner(std::move(e)), receiver(std::move(recv)) {}
         Operation(Operation&&) = delete;
-        void start() noexcept { owner.submit(this); }
+        void start() noexcept { submit(owner, this); }
         bool stopped() const noexcept override {
 #ifndef FLASH_DIRECT
             if (ex::get_stop_token(ex::get_env(receiver)).stop_requested()) return true;
@@ -75,10 +82,10 @@ class Engine {
             ex::completion_signatures<ex::set_value_t(Tokens), ex::set_error_t(std::exception_ptr),
                                       ex::set_stopped_t()>;
 #endif
-        Engine& owner;
+        std::weak_ptr<Inbox> owner;
         Request request;
         template <class R> auto connect(R r) && {
-            return Operation<R>(owner, std::move(request), std::move(r));
+            return Operation<R>(std::move(owner), std::move(request), std::move(r));
         }
     };
 
@@ -86,41 +93,32 @@ class Engine {
     Engine(Runner& runner, Limits limits, int vocab, int max_pending = 1024);
     Engine(std::unique_ptr<Runner> runner, Limits limits, int vocab, int max_pending = 1024);
     ~Engine();
-    [[nodiscard]] Generation generate(Request request) & { return {*this, std::move(request)}; }
+    // Starting after shutdown completes with set_stopped, as does a pending read.
+    [[nodiscard]] Generation generate(Request request) & { return {inbox_, std::move(request)}; }
+#ifndef FLASH_DIRECT
+    [[nodiscard]] TokenStream stream(Request request) & {
+        return TokenStream(*this, std::move(request));
+    }
+#endif
 
     // Group already available work without adding a timer to online
     // admission. Only starting operations belongs in the scope, not waiting.
     class Group {
-        Engine& owner;
+        std::shared_ptr<Inbox> owner;
 
       public:
-        explicit Group(Engine& e) : owner(e) {
-            std::lock_guard lock(owner.mutex_);
-            ++owner.groups_;
-        }
+        explicit Group(Engine&);
         Group(const Group&) = delete;
-        ~Group() {
-            {
-                std::lock_guard lock(owner.mutex_);
-                --owner.groups_;
-            }
-            owner.changed_.notify_one();
-        }
+        ~Group();
     };
 
   private:
     struct Worker;
     std::unique_ptr<Runner> owned_;
-    Limits limits_;
-    int vocab_, max_pending_;
-    std::mutex mutex_;
-    std::condition_variable changed_;
-    std::deque<Job*> pending_;
-    unsigned groups_ = 0;
-    std::atomic<bool> closing_{false};
-    std::exception_ptr failed_;
+    std::shared_ptr<Inbox> inbox_;
     std::thread worker_;
 
-    void submit(Job*) noexcept;
+    // A lazy sender can be started after its engine has shut down.
+    static void submit(const std::weak_ptr<Inbox>&, Job*) noexcept;
 };
 } // namespace flash
