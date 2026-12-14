@@ -1,0 +1,90 @@
+{
+  "engine": "native",
+  "model": "qwen3_0_6b",
+  "qwen35": false,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "workload_sha256": "e0df94ac719c0dc40df6165302fb89210b8fc425d4c4d732857daec40b525704",
+  "input_tokens": 137582,
+  "max_tokens": 512,
+  "stop_ids": [
+    151645,
+    151643
+  ],
+  "policies": [
+    "continuous",
+    "continuous",
+    "continuous"
+  ],
+  "runs": [
+    {
+      "seconds": 29.527054431,
+      "requests": 1319,
+      "strict_hits": 671,
+      "last_number_hits": 674,
+      "strict_answers": 1232,
+      "stopped": 1310,
+      "output_tokens": 159530,
+      "output_tokens_s": 5402.841667555972,
+      "questions_s": 44.6708967561357,
+      "correct_s": 22.724921700808984,
+      "ttft_p95_ms": 7.338299999999999,
+      "itl_p95_ms": 1.499,
+      "latency_p95_ms": 303.6,
+      "completion_sha256": "e36947d5f846e71375ba795c48cf7752d8e30968ef04fa7ceadacc75b774bf7f"
+    },
+    {
+      "seconds": 29.165735664,
+      "requests": 1319,
+      "strict_hits": 671,
+      "last_number_hits": 674,
+      "strict_answers": 1232,
+      "stopped": 1310,
+      "output_tokens": 159530,
+      "output_tokens_s": 5469.774595705188,
+      "questions_s": 45.22430070667049,
+      "correct_s": 23.006448653658758,
+      "ttft_p95_ms": 3.4442,
+      "itl_p95_ms": 1.498,
+      "latency_p95_ms": 302.0689,
+      "completion_sha256": "e36947d5f846e71375ba795c48cf7752d8e30968ef04fa7ceadacc75b774bf7f"
+    },
+    {
+      "seconds": 29.174010926,
+      "requests": 1319,
+      "strict_hits": 671,
+      "last_number_hits": 674,
+      "strict_answers": 1232,
+      "stopped": 1310,
+      "output_tokens": 159530,
+      "output_tokens_s": 5468.223084054109,
+      "questions_s": 45.211472750375286,
+      "correct_s": 22.999922832071128,
+      "ttft_p95_ms": 3.4440999999999997,
+      "itl_p95_ms": 1.496,
+      "latency_p95_ms": 302.1808,
+      "completion_sha256": "e36947d5f846e71375ba795c48cf7752d8e30968ef04fa7ceadacc75b774bf7f"
+    }
+  ],
+  "leases": [
+    null,
+    null,
+    null
+  ],
+  "slots": 128,
+  "clients": 8,
+  "dynamic_clients": true,
+  "context": 2048,
+  "rows": 8192,
+  "draft_vocab": 0,
+  "warmup": 2,
+  "warmup_questions": 128,
+  "warmup_cap": 512,
+  "repeat": 3,
+  "poll_us": 0,
+  "draft_tokens": 0,
+  "cpu_seconds": [
+    29.548592,
+    29.18692,
+    29.197658
+  ]
+}
