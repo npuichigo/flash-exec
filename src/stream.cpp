@@ -121,9 +121,10 @@ struct Session {
     Engine engine;
     std::optional<Engine::Group> group;
 
-    Session(const char* checkpoint, Limits l)
+    template <class Load>
+    Session(Limits l, Load load)
         : limits(l), capacity(std::max(128, 2 * l.slots)), box(size_t(capacity) * (l.context + 1)),
-          engine(qwen::load(checkpoint, l, qwen::path_from_env(), capacity)) {}
+          engine(load(capacity)) {}
 
     void submit(int id, const int* data, int n, int outputs, Tokens stops = {}, int interval = 1) {
         if (interval <= 0 || interval > 40960) throw std::invalid_argument("invalid stream interval");
@@ -137,24 +138,44 @@ struct Session {
         ex::start(it->second->op);
     }
 };
+template <class Load>
+void* open_stream(const char* model, Limits limits, int* fd, char* error, size_t bytes,
+                  Load load) noexcept {
+    try {
+        limits.validate();
+        if (!model || !fd || limits.slots > 1024 || limits.context > 40960 || limits.rows > 16384)
+            throw std::invalid_argument("invalid stream limits or arguments");
+        auto s = std::make_unique<Session>(limits, load);
+        *fd = s->box.fd;
+        return s.release();
+    } catch (const std::exception& e) {
+        if (error && bytes) std::snprintf(error, bytes, "%s", e.what());
+        return nullptr;
+    }
+}
 } // namespace
 
 extern "C" void* flash_stream_open_top20(const char* model, int slots, int context, int rows, int depth,
                                          float temperature, float top_p, unsigned seed, int* fd,
                                          char* error, size_t bytes) noexcept {
-    try {
-        Limits limits{slots, context, rows, depth, {temperature, top_p, seed}};
-        limits.validate();
-        if (!model || !fd || slots > 1024 || context > 40960 || rows > 16384)
-            throw std::invalid_argument("invalid stream limits or arguments");
-        auto s = std::make_unique<Session>(model, limits);
-        *fd = s->box.fd;
-        return s.release();
-    } catch (const std::exception& e) {
-        std::snprintf(error, bytes, "%s", e.what());
-        return nullptr;
-    }
+    Limits limits{slots, context, rows, depth, {temperature, top_p, seed}};
+    return open_stream(model, limits, fd, error, bytes, [&](int capacity) {
+        return qwen::load(model, limits, qwen::path_from_env(), capacity);
+    });
 }
+#ifdef FLASH_EXEC_QWEN35
+extern "C" void* flash_stream_open_qwen35(const char* model, int slots, int context, int rows,
+                                          int depth, int draft_vocab, int graphs, int early_readback,
+                                          int check_before_launch, int* fd, char* error,
+                                          size_t bytes) noexcept {
+    Limits limits{slots, context, rows, depth};
+    return open_stream(model, limits, fd, error, bytes, [&](int capacity) {
+        qwen35::Options opts{draft_vocab != 0, draft_vocab ? draft_vocab : qwen35::vocabulary_size,
+                             graphs != 0, early_readback != 0, check_before_launch != 0};
+        return qwen35::load(model, limits, opts, capacity);
+    });
+}
+#endif
 extern "C" void* flash_stream_open(const char* model, int slots, int context, int rows, int depth,
                                    int* fd, char* error, size_t bytes) noexcept {
     return flash_stream_open_top20(model, slots, context, rows, depth, 0.f, 1.f, 0, fd, error, bytes);
