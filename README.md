@@ -3,15 +3,16 @@
   <img src="docs/decode.svg" alt="Flash Exec. The GPU keeps the sampled token for the next decode. A second stream copies it to the CPU.">
 </picture>
 
-**Flash Exec starts decoding the next token before the CPU sees this one.**
+**Flash Exec queues the next GPU step before the CPU sees the current token.**
 It’s a C++20 inference engine for Qwen3 and Qwen3.5, built with CUDA and
 [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec).
 
 [Run on CPU](#build) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [H100 results](#h100-results) · [Engine design](docs/design.md) · [Apache 2.0](LICENSE)
 
-On one H100 with 64 clients, Qwen3-0.6B solved **115.44 GSM8K problems/s**
-with Flash Exec, **65.00** with vLLM and **54.93** with SGLang.
-[See scores, latency and where the gap closes.](#h100-results)
+Qwen3-0.6B solved **129.65 GSM8K problems/s** with Flash Exec,
+**90.84** with vLLM and **81.50** with SGLang. Each engine ran 24 passes
+with 64 local clients and one H100 per run.
+[See where the gap closes.](#h100-results)
 
 ## Async scheduling and async readback
 
@@ -33,13 +34,13 @@ deliver(co_await std::move(second));
 1. **Schedule both steps.** A sender describes work that can start later.
    `spawn_future` starts it now and returns a sender for the result. The
    next step reads the previous token directly from GPU memory.
-2. **Await each readback.** A [second CUDA stream](src/cuda.cu#L859-L873)
+2. **Await each readback.** A [second CUDA stream](src/cuda.cu#L862-L876)
    copies the sampled IDs to pinned host memory. The progress loop checks
    a CUDA event and resumes the coroutine when the IDs are ready.
 
-Move the first await above the second launch and the GPU has to wait for
-a CPU round trip. The [example](examples/async_decode.cpp) knows it needs
-two tokens. A live engine has to handle early stops too.
+Moving the first await above the second launch adds a CPU round trip
+between steps. The [example](examples/async_decode.cpp) knows it needs
+two tokens. A live engine also has to handle early stops.
 
 ### What if the first token ends the request?
 
@@ -59,6 +60,24 @@ When the worker sees EOS, it can finish the reply immediately. It
 discards the extra result and keeps the request slot and its KV pages
 reserved until the GPU finishes with them. One worker handles admission,
 readback and cancellation. It needs no waiting thread or future per token.
+
+### How much time does that buy?
+
+On Qwen3-0.6B, the worker had queued the next readback before it saw
+the current result in **16,248 of 16,248** two-frame transitions.
+[Replay the H100 traces](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/timeline)
+to see when the GPU actually started the next step.
+
+| Median gap between GPU steps | Active polling | 50 µs wait | 500 µs wait |
+| --- | ---: | ---: | ---: |
+| One frame | 86.2 µs | 139.0 µs | 545.0 µs |
+| Two frames | 10.6 µs | 10.5 µs | 10.8 µs |
+
+The wait starts after a missed check. With two frames, the CPU can
+sleep through part of the next step. In [separate runs without tracing](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/lookahead),
+64 native clients got **127.64 correct answers/s at 0.071 CPU cores**
+with a 500 µs wait. One frame delivered **106.15** at the same wait.
+With active polling both delivered about 128 correct/s and used one core.
 
 ## Why stdexec?
 
@@ -99,6 +118,13 @@ return ex::starts_on(
 decides which requests fit in the next batch. For [staggered arrivals](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/online),
 composing each timer and generation saved **one allocation per request**
 compared with starting a separate operation in a callback.
+
+**What does the abstraction cost?** We replaced just the connected frame
+window with a [hand-written FIFO](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/window).
+With the same kernels and overlap, the sender window delivered 29,433
+tokens/s and the FIFO delivered 29,440. The 32 paired GSM8K passes
+couldn’t resolve a speed difference. The benefit is that the same
+completion protocol works for GPU readback, streaming and cancellation.
 
 ### Publish now, reuse later
 
@@ -143,35 +169,40 @@ build/cpu/first-token
 ## H100 results
 
 **Correct answers per second** on all 1,319 GSM8K test questions.
-Each cell pools six passes in two process orders. The same Python client
-keeps 64 requests active and receives incremental token IDs from one H100
-80 GB. Greedy BF16 decoding stops at EOS or 512 tokens. Thinking and prefix
-caching are off. Timing excludes HTTP, loading, tokenization and grading.
+We tuned graph settings for each engine and rotated the process order.
+Each cell pools 12 passes on each of two H100 80 GB cards in one host.
+Each run used one GPU. The same local Python client kept 64 requests
+active and received incremental token IDs. Greedy BF16 decoding stopped
+at EOS or 512 tokens. Thinking and prefix caching were off. Timing
+excludes HTTP, loading, tokenization and grading.
 
 | Model | Flash Exec | vLLM 0.34.0 | SGLang 1.0.0 |
 | --- | ---: | ---: | ---: |
-| Qwen3-0.6B | **115.44** | 65.00 | 54.93 |
-| Qwen3-1.7B | **91.84** | 67.82 | 62.47 |
-| Qwen3-4B | **67.83** | 62.13 | 51.73 |
+| Qwen3-0.6B | **129.65** | 90.84 | 81.50 |
+| Qwen3-1.7B | **96.37** | 81.24 | 78.75 |
+| Qwen3-4B | **69.31** | 63.70 | 61.14 |
 
-On 0.6B the scores were 659–674, 658–674 and 668 correct per pass.
-Mean p95 time to first token was 11.74, 36.53 and 21.54 ms respectively.
-On 4B both baselines answered more questions correctly and SGLang
-delivered the first token sooner. With 256 mixed-length offline requests
-on 4B, Flash Exec and vLLM [effectively tied](https://github.com/npuichigo/flash-exec/tree/main/results/offline-20261214).
+On 0.6B the scores were 666–675, 659–676 and 658–675 correct per pass.
+Mean p95 time to first token was 8.99, 15.85 and 14.44 ms respectively.
+The results varied by run. On the [card where both baselines did best](https://github.com/npuichigo/flash-exec/tree/main/results/overhead-20261214#after-tuning-all-three-engines),
+the rates were 129.50, 97.67 and 91.20 correct/s.
 
-**How much comes from stdexec?** The table measures whole engines.
-With identical kernels and overlap, the [sender window and a hand-written FIFO](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/pipeline)
-both took about 158.6 ms for eight 128-token replies. The paired trials
-couldn’t resolve a speed difference. Lookahead saved about 1.7 ms.
-With natural stops, [two frames improved throughput by 2.8%](https://github.com/npuichigo/flash-exec/tree/main/results/serving-20261214#what-changes-inside-flash-exec)
-on 0.6B, with a higher first-token p95.
+**Why is the gap largest on 0.6B?** When a step is short, a delay before
+the next launch can cost a large fraction of the run. In a separate
+[graph coverage test](https://github.com/npuichigo/flash-exec/tree/main/results/overhead-20261214#changing-graph-coverage),
+wider CUDA Graph coverage raised vLLM from 60.93 to 94.71 correct/s.
+Per 64 output tokens, time with GPU activity barely changed, from
+2.65 to 2.64 ms. Time outside measured activity fell from **1.77 to
+0.22 ms**. On 4B the same change improved throughput by only 1.4%.
 
-**How much CPU does it use?** A [50 µs wait after a missed poll](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/progress)
-reduced native process CPU use from 1.00 to 0.29 cores on 0.6B at
-64 clients. Throughput fell 1.7%. New requests can wake the worker early.
+After tuning, [most of the remaining 0.6B gap](https://github.com/npuichigo/flash-exec/tree/main/results/overhead-20261214#when-all-three-engines-keep-the-gpu-busy)
+on the stronger baseline run was time with GPU activity. The counter
+cannot distinguish the costs of prefill, padding and kernel execution.
+On 4B both baselines had lower first-token p95 and higher peak scores.
+With 256 mixed-length offline requests on 4B, Flash Exec and vLLM
+[effectively tied](https://github.com/npuichigo/flash-exec/tree/main/results/offline-20261214).
 
-[Explore the measurements](https://github.com/npuichigo/flash-exec/tree/main/results) · [Reproduce the comparison](https://github.com/npuichigo/flash-exec/blob/main/results/serving-20261214/reproduce.md) · [Fixed lengths](https://github.com/npuichigo/flash-exec/tree/main/results/fixed-20261214) · [MTP draft lengths](https://github.com/npuichigo/flash-exec/tree/main/results/serving-20261214#choosing-the-draft-length-at-each-load)
+[Explore the measurements](https://github.com/npuichigo/flash-exec/tree/main/results) · [Reproduce the comparison](https://github.com/npuichigo/flash-exec/blob/main/results/overhead-20261214/reproduce.md) · [Fixed lengths](https://github.com/npuichigo/flash-exec/tree/main/results/fixed-20261214) · [MTP draft lengths](https://github.com/npuichigo/flash-exec/tree/main/results/serving-20261214#choosing-the-draft-length-at-each-load)
 
 ## Scope
 

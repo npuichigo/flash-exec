@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="570" viewBox="0 0 400 285" role="img" aria-labelledby="title desc">
   <title id="title">Flash Exec</title>
-  <desc id="desc">GPU sampling feeds two CUDA streams. The compute stream decodes the next token while the copy stream sends the current ID to the CPU.</desc>
+  <desc id="desc">GPU sampling feeds two CUDA streams. The compute stream uses the current ID to decode the next token. A second stream sends the ID to the CPU.</desc>
   <defs>
     <linearGradient id="ink" x1="0" y1="0" x2="1" y2=".34">
       <stop stop-color="#0a1622"/><stop offset=".56" stop-color="#0b1b27"/><stop offset="1" stop-color="#0c212b"/>
