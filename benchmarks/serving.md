@@ -196,8 +196,17 @@ The Python driver limits concurrent submissions to `--clients`. Late
 requests wait in arrival order. Their deadlines stay fixed even when
 earlier requests are still running. The p95 dispatch delay covers both
 client backlog and timer jitter. Time to first token and time to the full
-answer start at the scheduled arrival, including that delay. The native
-C++ benchmark submits on arrival and queues in the engine instead.
+answer start at the scheduled arrival, including that delay.
+`post_dispatch_ttft_p95_ms` measures the interval from the client calling
+the engine to the first returned token. This includes engine queueing
+and client delivery. Calculate it from the paired clocks on each request.
+The slowest dispatches and slowest first tokens can belong to different
+requests, so the percentiles need not add up. The native C++ benchmark
+submits on arrival and queues in the engine instead.
+
+Use `--rescore` to verify an older report as recorded. To recover this
+additional percentile from the same saved timestamps, use `--regrade`
+with a fresh output path and the original tokenizer.
 
 Rate measurements include the initial ramp and final drain. At low
 load, the arrival rate limits throughput. At high load, inspect queue

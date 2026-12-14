@@ -82,10 +82,20 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(trial(None)["ttft_p95_ms"], 1)
         timed = trial(np.array([0, 2000]))
         self.assertAlmostEqual(timed["dispatch_p95_ms"], 7.6)
+        self.assertAlmostEqual(timed["post_dispatch_ttft_p95_ms"], 1)
         self.assertAlmostEqual(timed["ttft_p95_ms"], 8.6)
         self.assertAlmostEqual(timed["latency_p95_ms"], 9.6)
         with self.assertRaises(ValueError):
             trial(np.array([0, 11000]))
+
+    def test_post_dispatch_uses_paired_clocks(self):
+        # Equal arrival-to-token durations with opposite sources of delay.
+        us = np.array([[0, 9000, 10000], [10000, 11000, 12000]])
+        report = metrics(.012, np.array([[51], [51]]), us, np.ones((2, 2)),
+                         np.ones(2), [51], np.array([0, 2000]))
+        self.assertAlmostEqual(report["dispatch_p95_ms"], 7.6)
+        self.assertAlmostEqual(report["post_dispatch_ttft_p95_ms"], 8.6)
+        self.assertAlmostEqual(report["ttft_p95_ms"], 9)
 
     def test_thinking_is_excluded(self):
         class FakeTokenizer:
@@ -301,6 +311,15 @@ class ComparisonTests(unittest.TestCase):
                       policies=["arrivals"], runs=[run], arrival_rate=50, arrival_sha256="trace")
         row, = compare([("test", report)])
         self.assertEqual(row["mean_dispatch_p95_ms"], 2)
+        self.assertNotIn("mean_post_dispatch_ttft_p95_ms", row)
+        measured = dict(run, post_dispatch_ttft_p95_ms=1.5)
+        second = dict(run, post_dispatch_ttft_p95_ms=2.5)
+        pair = dict(report, runs=[measured, second], policies=["arrivals"] * 2)
+        row, = compare([("pair", pair)])
+        self.assertEqual(row["mean_post_dispatch_ttft_p95_ms"], 2)
+        for other in (run, *(dict(run, post_dispatch_ttft_p95_ms=v) for v in (None, -1, 4))):
+            with self.assertRaises(ValueError):
+                list(compare([("invalid", dict(pair, runs=[measured, other]))]))
         for change in (dict(arrival_rate=20), dict(arrival_sha256="other"),
                        dict(policies=["continuous"]), dict(runs=[dict(run, dispatch_p95_ms=10)])):
             with self.assertRaises(ValueError):

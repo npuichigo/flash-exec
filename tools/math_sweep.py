@@ -227,6 +227,9 @@ def metrics(elapsed, ids, us, predictions, gold, stops, arrivals=None):
                 or (start < arrivals).any()):
             raise ValueError("invalid arrival trace or early submission")
         extra["dispatch_p95_ms"] = float(np.percentile(start - arrivals, 95) / 1000)
+        # Compute this on each request. Subtracting two percentiles can
+        # mix the queue delay of one request with the response of another.
+        extra["post_dispatch_ttft_p95_ms"] = float(np.percentile(first, 95) / 1000)
         start = arrivals
         first = us[:, 1] - start
     return dict(seconds=elapsed, requests=n, strict_hits=int(strict), last_number_hits=int(loose),
@@ -257,6 +260,10 @@ def check_saved(args, tok, prompts, stops, gold):
             pred = grade(tok, ids, report.get("thinking", False))
             original = report["runs"][i]
             updated = metrics(original["seconds"], ids, unpack(raw[f"us{i}"]), pred, gold, stops, arrivals)
+            # Earlier arrival reports stored both raw clocks and only the
+            # scheduled TTFT percentile. Keep them verifiable in place.
+            if arrivals is not None and not args.regrade and "post_dispatch_ttft_p95_ms" not in original:
+                del updated["post_dispatch_ttft_p95_ms"]
             if updated["completion_sha256"] != original["completion_sha256"]:
                 raise ValueError("different generated tokens")
             if args.regrade:
