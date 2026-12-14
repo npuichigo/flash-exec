@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlashExec · Sender trace</title>
+<style>
+:root{color-scheme:dark;--bg:#101720;--line:#34404f;--dim:#a8b7c6;--fg:#f0f5f8;--cyan:#6be8cc;--gold:#ffc174;--card:#17212e;--ink:#243241}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:22px 32px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,3.8vw,38px);line-height:1.2;letter-spacing:-.04em}
+h2{font-size:17px;letter-spacing:-.02em}
+p,small{color:var(--dim)}
+small{font-size:13px}
+code,.mono,output,b{font:500 14px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;font-variant-numeric:tabular-nums}
+header,.row,nav,.timeline,.stats{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{margin-bottom:15px;flex-wrap:wrap}
+header p{margin-top:5px}
+.brand{letter-spacing:.16em;color:var(--cyan);font-size:12px;display:block;font-weight:700;margin:0 0 7px}
+.stats{gap:25px}
+.stats strong{display:block;font-weight:600;font-size:22px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.stats small{font-size:12px}
+button,select{font:inherit;border:1px solid var(--line);border-radius:7px;cursor:pointer;padding:8px 13px;color:var(--fg);background:var(--ink)}
+button:hover,select:hover{border-color:#a8b7c6}
+button[aria-pressed=true]{background:#eff6fc;color:var(--bg);font-weight:600;border-color:transparent}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid white;outline-offset:4px}
+nav{flex-wrap:wrap;padding:12px 0 15px;border-top:1px solid var(--line);font-size:14px}
+nav div{display:flex;flex-wrap:wrap;gap:6px}
+#description{margin-bottom:10px;color:#bccbd9;min-height:22px}
+#frame{position:relative;border:1px solid var(--line);border-radius:14px;padding:15px 20px 16px;background:#121b26}
+.fork{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;color:var(--fg)}
+.fork span{color:var(--dim);font-size:13px}
+.fork code{background:#263447;border-radius:6px;padding:4px 11px}
+.join{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.connector{height:17px;width:51%;margin:8px auto 0;border:1px solid #647687;border-bottom:0;border-radius:9px 9px 0 0;position:relative}
+.connector:after{content:'';position:absolute;bottom:100%;height:9px;width:1px;left:50%;background:#647687}
+.bottom{transform:rotate(180deg);margin:0 auto 8px}
+.lane{background:var(--card);padding:15px 17px;border-radius:10px;min-width:0;display:flex;flex-direction:column;gap:10px;border:1px solid var(--line)}
+.text{--tone:var(--cyan)}.image{--tone:var(--gold)}
+.lane h2,.lane b,.lane code{color:var(--tone)}
+.lane b{font-size:13px;text-align:right}
+.lane .row{flex-wrap:wrap;gap:4px}
+.lane header{margin:0}
+.chain{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;color:#869bb2;font-size:13px}
+.chain code{font-size:13px;color:#e4ebf3}
+.lane footer{margin-top:auto;display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+#requests{display:grid;gap:5px;margin:2px 0}
+.request{display:grid;grid-template-columns:26px 1fr 36px;align-items:center;gap:9px;font:12px/1.1 ui-monospace,monospace;color:#b7c8d7}
+.request span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.meter{background:#293b49;border-radius:3px;overflow:hidden;height:7px}
+.fill{height:100%;width:0;background:var(--tone)}
+.gate{padding:10px 12px;border:1px dashed #8b755a;border-radius:7px;display:flex;flex-direction:column;gap:4px}
+.gate[data-state=wait]{background:#322b20;border-color:var(--gold)}
+.gate code{font-size:13px}
+#steps{display:flex;gap:2px;padding:4px 0 0}
+#steps span{flex:1;height:24px;border-radius:2px;background:#324252}
+#steps .done,.bar.image.active{background:var(--gold)}
+#steps .current{background:#997547;box-shadow:inset 0 0 0 1px var(--gold)}
+#status{font-weight:600}
+#mode-info{color:#d9e2ed}
+.player{margin-top:16px}
+.timeline{gap:10px}
+#toggle{min-width:80px;color:#101720;background:#eff6fc;font-size:14px;font-weight:600}
+input[type=range]{flex:1;min-width:55px;cursor:ew-resize;accent-color:#e9f1fa}
+output{min-width:160px;text-align:right}
+.tracks{margin:14px 0 7px;display:grid;grid-template-columns:65px minmax(0,1fr) 85px;align-items:center;gap:6px 10px}
+.track{height:15px;background:#24303e;position:relative;border-radius:3px}
+.track:after{content:'';position:absolute;background:white;width:2px;height:23px;top:-4px;left:var(--time);pointer-events:none}
+.bar{height:100%;position:absolute;top:0;border-radius:2px;background:var(--tone)}
+.bar.wait{background:repeating-linear-gradient(120deg,#594832 0px,#594832 3px,#292f38 3px,#292f38 6px)}
+.tracks span:last-child,.tracks b{text-align:right;font-size:12px}
+.note{font-size:13px;margin-top:13px}
+details{margin:15px 0;color:var(--dim);border-top:1px solid var(--line);padding:11px 0}
+details p{margin:9px 0}
+summary{color:var(--fg);cursor:pointer}
+pre{background:#0b1017;color:#b3eadf;font-size:13px;padding:16px;border-radius:7px;overflow:auto}
+@media(max-width:830px){main{padding:18px}nav div{gap:5px}nav button,select{padding:7px 9px}.join{gap:12px}.lane{padding:12px}#frame{padding:13px}}
+@media(max-width:650px){.join{grid-template-columns:1fr}.connector{height:12px;width:1px;border:0;background:#647687}.stats{width:100%;gap:6px}.stats strong{font-size:19px}.stats small{font-size:11px}main{padding:13px}nav button{font-size:13px}.fork{gap:5px}.fork code{font-size:12px}.fork span{font-size:12px}#frame{padding:12px 8px}.lane{gap:9px}.timeline{flex-wrap:wrap}.timeline output{font-size:12px;min-width:0}.tracks{grid-template-columns:42px minmax(0,1fr) 74px;gap:7px}input[type=range]{min-width:75px}#toggle{min-width:63px;padding:7px}.stats{justify-content:flex-start;gap:23px}#description{min-height:0}}
+</style>
+<main>
+<header>
+  <div><span class="brand">FLASH-EXEC &nbsp; / &nbsp; SENDER TRACE</span>
+    <h1>One sender, two workloads</h1>
+    <p id="hardware"></p>
+  </div>
+  <div class="stats">
+    <div><small>Lazy sender</small><strong id="sender"></strong></div>
+    <div><small>Connected state</small><strong id="op"></strong></div>
+    <div><small>Both complete</small><strong id="end"></strong></div>
+  </div>
+</header>
+<nav aria-label="Change the observed run">
+  <div id="modes"></div>
+  <select id="workload" aria-label="Workload"></select>
+</nav>
+<p id="description"></p>
+<section id="frame" aria-label="Sender execution graph">
+  <div class="fork"><code>connect</code><span>→</span><code>start</code><span>→</span><code>when_all</code></div>
+  <div class="connector"></div>
+  <div class="join">
+    <article class="lane text">
+      <header><h2>Qwen3-0.6B</h2><b id="token-count"></b></header>
+      <div class="chain"><code>starts_on(engine.get_scheduler())</code> → <code>when_all × 8</code></div>
+      <div class="row"><code>generate → then(save)</code><small>Tokens per request</small></div>
+      <div id="requests"></div>
+      <footer><code id="text-end"></code><small id="text-status"></small></footer>
+    </article>
+    <article class="lane image">
+      <header><h2>DiT-XL/2</h2><b id="step-count"></b></header>
+      <div class="chain"><code id="repeat"></code> → <code id="step"></code></div>
+      <div class="gate" id="gate">
+        <div class="row"><code id="milestone"></code><b id="observed"></b></div>
+        <small id="mode-info"></small>
+      </div>
+      <div id="steps"></div>
+      <div class="row"><small id="chunk"></small><small id="wait"></small></div>
+      <footer><code>then(deliver)</code><small id="image-status"></small></footer>
+    </article>
+  </div>
+  <div class="connector bottom"></div>
+  <div class="fork"><code id="status"></code><span id="progress"></span></div>
+</section>
+<section class="player" aria-label="Playback controls">
+  <div class="timeline">
+    <button id="toggle">Play</button>
+    <input id="time" aria-label="Replay position" type="range" min="0" max="10000" step="1">
+    <output id="clock" for="time"></output>
+  </div>
+  <div class="tracks">
+    <small>Text</small><div class="track" id="tline"></div><b id="text-ms"></b>
+    <small>Image</small><div class="track" id="iline"></div><b id="image-ms"></b>
+  </div>
+</section>
+<p class="note">Drag to inspect a recorded instant. Stripes show the host waiting for a token milestone.
+Image bars run from submission to observed completion. The white line marks replay time.</p>
+<details>
+<summary>How the C++ graph maps to this trace</summary>
+<pre id="code"></pre>
+<p>Each generate sender submits one request. The engine chooses prefill and decode batches at runtime.
+The image thread polls CUDA events. In gated runs it also polls a token counter published by the engine worker.
+The counter records the minimum progress across the eight requests.</p>
+<p>Each gated iteration creates two child senders through let_value. The first awaits a token milestone.
+The second launches a chunk of one or more denoising steps and completes on a CUDA event.
+The next iteration reuses the same storage. The CUDA graphs replayed by the image driver are separate from this C++ sender graph.</p>
+<p>Sizes are sizeof the lazy sender and the connected operation on this build.
+They exclude separately allocated token storage, model weights, CUDA graphs and device buffers.
+Times are host observations from one instrumented run per configuration, in milliseconds. They do not measure individual kernel durations.</p>
+</details>
+</main>
+<script id="data" type="application/json"><!--TRACE_DATA--></script>
+<script>
+'use strict';
+const reports = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const text = (id, value) => { $(id).textContent = value; };
+const number = n => n.toLocaleString('en-US');
+const ms = t => t.toFixed(2) + ' ms';
+const modes = {
+  paced: ['Paced', 'Each image step waits for a progressively later token from all eight requests.'],
+  after_first: ['First token', 'Start the image after all eight requests have a first token. Later steps can proceed immediately.'],
+  parallel: ['Independent', 'Start both branches together. The image does not wait for any tokens.'],
+  blocks: ['Five steps', 'Check text progress once per block of up to five image steps.'],
+  whole: ['One chunk', 'Wait for the first token, then submit the entire image loop under a single completion event.']
+};
+let policy = 'paced', report, run, position = .42, frame = null;
+function element(tag, parent, className) {
+  const obj = document.createElement(tag);
+  parent.appendChild(obj);
+  if (className) obj.className = className;
+  return obj;
+}
+for (const [key, item] of Object.entries(modes)) {
+  const button = element('button', $('modes'));
+  button.textContent = item[0];
+  button.dataset.mode = key;
+  button.addEventListener('click', () => {policy = key; select();});
+}
+reports.forEach((r, i) => {
+  const item = element('option', $('workload'));
+  item.textContent = '8 × ' + r.output + ' tokens · ' + r.steps + ' steps';
+  item.value = i;
+});
+$('workload').value = reports.length - 1;
+$('workload').addEventListener('change', select);
+function bar(id, kind, start, end) {
+  const el = element('div', $(id), 'bar ' + kind);
+  el.style.left = 100*start/run.total_ms + '%';
+  el.style.width = 100*(end-start)/run.total_ms + '%';
+  el.title = ms(start) + ' – ' + ms(end);
+}
+function select() {
+  pause();
+  for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.mode === policy);
+  report = reports[Number($('workload').value)];
+  run = report.runs[policy][0];
+  const gated = policy !== 'parallel';
+  text('hardware', report.gpu + '  ·  ' + report.input + ' input tokens per request');
+  text('sender', number(run.sender_bytes) + ' B');
+  text('op', number(run.operation_bytes) + ' B');
+  text('end', ms(run.total_ms));
+  text('description', modes[policy][1]);
+  text('text-end', gated ? 'finally(close milestones)' : 'when_all');
+  text('repeat', 'repeat_n(' + run.chunks.length + ')');
+  text('step', 'let_value → graph.step');
+  text('wait', ms(run.chunks.reduce((s, c) => s + c.submitted - c.waiting, 0)) + ' total gate wait');
+  text('text-ms', ms(run.text_ms));
+  text('image-ms', ms(run.image_ms));
+  for (const id of ['tline','iline','requests','steps']) $(id).replaceChildren();
+  bar('tline','text',0,run.text_ms);
+  for (const c of run.chunks) {
+    bar('iline','wait',c.waiting,c.submitted);
+    bar('iline','image',c.submitted,c.completed);
+  }
+  for (let i=0; i<report.batch; ++i) {
+    const row = element('div',$('requests'),'request');
+    element('span',row).textContent = 'Q' + (i+1);
+    element('div',element('div',row,'meter'),'fill');
+    element('span',row);
+  }
+  for (let i=0; i<report.steps; ++i) element('span',$('steps'));
+  text('code', [
+    '// Abridged from src/paired.cpp',
+    'auto text = ex::starts_on(engine.get_scheduler(),',
+    '    ex::when_all(generation(I)...));',
+    'auto image = ex::just()',
+    ...(gated ? ['    | ex::let_value(wait_for_milestone)'] : []),
+    '    | ex::let_value(submit_chunk)',
+    '    | ex::then(deliver)',
+    '    | exec::repeat_n(' + run.chunks.length + ');',
+    'auto work = ex::when_all(' + (gated ? 'exec::finally(std::move(text), std::move(cleanup))' : 'std::move(text)') + ', std::move(image));',
+    'auto op = ex::connect(std::move(work), receiver);',
+    'ex::start(op);'
+  ].join('\n'));
+  draw(position);
+}
+function countAt(stamps, t) {
+  let a=0, b=stamps.length;
+  while (a<b) {
+    const m=(a+b) >> 1;
+    if (stamps[m] <= t) a=m+1; else b=m;
+  }
+  return a;
+}
+function draw(p) {
+  position = Math.min(1, Math.max(0, p));
+  const t = position * run.total_ms;
+  const counts = run.tokens_ms.map(stamps => countAt(stamps,t));
+  text('token-count', number(counts.reduce((a,b)=>a+b)) + ' / ' + number(report.output*report.batch) + ' tokens');
+  const slowest = Math.min(...counts);
+  counts.forEach((count,i) => {
+    const row = $('requests').children[i];
+    row.querySelector('.fill').style.width = (100*count/report.output) + '%';
+    row.lastChild.textContent = count;
+  });
+  const done = run.chunks.filter(c => c.completed <= t).length;
+  const step = Math.min(report.steps, done*run.chunk);
+  const c = run.chunks[Math.min(done,run.chunks.length-1)];
+  const waiting = t>=c.waiting && t<c.submitted;
+  const submitted = t>=c.submitted && t<c.completed;
+  const imagesDone = t>=run.image_ms;
+  const textDone = t>=(run.text_done_ms ?? Math.max(...run.saved_ms));
+  text('text-status', textDone ? 'Complete' : 'Slowest request · ' + slowest);
+  text('step-count', step + ' / ' + report.steps + ' steps');
+  text('milestone', c.required ? 'let_value → after(' + c.required + ')' : 'No token gate');
+  text('observed', c.required ? (t<c.submitted ? 'min ' + slowest : 'saw ' + c.observed) : 'Ready');
+  text('mode-info', !c.required ? 'The two branches advance independently.' :
+    waiting ? 'Waiting for all requests to reach token ' + c.required + '.' :
+    t<c.waiting ? 'This chunk has not requested a milestone yet.' :
+    'Gate opened at ' + ms(c.submitted) + ' after ' + ms(c.submitted-c.waiting) + '.');
+  $('gate').dataset.state = waiting ? 'wait' : 'go';
+  text('chunk', done + ' / ' + run.chunks.length + ' chunks complete');
+  [...$('steps').children].forEach((el, i) => {
+    el.className = i<step ? 'done' : (submitted && i<step+run.chunk ? 'current' : '');
+  });
+  text('image-status', imagesDone ? 'Complete' : waiting ? 'Waiting for text' : submitted ? 'Awaiting CUDA event' : 'Ready');
+  text('status', position===1 ? 'set_value()' : 'when_all');
+  text('progress', position===1 ? 'Both branches complete' : textDone && imagesDone ? 'Joining' :
+       textDone ? 'Waiting for image' : imagesDone ? 'Waiting for text' : 'Both branches active');
+  text('clock', t.toFixed(2) + ' / ' + ms(run.total_ms));
+  $('time').value = Math.round(position*10000);
+  $('time').setAttribute('aria-valuetext', ms(t));
+  document.documentElement.style.setProperty('--time', (position*100) + '%');
+}
+function pause() {
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+  text('toggle',position===1 ? 'Replay' : 'Play');
+}
+$('time').addEventListener('input', e => {draw(e.target.value/10000);pause();});
+$('toggle').addEventListener('click', () => {
+  if (frame !== null) {pause();return;}
+  if (position===1) draw(0);
+  const start = performance.now()-position*10500;
+  text('toggle','Pause');
+  function tick(now) {
+    draw((now-start)/10500);
+    if (position<1) frame=requestAnimationFrame(tick); else pause();
+  }
+  frame=requestAnimationFrame(tick);
+});
+select();
+</script>
+</html>

@@ -16,6 +16,17 @@ from bench import workload
 from dit import DiT, check
 
 
+class Chunk(ct.Structure):
+    _fields_ = [("required", ct.c_int), ("observed", ct.c_int), ("waiting", ct.c_double),
+                ("submitted", ct.c_double), ("completed", ct.c_double)]
+
+
+class Profile(ct.Structure):
+    _fields_ = [("capacity", ct.c_size_t), ("chunks", ct.POINTER(Chunk)),
+                ("sender_bytes", ct.c_size_t), ("operation_bytes", ct.c_size_t),
+                ("saved", ct.c_double * 8), ("text_done", ct.c_double)]
+
+
 def configure(path):
     lib = ct.CDLL(str(path.resolve()))
     ptr, integer = ct.c_void_p, ct.c_int
@@ -77,6 +88,9 @@ def run(args):
 
 
 def trial(args, lib, stream, sm_ids):
+    if args.trace:
+        lib.flash_pair_inspect.argtypes = [*lib.flash_pair_run.argtypes, ct.POINTER(Profile)]
+        lib.flash_pair_inspect.restype = ct.c_int
     tok = Tokenizer.from_file(str(args.model / "tokenizer.json"))
     questions, answers = workload(tok, 8, args.input)
     ids = np.asarray(questions, dtype=np.int32)
@@ -118,6 +132,9 @@ def trial(args, lib, stream, sm_ids):
     if args.elastic:
         arms = {"shared_text": (9, 1), "shared_image": (1, 1), "shared_serial": (10, 1),
                 "shared_gate": (8, 1), "partition": (5, 1), "handoff": (7, 1)}
+    if args.trace:
+        arms = {"paced": (6, 1), "after_first": (5, 1), "parallel": (4, 1),
+                "blocks": (6, min(5, args.steps)), "whole": (5, args.steps)}
     data = {k: [] for k in arms}
     order = list(arms)
     try:
@@ -126,9 +143,15 @@ def trial(args, lib, stream, sm_ids):
                 mode, chunk = arms[name]
                 times.fill(0)
                 chosen = shared if args.elastic and mode in (1, 8, 9, 10) else handles
-                if lib.flash_pair_run(*chosen, args.steps, mode, chunk, ids.ctypes.data,
-                                      args.input, args.output, tokens.ctypes.data, times.ctypes.data,
-                                      stats.ctypes.data, error, len(error)):
+                params = (*chosen, args.steps, mode, chunk, ids.ctypes.data, args.input, args.output,
+                          tokens.ctypes.data, times.ctypes.data, stats.ctypes.data, error, len(error))
+                if args.trace and rep >= 0:
+                    records = (Chunk * ((args.steps + chunk - 1) // chunk))()
+                    profile = Profile(len(records), records)
+                    status = lib.flash_pair_inspect(*params, ct.byref(profile))
+                else:
+                    status = lib.flash_pair_run(*params)
+                if status:
                     raise RuntimeError(error.value.decode())
                 if rep < 0:
                     continue
@@ -151,6 +174,11 @@ def trial(args, lib, stream, sm_ids):
                     if dit.idx.item() != args.steps:
                         raise RuntimeError("incomplete graph loop")
                     row.update(image_ms=stats[1], **check(dit.image, reference))
+                if args.trace:
+                    row.update(sender_bytes=profile.sender_bytes, operation_bytes=profile.operation_bytes,
+                               saved_ms=list(profile.saved), text_done_ms=profile.text_done or None,
+                               tokens_ms=times.tolist(), chunk=chunk,
+                               chunks=[{k: getattr(r, k) for k, _ in Chunk._fields_} for r in records])
                 data[name].append(row)
             order.append(order.pop(0))
     finally:
@@ -163,6 +191,11 @@ def trial(args, lib, stream, sm_ids):
                   seed=33, warmup=args.warmup, repeat=args.repeat, gpu=torch.cuda.get_device_name(),
                   runs=data)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
+    if args.trace:
+        for k, (row,) in data.items():
+            print(k, row["sender_bytes"], "sender bytes,", row["operation_bytes"],
+                  "operation bytes,", len(row["chunks"]), "chunk(s)")
+        return
     for k, rows in data.items():
         print(k, {field: round(median(row[field] for row in rows), 4)
                   for field in rows[0] if field != "tokens_sha256"})
@@ -183,9 +216,15 @@ if __name__ == "__main__":
     parser.add_argument("--gates", action="store_true", help="include token-gated image scheduling")
     parser.add_argument("--image-sms", type=int, help="SMs for DiT, 0 for unpartitioned streams")
     parser.add_argument("--compact", action="store_true", help="only test one-step schedules")
+    parser.add_argument("--trace", action="store_true",
+                        help="record five sender schedules for sender_graph.py instead of timing trials")
     parser.add_argument("--elastic", action="store_true",
                         help="reclaim the full GPU after either model completes")
     opts = parser.parse_args()
+    if opts.trace:
+        if opts.compact or opts.gates or opts.elastic:
+            parser.error("--trace selects its own schedules")
+        opts.repeat = 1
     if opts.output < 2 or min(opts.warmup, opts.repeat) < 1 or not 1 <= opts.steps <= 1000:
         parser.error("invalid trial configuration")
     if opts.elastic and (not opts.image_sms or os.getenv("FLASH_FULL_PREFILL") != "1"):
