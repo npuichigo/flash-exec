@@ -28,7 +28,7 @@ template <class Sink> class VerificationWindow {
             checked = true;
         }
 
-#if !defined(FLASH_DIRECT) && !defined(FLASH_EXEC_MANUAL_VERIFICATION)
+#ifndef FLASH_EXEC_MANUAL_VERIFICATION
         detail::Completion<Samples> readback;
         detail::Completion<> updated;
         struct Finish {

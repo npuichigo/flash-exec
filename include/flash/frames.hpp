@@ -63,20 +63,9 @@ template <class Driver, class Input, class Output> class FrameQueue {
         std::exception_ptr failure_;
 
         struct Finish {
-#ifndef FLASH_DIRECT
             using receiver_concept = ex::receiver_tag;
-            void set_value() noexcept {}
-#else
-            Input input;
-            void set_value(Output value) noexcept {
-                try {
-                    window.consume_(input, value);
-                } catch (...) {
-                    set_error(std::current_exception());
-                }
-            }
-#endif
             Window& window;
+            void set_value() noexcept {}
             void set_error(std::exception_ptr e) noexcept {
                 if (!window.failure_) window.failure_ = std::move(e);
             }
@@ -84,13 +73,9 @@ template <class Driver, class Input, class Output> class FrameQueue {
 
         static auto connect(Window& window, int id, Input batch) {
             auto& frames = window.queue_;
-#ifndef FLASH_DIRECT
             auto retire = [&window, batch](Output ids) { window.consume_(batch, ids); };
             auto ready = frames.step(id, batch) | ex::then(retire);
             return ex::connect(std::move(ready), Finish{window});
-#else
-            return ex::connect(frames.step(id, batch), Finish{batch, window});
-#endif
         }
         // Connected stdexec operations can be immovable. Construct each one in its slot.
         struct Active {

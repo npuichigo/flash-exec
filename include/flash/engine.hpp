@@ -1,9 +1,7 @@
 #pragma once
 #include "batch.hpp"
 #include "execution.hpp"
-#ifndef FLASH_DIRECT
 #include "token_stream.hpp"
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -34,9 +32,7 @@ struct Request {
 using Tokens = std::vector<int>;
 
 class Engine {
-#ifndef FLASH_DIRECT
     friend class TokenStream;
-#endif
     struct Inbox;
     // A schedule operation is its own queue entry. It cannot be destroyed
     // before completion, including while the engine is shutting down.
@@ -59,9 +55,7 @@ class Engine {
     };
 
     template <class R> struct Operation final : Job {
-#ifndef FLASH_DIRECT
         using operation_state_concept = ex::operation_state_tag;
-#endif
         std::weak_ptr<Inbox> owner;
         R receiver;
         Operation(std::weak_ptr<Inbox> e, Request r, R recv)
@@ -69,9 +63,7 @@ class Engine {
         Operation(Operation&&) = delete;
         void start() noexcept { submit(owner, this); }
         bool stopped() const noexcept override {
-#ifndef FLASH_DIRECT
             if (ex::get_stop_token(ex::get_env(receiver)).stop_requested()) return true;
-#endif
             return request.stop.stop_requested();
         }
         void value() noexcept override { ex::set_value(std::move(receiver), std::move(output)); }
@@ -83,12 +75,10 @@ class Engine {
 
   public:
     struct Generation {
-#ifndef FLASH_DIRECT
         using sender_concept = ex::sender_tag;
         using completion_signatures =
             ex::completion_signatures<ex::set_value_t(Tokens), ex::set_error_t(std::exception_ptr),
                                       ex::set_stopped_t()>;
-#endif
         std::weak_ptr<Inbox> owner;
         Request request;
         template <class R> auto connect(R r) && {
@@ -102,7 +92,6 @@ class Engine {
     ~Engine();
     // Starting after shutdown completes with set_stopped, as does a pending read.
     [[nodiscard]] Generation generate(Request request) & { return {inbox_, std::move(request)}; }
-#ifndef FLASH_DIRECT
     // Successful schedule completions run on the progress thread. Keep
     // continuations short and nonblocking. Hand expensive work to another
     // scheduler with continues_on. An expired scheduler reports stopped.
@@ -141,7 +130,6 @@ class Engine {
     [[nodiscard]] TokenStream stream(Request request) & {
         return TokenStream(*this, std::move(request));
     }
-#endif
 
     // Group already available work without adding a timer to online
     // admission. Only starting operations belongs in the scope, not waiting.
@@ -164,7 +152,6 @@ class Engine {
     static void submit(const std::weak_ptr<Inbox>&, Job*) noexcept;
 };
 
-#ifndef FLASH_DIRECT
 struct Engine::Scheduler::Schedule {
     using sender_concept = ex::sender_tag;
     using completion_signatures = ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>;
@@ -182,5 +169,4 @@ inline Engine::Scheduler::Schedule Engine::Scheduler::schedule() const noexcept 
     return {*this};
 }
 static_assert(ex::scheduler<Engine::Scheduler>);
-#endif
 } // namespace flash

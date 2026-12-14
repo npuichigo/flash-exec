@@ -18,9 +18,7 @@ template <class... Values> class Completion {
     Pending* pending_ = nullptr;
 
     template <class Arm, class R> struct Operation final : Pending {
-#ifndef FLASH_DIRECT
         using operation_state_concept = ex::operation_state_tag;
-#endif
         Arm arm;
         R receiver;
         Operation(Arm a, R r) : arm(std::move(a)), receiver(std::move(r)) {}
@@ -48,11 +46,9 @@ template <class... Values> class Completion {
     // An arm operation may enqueue work and must return its completion
     // slot. Only the owner may poll the device, after start returns.
     template <class Arm> struct Sender {
-#ifndef FLASH_DIRECT
         using sender_concept = ex::sender_tag;
         using completion_signatures =
             ex::completion_signatures<ex::set_value_t(Values...), ex::set_error_t(std::exception_ptr)>;
-#endif
         Arm arm;
         template <class R> auto connect(R r) && {
             return Operation<Arm, R>(std::move(arm), std::move(r));

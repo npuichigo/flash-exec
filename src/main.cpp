@@ -4,9 +4,6 @@
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
-#ifdef FLASH_DIRECT
-#include <latch>
-#endif
 
 using namespace flash;
 using Clock = std::chrono::steady_clock;
@@ -18,7 +15,6 @@ struct Answer {
     std::exception_ptr error;
 };
 
-#ifndef FLASH_DIRECT
 // The CLI submits all requests in a group, then joins once. The scope owns
 // each connected operation, including during partial submission failure.
 void submit(Engine& engine, std::vector<Request>& requests, std::vector<Answer>& answers) {
@@ -39,37 +35,6 @@ void submit(Engine& engine, std::vector<Request>& requests, std::vector<Answer>&
     ex::sync_wait(scope.join());
     if (failed) std::rethrow_exception(failed);
 }
-#else
-// Dependency-free control used only by the Makefile's direct build.
-struct Receiver {
-    Answer& out;
-    std::latch& done;
-    void set_value(Tokens ids) noexcept {
-        out.tokens = std::move(ids);
-        done.count_down();
-    }
-    void set_error(std::exception_ptr e) noexcept {
-        out.error = e;
-        done.count_down();
-    }
-    void set_stopped() noexcept { done.count_down(); }
-};
-void submit(Engine& engine, std::vector<Request>& requests, std::vector<Answer>& answers) {
-    std::latch done(requests.size());
-    using Op = decltype(ex::connect(engine.generate({}), Receiver{answers[0], done}));
-    std::vector<std::unique_ptr<Op>> ops;
-    ops.reserve(requests.size());
-    for (size_t i = 0; i < requests.size(); ++i)
-        ops.emplace_back(
-            new Op(ex::connect(engine.generate(std::move(requests[i])), Receiver{answers[i], done})));
-    {
-        Engine::Group group(engine);
-        for (auto& op : ops)
-            ex::start(*op);
-    }
-    done.wait();
-}
-#endif
 
 void run(Engine& engine, std::vector<Request>& requests) {
     std::vector<Answer> answers(requests.size());

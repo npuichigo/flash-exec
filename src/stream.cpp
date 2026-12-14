@@ -66,9 +66,7 @@ struct Mailbox {
 };
 
 struct Result {
-#ifndef FLASH_DIRECT
     using receiver_concept = ex::receiver_tag;
-#endif
     Mailbox* box;
     int id;
     Tokens* pending;

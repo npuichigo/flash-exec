@@ -26,9 +26,7 @@ struct Result {
     std::exception_ptr error;
 };
 struct Receiver {
-#ifndef FLASH_DIRECT
     using receiver_concept = ex::receiver_tag;
-#endif
     Result& result;
     void set_value(ops::Submitted) noexcept { ++result.completed; }
     void set_error(std::exception_ptr e) noexcept {
@@ -86,10 +84,8 @@ int main() {
     } catch (const std::runtime_error& e) {
         assert(std::string(e.what()) == "launch failed" && step == 2);
     }
-#ifndef FLASH_DIRECT
     auto once = ex::sync_wait(ops::Submission{bind_ops(log, qwen, 1, 1, sample())} |
                               ex::then([](ops::Submitted) { return 1; }));
     assert(once && std::get<0>(*once) == 1 && log.calls.size() == 231);
-#endif
     std::cout << "operator tests passed\n";
 }
