@@ -1,0 +1,80 @@
+"""Combine repeated measurements within each GSM8K report. Write CSV to stdout."""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+from statistics import mean
+import sys
+
+# Draft and overlap settings are deliberate variables. Keep the requests,
+# stopping rules, client concurrency and warmup policy fixed.
+COMMON = ("data_sha256", "workload_sha256", "input_tokens", "stop_ids", "max_tokens")
+CLIENT = ("model", "dtype", "slots", "clients", "context", "rows", "temperature",
+          "sampling", "seed", "thinking", "stream_interval", "prefix_cache", "warmup",
+          "warmup_questions", "warmup_cap")
+
+
+def summarize(report):
+    runs = report["runs"]
+    policies = report.get("policies", ["continuous"] * len(runs))
+    if not runs or len(runs) != len(policies) or set(policies) - {"continuous", "waves"}:
+        raise ValueError("missing runs or invalid policies")
+    requests = runs[0]["requests"]
+    for run in runs:
+        sec = run["seconds"]
+        if (requests < 1 or run["requests"] != requests or
+                not 0 <= run["strict_hits"] <= requests or not 0 < sec < math.inf or
+                not requests <= run["output_tokens"] <= requests * report["max_tokens"] or
+                not 0 <= run["ttft_p95_ms"] <= run["latency_p95_ms"] < math.inf):
+            raise ValueError("invalid run totals")
+    for policy in dict.fromkeys(policies):
+        group = [run for run, label in zip(runs, policies) if label == policy]
+        hits = [r["strict_hits"] for r in group]
+        seconds = sum(r["seconds"] for r in group)
+        tokens = sum(r["output_tokens"] for r in group)
+        yield dict(policy=policy, repeats=len(group), questions=requests, min_correct=min(hits),
+                   max_correct=max(hits), seconds=seconds / len(group), correct_s=sum(hits) / seconds,
+                   output_tokens_s=tokens / seconds,
+                   mean_ttft_p95_ms=mean(r["ttft_p95_ms"] for r in group),
+                   mean_latency_p95_ms=mean(r["latency_p95_ms"] for r in group))
+
+
+def compare(reports):
+    baseline = None
+    for source, report in reports:
+        native = report["engine"] == "native"
+        fields = COMMON if native else COMMON + CLIENT
+        signature = {k: report[k] for k in fields}
+        if native:
+            signature.update({k: report.get(k) for k in ("model", "slots", "context", "rows")})
+        signature.update(native=native, qwen35=report.get("qwen35", False),
+                         warmup_per_policy=report.get("warmup_per_policy", 0))
+        for totals in summarize(report):
+            signature["requests"] = totals["questions"]
+            if baseline is None:
+                baseline = signature.copy()
+            if signature != baseline:
+                diff = [k for k in signature.keys() | baseline.keys()
+                        if signature.get(k) != baseline.get(k)]
+                raise ValueError(f"{source}: different workload or client settings {sorted(diff)}")
+            yield dict(source=source, engine=report["engine"],
+                       draft_tokens=report.get("draft_tokens", ""),
+                       draft_vocab=report["draft_vocab"] if report.get("draft_tokens") else "",
+                       **totals)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paths", nargs="+", type=Path)
+    args = parser.parse_args()
+    # Validate all inputs before writing any rows.
+    rows = list(compare((p.stem, json.loads(p.read_text())) for p in args.paths))
+    writer = csv.DictWriter(sys.stdout, rows[0].keys(), lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()})
+
+
+if __name__ == "__main__":
+    main()

@@ -38,6 +38,7 @@ struct Schedule {
     bool callback = false;
     int round = 0;
     bool refill = false, waves = false;
+    int draft_vocab = 0;
 };
 
 Schedule read_arrivals(const char* path, bool callback, size_t count) {
@@ -112,7 +113,9 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
     if (warm) return;
     std::cout << std::setprecision(12) << "{\"seconds\":" << seconds
               << ",\"requests\":" << answers.size() << ",\"output_tokens\":" << tokens
-              << ",\"slots\":" << limits.slots << ",\"mode\":\""
+              << ",\"slots\":" << limits.slots << ",\"context\":" << limits.context
+              << ",\"rows\":" << limits.rows << ",\"max_tokens\":" << cap
+              << ",\"draft_vocab\":" << schedule.draft_vocab << ",\"mode\":\""
               << (schedule.waves      ? "waves"
                   : sender_bytes      ? "continuous"
                   : schedule.callback ? "callback"
@@ -180,10 +183,11 @@ int main(int argc, char** argv) try {
     const char* model = argv[pos];
     const int cap = argc - pos > 2 ? bench::integer(argv[pos + 2]) : 512;
     if (cap > limits.context) throw std::invalid_argument("output exceeds context");
-    auto run = [&](std::unique_ptr<Runner> gpu, int vocab, Tokens stops) {
+    auto run = [&](std::unique_ptr<Runner> gpu, int vocab, Tokens stops, int draft = 0) {
         auto prompts = bench::prompts(argv[pos + 1], vocab, limits.context + 1 - cap);
         auto schedule = read_arrivals(trace, callback, prompts.size());
         schedule.refill = refill;
+        schedule.draft_vocab = draft;
         bench::Admissions events(*gpu, prompts.size(), limits.slots);
         Runner& runner = trace || refill ? static_cast<Runner&>(events) : *gpu;
         Engine engine(runner, limits, vocab);
@@ -216,7 +220,7 @@ int main(int argc, char** argv) try {
         qwen35::Options opts;
         opts.mtp = draft != 0;
         if (opts.mtp) opts.draft_vocab = draft;
-        run(qwen35::make_runner(model, limits, opts), qwen35::vocabulary_size, {248046, 248044});
+        run(qwen35::make_runner(model, limits, opts), qwen35::vocabulary_size, {248046, 248044}, draft);
 #else
         throw std::runtime_error("Qwen3.5 requires a CUDA build with FLASH_EXEC_BUILD_QWEN35");
 #endif

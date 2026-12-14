@@ -30,10 +30,15 @@ def leases(meta, rows):
 
 
 def records(stream, n, cap):
+    settings = None
     for line in stream:
         meta = json.loads(line)
         if meta["requests"] != n or meta["mode"] not in ("continuous", "waves"):
             raise ValueError("expected a closed-loop replay of exactly the supplied workload")
+        current = tuple(meta.get(k) for k in ("slots", "context", "rows", "draft_vocab", "max_tokens"))
+        if meta.get("max_tokens", cap) != cap or (settings is not None and settings != current):
+            raise ValueError("different token limit or mixed replay settings")
+        settings = current
         rows = [json.loads(stream.readline()) for _ in range(n)]
         ids = np.full((n, cap), -1, dtype=np.int32)
         us = np.full((n, cap + 2), -1, dtype=np.int64)
@@ -56,13 +61,19 @@ def run(args):
     tok, prompts, stops, gold = prepare(args)
     if supplied != prompts:
         raise ValueError("prompt file differs from the tokenized questions")
-    report = dict(engine="native", qwen35=args.qwen35, data_sha256=DATA_SHA256,
+    report = dict(engine="native", model=args.model.name, qwen35=args.qwen35, data_sha256=DATA_SHA256,
                   workload_sha256=sha256(json.dumps(prompts).encode()).hexdigest(),
                   input_tokens=sum(map(len, prompts)), max_tokens=args.max_tokens,
                   stop_ids=stops, policies=[], runs=[], leases=[])
     raw = dict(gold=gold)
     with args.input.open() as f:
         for i, (meta, ids, us, usage) in enumerate(records(f, len(prompts), args.max_tokens)):
+            if i == 0:
+                report.update({k: meta[k] for k in ("slots", "context", "rows", "draft_vocab") if k in meta})
+                if "draft_vocab" in meta:
+                    report["draft_tokens"] = int(meta["draft_vocab"] > 0)
+                    if report["draft_tokens"] and not args.qwen35:
+                        raise ValueError("a speculative replay requires --qwen35")
             pred = grade(tok, ids)
             scores = metrics(meta["seconds"], ids, us, pred, gold, stops)
             report["runs"].append(scores)
