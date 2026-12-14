@@ -1,0 +1,90 @@
+{
+  "engine": "native",
+  "model": "weights",
+  "qwen35": true,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "workload_sha256": "6a939af8ddc37da0c4ca0924cb1bb3b6f97e05425b22e892bbd7bae8ba89b657",
+  "input_tokens": 138788,
+  "max_tokens": 512,
+  "stop_ids": [
+    248046,
+    248044
+  ],
+  "policies": [
+    "continuous",
+    "continuous",
+    "continuous"
+  ],
+  "runs": [
+    {
+      "seconds": 43.144582594,
+      "requests": 1319,
+      "strict_hits": 674,
+      "last_number_hits": 682,
+      "strict_answers": 1174,
+      "stopped": 1248,
+      "output_tokens": 268727,
+      "output_tokens_s": 6228.522420271859,
+      "questions_s": 30.57162500358573,
+      "correct_s": 15.62189177590355,
+      "ttft_p95_ms": 16.3861,
+      "itl_p95_ms": 2.106,
+      "latency_p95_ms": 617.2484,
+      "completion_sha256": "2115a086b6fb63112111c7a5f8ab756f806f6e743baae971778e3025232c40bc"
+    },
+    {
+      "seconds": 41.826614466,
+      "requests": 1319,
+      "strict_hits": 674,
+      "last_number_hits": 682,
+      "strict_answers": 1174,
+      "stopped": 1248,
+      "output_tokens": 268727,
+      "output_tokens_s": 6424.784875152702,
+      "questions_s": 31.534945317464985,
+      "correct_s": 16.1141418832232,
+      "ttft_p95_ms": 12.0059,
+      "itl_p95_ms": 2.091,
+      "latency_p95_ms": 607.8464999999999,
+      "completion_sha256": "2115a086b6fb63112111c7a5f8ab756f806f6e743baae971778e3025232c40bc"
+    },
+    {
+      "seconds": 41.9394609,
+      "requests": 1319,
+      "strict_hits": 674,
+      "last_number_hits": 682,
+      "strict_answers": 1174,
+      "stopped": 1248,
+      "output_tokens": 268727,
+      "output_tokens_s": 6407.497717740096,
+      "questions_s": 31.450094295322714,
+      "correct_s": 16.070783589876807,
+      "ttft_p95_ms": 12.067099999999998,
+      "itl_p95_ms": 2.1,
+      "latency_p95_ms": 613.3933999999998,
+      "completion_sha256": "2115a086b6fb63112111c7a5f8ab756f806f6e743baae971778e3025232c40bc"
+    }
+  ],
+  "leases": [
+    null,
+    null,
+    null
+  ],
+  "slots": 8,
+  "clients": 8,
+  "dynamic_clients": true,
+  "context": 1020,
+  "rows": 1024,
+  "draft_vocab": 248320,
+  "warmup": 2,
+  "warmup_questions": 8,
+  "warmup_cap": 512,
+  "repeat": 3,
+  "poll_us": 0,
+  "draft_tokens": 1,
+  "cpu_seconds": [
+    43.09227,
+    41.865962,
+    41.982719
+  ]
+}
