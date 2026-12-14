@@ -110,6 +110,10 @@ if(FLASH_EXEC_BUILD_EXAMPLES)
 endif()
 
 if(FLASH_EXEC_BUILD_BENCHMARKS)
+  if(UNIX)
+    add_executable(bench-allocations benchmarks/allocations.cpp)
+    target_link_libraries(bench-allocations PRIVATE FlashExec::engine)
+  endif()
   add_executable(bench-replay benchmarks/replay.cpp)
   target_link_libraries(bench-replay PRIVATE FlashExec::qwen)
   add_executable(bench-stream benchmarks/streaming.cpp)
@@ -140,7 +144,7 @@ if(FLASH_EXEC_BUILD_TESTS)
       set_tests_properties(sampling PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
     endif()
   endif()
-  foreach(name IN ITEMS continuous engine frames operators readback scheduler token_stream trace verification)
+  foreach(name IN ITEMS arrivals continuous engine frames operators readback scheduler token_stream trace verification)
     add_executable(test-${name} tests/${name}.cpp)
     target_link_libraries(test-${name} PRIVATE FlashExec::engine)
     # These tests use assertions, including in Release builds.
@@ -165,7 +169,11 @@ if(FLASH_EXEC_BUILD_TESTS)
           "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 1)
         add_test(NAME replay-qwen35 COMMAND bench-replay --qwen35 "${FLASH_EXEC_TEST_QWEN35}"
           "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
-        set_tests_properties(bench-verify replay-qwen35 PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+        add_test(NAME arrivals-qwen35 COMMAND bench-replay --arrivals
+          "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/arrivals.us" --qwen35
+          "${FLASH_EXEC_TEST_QWEN35}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
+        set_tests_properties(bench-verify replay-qwen35 arrivals-qwen35
+          PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
       endif()
       if(TARGET flash_stream)
         find_package(Python3 3.10 QUIET COMPONENTS Interpreter)

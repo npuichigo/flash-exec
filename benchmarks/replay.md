@@ -38,3 +38,39 @@ The input contains one tokenized prompt per line, with decimal IDs separated by 
 The harness uses eight clients, 1,020 positions per slot and a 1,024-row budget. Greedy answers include the matching stop ID. The first eight prompts run for up to 64 tokens as a warmup. The measured run starts with the first prompt again and ends at sender completion. It excludes I/O, tokenization, model loading, warmup and final engine shutdown.
 
 The first JSON line gives elapsed seconds, total tokens, request count, slot count and the size of the lazy sender object. That size excludes the connected operation and all referenced buffers. Each subsequent line is a reply in input order. The request start, individual token deliveries and completion use microseconds since the beginning of the measured run. The first request may start after time zero.
+
+## Independent arrivals
+
+When the next request comes from another asynchronous operation, `let_value` links the two. The timer here simulates a network arrival. A real transport can provide the incoming sender. Each request has its own operation state and error handler.
+
+```cpp
+auto incoming = exec::schedule_at(clock, deadline);
+auto submit = [worker, request = std::move(request)]() mutable {
+    return worker.generate(std::move(request));
+};
+auto work = std::move(incoming)
+          | stdexec::let_value(std::move(submit))
+          | stdexec::then(on_reply)
+          | stdexec::upon_error(on_failure);
+stdexec::spawn(std::move(work), requests.get_token());
+```
+
+If a handler already has a request, it can start with `worker.generate(std::move(request))`. Here `worker` is `engine.get_scheduler()`, the handlers complete without throwing, and `requests` is a `stdexec::simple_counting_scope`. The owner joins the scope after accepting the last arrival. Production handlers should handle stopped requests and respect their transport's backpressure. Hand blocking I/O off the engine thread.
+
+The [timed C++ client](arrivals.hpp) also implements a callback control. It starts separate operations for the timer and reply. The control closes the incoming scope before joining the replies. Composition lets a single scope cover both lifetimes. The two paths use the same stdexec timer and the same inference engine.
+
+```sh
+build/bench-replay --arrivals benchmarks/arrivals.us --qwen35 \
+  qwen35.fxq benchmarks/qwen35.ids 128 > staggered.jsonl
+
+build/bench-replay --compare-arrivals benchmarks/arrivals.us 32 --qwen35 \
+  qwen35.fxq benchmarks/qwen35.ids 128 > paired.jsonl
+```
+
+Provide one nondecreasing integer offset in microseconds per prompt. Zero marks the trace origin. The example has 16 distinct arrival times. The client starts every request independently of earlier completions. Eight is the number of physical slots. A lone request can start immediately, and excess requests wait in the engine queue. The benchmark reports failures if the queue limit is exceeded. It does not silently retry the load.
+
+* `--arrivals FILE` runs the composed path once. `--callback-arrivals FILE` runs the callback control once. New shapes can incur CUDA graph capture.
+* `--compare-arrivals FILE PAIRS` first runs two unmeasured pairs of the actual trace, then reverses order each round. Both paths share the model and CUDA graph cache. Each run has its own summary line followed by one line per prompt. Elapsed time runs from trace origin through the final reply.
+* `due_us` is the offered arrival. `start_us` records actual dispatch. `admit_us` records a successful reservation of `slot` on the engine thread. Subtract dispatch from admission for queue time and subtract arrival from the first token timestamp for user-visible time to first token in this in-process benchmark.
+
+On POSIX systems, build and run `bench-allocations` to count host C++ allocations for both paths. This executable replaces global allocation functions locally and uses a deterministic CPU runner, four output tokens and 80 µs between arrivals. Reported bytes sum requests to the allocator. They do not measure peak memory. One application that starts one operation per arrival has different allocation behavior from one that preallocates or pools all of its operations.

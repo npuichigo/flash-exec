@@ -1,8 +1,10 @@
-// Replay already tokenized requests through a fixed number of concurrent clients.
+// Replay a closed workload or an independent trace of arrival timestamps.
 // File I/O, model loading and warmup are outside the timed interval.
 #include "flash/continuous.hpp"
 #include "flash/inference.hpp"
 #include "prompts.hpp"
+#include "admissions.hpp"
+#include "arrivals.hpp"
 #include <chrono>
 #include <iomanip>
 #include <iostream>
@@ -15,7 +17,8 @@ constexpr Limits limits{8, 1020, 1024};
 struct Answer {
     Tokens ids;
     std::vector<long long> times;
-    long long begin, end;
+    long long begin{}, end{};
+    size_t order{};
 };
 
 void print_array(const auto& values) {
@@ -29,7 +32,26 @@ void print_array(const auto& values) {
     std::cout << ']';
 }
 
-void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Tokens& stops, bool warm) {
+struct Schedule {
+    std::vector<int> offsets;
+    bool callback = false;
+    int round = 0;
+};
+
+Schedule read_arrivals(const char* path, bool callback, size_t count) {
+    Schedule result{{}, callback};
+    if (!path) return result;
+    std::ifstream file(path);
+    for (std::string token; file >> token;)
+        result.offsets.push_back(bench::integer(token, 0));
+    if (file.bad() || result.offsets.size() != count ||
+        !std::is_sorted(result.offsets.begin(), result.offsets.end()))
+        throw std::invalid_argument("need one nondecreasing microsecond offset per prompt");
+    return result;
+}
+
+void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Tokens& stops, bool warm,
+            const Schedule& schedule = {}, const bench::Admissions* meter = nullptr) {
     std::vector<Answer> answers(prompts.size());
     for (auto& answer : answers)
         answer.times.reserve(cap);
@@ -37,21 +59,38 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
     auto now = [&] {
         return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
     };
-    auto requests = generate_n<limits.slots>(
-        engine.get_scheduler(), prompts.size(),
-        [&](size_t i) {
-            answers[i].begin = now();
-            return Request{prompts[i], cap, -1, {}, [&, i](int) {answers[i].times.push_back(now()); },
-                           stops};
-        },
-        [&](size_t i, Tokens ids) {
-            answers[i].end = now();
-            answers[i].ids = std::move(ids);
-        });
-    start = Clock::now();
-    auto result = ex::sync_wait(std::move(requests));
-    auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
-    if (!result) throw std::runtime_error("stopped");
+    size_t submitted = 0;
+    auto make = [&](size_t i) {
+        auto& a = answers[i];
+        a.order = submitted++;
+        a.begin = now();
+        auto token = [&, i](int) { answers[i].times.push_back(now()); };
+        return Request{prompts[i], cap, -1, {}, token, stops};
+    };
+    auto consume = [&](size_t i, Tokens ids) {
+        answers[i].end = now();
+        answers[i].ids = std::move(ids);
+    };
+    size_t sender_bytes = 0;
+    double seconds = 0;
+    if (schedule.offsets.empty()) {
+        auto requests = generate_n<limits.slots>(engine.get_scheduler(), prompts.size(), make, consume);
+        sender_bytes = sizeof(requests);
+        start = Clock::now();
+        if (!ex::sync_wait(std::move(requests))) throw std::runtime_error("stopped");
+        seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    } else {
+        exec::timed_thread_context timer;
+        // Give the timer queue time to arm before the first arrival. Record
+        // actual dispatch separately so late submissions remain visible.
+        start = Clock::now() + std::chrono::milliseconds(25);
+        bench::online(engine.get_scheduler(), timer.get_scheduler(), start, schedule.offsets,
+                      schedule.callback, make, consume);
+        const auto finished = std::max_element(answers.begin(), answers.end(), [](auto& a, auto& b) {
+                                  return a.end < b.end;
+                              })->end;
+        seconds = finished * 1e-6;
+    }
     size_t tokens = 0;
     for (auto& answer : answers) {
         auto& ids = answer.ids;
@@ -63,9 +102,28 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
     if (warm) return;
     std::cout << std::setprecision(12) << "{\"seconds\":" << seconds
               << ",\"requests\":" << answers.size() << ",\"output_tokens\":" << tokens
-              << ",\"slots\":" << limits.slots << ",\"sender_bytes\":" << sizeof(requests) << "}\n";
-    for (auto& a : answers) {
-        std::cout << "{\"start_us\":" << a.begin << ",\"end_us\":" << a.end << ",\"ids\":";
+              << ",\"slots\":" << limits.slots << ",\"mode\":\""
+              << (sender_bytes        ? "continuous"
+                  : schedule.callback ? "callback"
+                                      : "composed")
+              << "\"";
+    if (sender_bytes)
+        std::cout << ",\"sender_bytes\":" << sender_bytes;
+    else
+        std::cout << ",\"round\":" << schedule.round;
+    std::cout << "}\n";
+    for (size_t i = 0; i < answers.size(); ++i) {
+        auto& a = answers[i];
+        std::cout << "{";
+        if (!schedule.offsets.empty()) {
+            auto [time, slot] = meter->admitted.at(a.order);
+            auto admit = std::chrono::duration_cast<std::chrono::microseconds>(time - start).count();
+            if (admit < a.begin || admit > a.times.front())
+                throw std::logic_error("invalid admission order");
+            std::cout << "\"due_us\":" << schedule.offsets[i] << ",\"admit_us\":" << admit
+                      << ",\"slot\":" << slot << ',';
+        }
+        std::cout << "\"start_us\":" << a.begin << ",\"end_us\":" << a.end << ",\"ids\":";
         print_array(a.ids);
         std::cout << ",\"at_us\":";
         print_array(a.times);
@@ -77,21 +135,52 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
 
 int main(int argc, char** argv) try {
     int pos = 1;
+    const char* trace = nullptr;
+    int pairs = 0;
+    if (pos + 2 < argc && std::string_view(argv[pos]) == "--compare-arrivals") {
+        trace = argv[pos + 1];
+        pairs = bench::integer(argv[pos + 2]);
+        pos += 3;
+    }
+    bool callback = pos < argc && std::string_view(argv[pos]) == "--callback-arrivals";
+    if (!trace && pos + 1 < argc && (callback || std::string_view(argv[pos]) == "--arrivals")) {
+        trace = argv[pos + 1];
+        pos += 2;
+    }
     bool q35 = pos < argc && std::string_view(argv[pos]) == "--qwen35";
     if (q35) ++pos;
     if (argc - pos < 2 || argc - pos > (q35 ? 4 : 3)) {
-        std::cerr
-            << "usage: bench-replay [--qwen35] MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";
+        std::cerr << "usage: bench-replay [--arrivals FILE | --callback-arrivals FILE | "
+                     "--compare-arrivals FILE PAIRS] [--qwen35] "
+                     "MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";
         return 2;
     }
     const char* model = argv[pos];
     const int cap = argc - pos > 2 ? bench::integer(argv[pos + 2]) : 512;
     if (cap > limits.context) throw std::invalid_argument("output exceeds context");
-    auto run = [&](Engine engine, int vocab, Tokens stops) {
+    auto run = [&](std::unique_ptr<Runner> gpu, int vocab, Tokens stops) {
         auto prompts = bench::prompts(argv[pos + 1], vocab, limits.context + 1 - cap);
+        auto schedule = read_arrivals(trace, callback, prompts.size());
+        bench::Admissions events(*gpu, prompts.size());
+        Runner& runner = trace ? static_cast<Runner&>(events) : *gpu;
+        Engine engine(runner, limits, vocab);
         auto warm = std::span(prompts).first(std::min(prompts.size(), size_t(limits.slots)));
         replay(engine, warm, std::min(cap, 64), stops, true);
-        replay(engine, prompts, cap, stops, false);
+        if (!pairs) {
+            events.admitted.clear();
+            replay(engine, prompts, cap, stops, false, schedule, &events);
+            return;
+        }
+        // Exercise the actual shape distribution before timing. Reverse
+        // the order of the two paths every round on this same engine.
+        for (int round = -2; round < pairs; ++round) {
+            for (int which = 0; which < 2; ++which) {
+                schedule.round = round;
+                schedule.callback = (round % 2 != 0) != bool(which);
+                events.admitted.clear();
+                replay(engine, prompts, cap, stops, round < 0, schedule, &events);
+            }
+        }
     };
     if (q35) {
 #ifdef FLASH_EXEC_QWEN35
@@ -99,12 +188,12 @@ int main(int argc, char** argv) try {
         qwen35::Options opts;
         opts.mtp = draft != 0;
         if (opts.mtp) opts.draft_vocab = draft;
-        run(qwen35::load(model, limits, opts), qwen35::vocabulary_size, {248046, 248044});
+        run(qwen35::make_runner(model, limits, opts), qwen35::vocabulary_size, {248046, 248044});
 #else
         throw std::runtime_error("Qwen3.5 requires a CUDA build with FLASH_EXEC_BUILD_QWEN35");
 #endif
     } else {
-        run(qwen::load(model, limits), 151936, {151645, 151643});
+        run(qwen::make_runner(qwen::Weights(model), limits), 151936, {151645, 151643});
     }
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
