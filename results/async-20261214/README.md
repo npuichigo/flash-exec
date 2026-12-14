@@ -11,6 +11,7 @@ change one part of that design at a time where possible.
 | Arrival | [One operation per arrival](online/README.md) | Composing the timer and generation saved one C++ allocation per request against separate operations. |
 | Admission | [Start on the engine worker](admission/README.md) | One scheduler transfer added about 0.5 µs to a two-token request. |
 | Decode | [Sender window vs direct FIFO](pipeline/README.md) | The paired intervals included zero. Two frames saved about 1.7 ms on eight 128-token replies. |
+| Continuous batching | [Swap the frame queue](window/README.md) | The sender window and direct FIFO differed by 0.024% in time per token over 32 pairs of full GSM8K passes. |
 | Readback | [Deliver tokens to C++](streaming/README.md) | Resuming on the caller added about 14 µs to the short reply relative to a callback. |
 | Idle time | [Wait between missed device polls](progress/README.md) | A 50 µs wait reduced process CPU usage by 71–88% with 0.3–1.7% lower correct answers/s. |
 | Slot reuse | [Publish and join MTP completions](verification/README.md) | Waiting for possible EOS avoided one target launch in the short batch. A manual join gave similar times. |
