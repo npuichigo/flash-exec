@@ -1,0 +1,124 @@
+"""Turn checked H100 reports into an offline, interactive comparison."""
+import argparse
+import csv
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+SERVING = "serving-20261214"
+FIXED = "fixed-20261214"
+OFFLINE = "offline-20261214"
+WORKER = "async-20261214/progress"
+JOINT = "async-20261214/diffusion"
+NAMES = dict(flash="Flash Exec", sglang="SGLang", vllm="vLLM", nano="Nano-vLLM", mini="Mini-SGLang",
+             base="Base", xqa="XQA", tune="GEMM search", both="XQA + GEMM search")
+PLACEMENTS = {"plain": "Shared streams", "0": "Full green contexts",
+              "h48": "84 / 48 SMs", "h56": "76 / 56 SMs"}
+SCHEDULES = dict(live_join="Live join", live_gate="Live, image after token 1", streams_after="Two graphs",
+                 window_5="Five-step windows", fork_consumer="One graph", loop_inline="Device loops")
+
+
+def rows(folder):
+    study = ROOT / folder
+    data = subprocess.check_output([sys.executable, "-B", study / "summary.py"], text=True)
+    if data != (study / "summary.csv").read_text():
+        raise ValueError(f"stale summary in {folder}")
+    return csv.DictReader(io.StringIO(data))
+
+
+def model(s):
+    return s.replace("qwen", "Qwen").replace("b", "B")
+
+
+def timing(r):
+    return dict(tokens=float(r["output_tokens_s"]), first=float(r["mean_ttft_p95_ms"]),
+                last=float(r["mean_latency_p95_ms"]))
+
+
+def scores(r):
+    return dict(**timing(r), good=float(r["correct_s"]), low=int(r["min_correct"]),
+                high=int(r["max_correct"]))
+
+
+def serving():
+    with (ROOT / SERVING / "outcomes.tsv").open() as f:
+        flags = {(r["report"], int(r["pass"])): r["strict"] for r in csv.DictReader(f, delimiter="\t")}
+    for r in rows(SERVING):
+        family, suite = r["suite"].split("/")
+        mode, _, n = suite.partition("-")
+        if mode not in ("release", "scale", "rate", "wide", "load", "tune", "readback"):
+            continue
+        case = r["case"]
+        engine, _, draft = case.partition("-")
+        path = f"{r['suite']}/{case}"
+        passes = int(r["passes"])
+        orders = (".a", ".b") if mode in ("release", "readback") else ("",)
+        results = [flags[path + order, i] for order in orders for i in range(passes // len(orders))]
+        if len(results) != passes:
+            raise ValueError(f"incomplete pass data for {path}")
+        data = dict(model=model(family), passes=passes, flags=results, **scores(r))
+        if mode == "readback":
+            label = ("Copy stream" if case.startswith("copy") else "Compute stream")
+            yield dict(**data, mode=mode, label=f"{label} · depth {case[-1]}", engine="flash")
+            continue
+        if mode == "release":
+            yield dict(**data, mode=mode, label=NAMES[engine], engine=engine, clients=64)
+            continue
+        label = NAMES[engine]
+        if draft:
+            length = draft.removesuffix("s")
+            tag = "AR" if length == "0" else f"K={length}"
+            label += " · " + tag + (" short" if draft.endswith("s") else "")
+        data.update(engine=engine, label=label)
+        if mode in ("rate", "wide"):
+            clients = 8 if family == "qwen3.5-0.8b" else 128 if mode == "wide" else 64
+            yield dict(**data, mode="rate", clients=clients, rate=int(n),
+                       queue=float(r["mean_dispatch_p95_ms"]))
+        else:
+            yield dict(**data, mode=mode, clients=int(n))
+
+
+def observations():
+    yield from serving()
+    for r in rows(FIXED):
+        yield dict(model=r["model"], mode="fixed", clients=int(r["clients"]), passes=int(r["passes"]),
+                   shape=f"{r['inputs']} × {r['outputs']}", label=NAMES[r["engine"]], engine=r["engine"],
+                   **timing(r))
+    for r in rows(OFFLINE):
+        shape = {"providers": "Mixed · kernels", "mixed": "Mixed · 256"}.get(
+            r["suite"], r["shape"].replace("x", " × "))
+        yield dict(model=r["model"], mode="offline", passes=int(r["passes"]), shape=shape,
+                   engine=r["case"] if r["case"] in ("vllm", "sglang", "nano", "mini") else "flash",
+                   label=NAMES[r["case"]], tokens=float(r["output_tokens_s"]), batch=float(r["median_ms"]))
+    for r in rows(WORKER):
+        yield dict(model=model(r["model"]), mode="worker", clients=int(r["clients"]),
+                   passes=int(r["repeats"]), engine="flash", cores=float(r["cpu_cores"]),
+                   label="Active polling" if r["poll_us"] == "0" else r["poll_us"] + " µs wait",
+                   **scores(r))
+    for r in rows(JOINT):
+        if r["study"] == "placement" and r["case"] in SCHEDULES:
+            yield dict(mode="joint", inputs=int(r["inputs"]), schedule=SCHEDULES[r["case"]],
+                       engine=r["placement"], label=PLACEMENTS[r["placement"]], passes=int(r["runs"]),
+                       total=float(r["total_ms"]), start=float(r["host_first_ms"]),
+                       gap=float(r["host_itl_p95_ms"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-o", "--output", type=Path, default=Path("flash-exec-h100.html"))
+    args = parser.parse_args()
+    data = list(observations())
+    # The script element is inert. Escape '<' so even a data string cannot close it.
+    payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
+    template = Path(__file__).with_suffix(".html.in").read_text()
+    if template.count("@DATA@") != 1:
+        raise ValueError("invalid HTML template")
+    args.output.write_text(template.replace("@DATA@", payload), encoding="utf-8")
+    print(f"{len(data)} configurations in {args.output}")
+
+
+if __name__ == "__main__":
+    main()

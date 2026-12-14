@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Flash Exec · H100 comparison</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #091723; --panel: #0d1f2d; --text: #f2f8fb; --muted: #b1c8d3;
+  --line: #294253; --mint: #70ffd1; --amber: #ffbc7a;
+  font: 16px/1.48 system-ui, sans-serif;
+  color: var(--text); background: var(--ink);
+}
+* {box-sizing: border-box}
+body {margin: 0; background: radial-gradient(ellipse 76% 420px at 5% -80px, #12393f, transparent)}
+main {max-width: 1100px; margin: auto; padding: 32px 36px}
+header, .title, .mark, .pair, .chart-head {display: flex; align-items: center; gap: .6rem; flex-wrap: wrap}
+header, .title, .chart-head {justify-content: space-between}
+header {margin-bottom: 1.7rem}
+.mark {font-weight: 740; letter-spacing: -.04em; font-size: 1.2rem}
+.kicker, label, small, th {font-weight: 550; color: var(--muted); font-size: .83rem}
+.kicker, label, .direction {font: 600 .74rem/1.5 ui-monospace, monospace; letter-spacing: .05em; text-transform: uppercase}
+.kicker {color: var(--mint)}
+h1, h2, p {margin: 0}
+h1 {font-size: clamp(1.85rem,4.6vw,2.9rem); line-height: 1.12; letter-spacing: -.05em}
+h2 {font-size: 1.23rem; letter-spacing: -.02em}
+p {color: var(--muted); max-width: 86ch; font-size: .94rem}
+nav {display: flex; gap: .4rem; margin: 1.55rem 0 1.1rem; flex-wrap: wrap}
+button, select {font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 8px}
+button {font-size: .86rem; padding: .51rem .56rem; background: transparent; color: var(--muted); font-weight: 600}
+select {padding: .52rem .62rem; display: block; font-size: .96rem; background: #102737; width: 100%; color: var(--text);
+        letter-spacing: normal; text-transform: none; margin-top: .28rem; font-family: system-ui,sans-serif}
+button[aria-pressed="true"] {background: var(--mint); border-color: var(--mint); color: #082229}
+button:hover, select:hover {border-color: var(--mint)}
+button:focus-visible, select:focus-visible, [tabindex]:focus-visible {outline: 2px solid var(--amber); outline-offset: 3px}
+#filters {display: flex; gap: .68rem; flex-wrap: wrap; margin: 1.3rem 0}
+#filters label {flex: 1 1 155px}
+#filters label:last-child {flex-grow: 1.5; flex-basis: 245px}
+.card {border: 1px solid var(--line); border-radius: 16px; padding: clamp(15px, 2.8vw, 28px); background: var(--panel)}
+.chart-head {padding-bottom: .7rem}
+.direction {color: var(--mint)}
+#plot {margin: .3rem 0 1.1rem}
+.measure {display: grid; gap: .9rem; grid-template-columns: 192px 1fr 104px; align-items: center; padding: .55rem 0}
+.name {font-size: .93rem; font-weight: 550}
+.track {background: #192f3e; border-radius: 4px; overflow: hidden}
+.bar {height: 20px; background: var(--color)}
+strong, td, .score {font-variant-numeric: tabular-nums}
+.measure strong {text-align: right; font-size: 1.17rem; letter-spacing: -.03em}
+section {margin-top: 1.75rem}
+.table {overflow: auto; margin: .75rem 0}
+table {border-collapse: collapse; width: 100%; text-align: right; white-space: nowrap; font-size: .91rem}
+th, td {padding: .52rem .78rem; border-bottom: 1px solid var(--line)}
+tr > :first-child {text-align: left; padding-left: .25rem; background: var(--ink); position: sticky; left: 0}
+td.active, th.active {color: var(--mint); font-weight: 650}
+tr:hover td {background: var(--panel)}
+.pair {margin: 1rem 0; gap: 1.5rem}
+.pair > div {flex: 1 1 310px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) 100px; gap: .6rem}
+.pair label {min-width: 0}
+#match {height: 19px; display: flex; border-radius: 5px; overflow: hidden; margin: .9rem 0}
+#legend {display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); margin-bottom: .75rem}
+.score {border-left: 3px solid var(--color); padding-left: .65rem; display: grid; color: var(--muted); font-size: .86rem}
+.score b {color: var(--text); font-size: 1.3rem}
+footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem}
+[hidden] {display: none}
+@media (max-width: 650px) {
+  main {padding: 21px 16px}
+  .measure {grid-template-columns: 1fr auto; gap: .3rem; padding: .4rem 0}
+  .track {grid-column: 1 / -1; grid-row: 2}
+  .bar {height: 13px}
+  #legend {grid-template-columns: 1fr 1fr}
+  button {font-size: .83rem; padding: .47rem .57rem}
+  .table {overflow: visible}
+  thead {position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)}
+  table, tbody {display: block}
+  tr {display: grid; gap: .5rem; grid-template-columns: repeat(2,minmax(0,1fr));
+      border-top: 1px solid var(--line); padding: .8rem 0; text-align: left; white-space: normal}
+  td {padding: 0; border: none; font-size: 1rem}
+  tr > :first-child {grid-column: 1 / -1; position: static; font-weight: 700; padding: 0}
+  td[data-label]::before {content: attr(data-label); display: block; color: var(--muted);
+                          font-size: .76rem; font-weight: 500}
+  .pair {gap: .65rem}
+  .pair > div {grid-template-columns: minmax(0,1fr) 80px}
+}
+@media (max-width: 365px) {
+  .pair select {font-size: .84rem; padding-inline: .3rem}
+}
+</style>
+<main>
+  <header>
+    <div class="mark">
+      <svg width="32" height="32" viewBox="0 0 86 86" aria-hidden="true">
+        <path d="M24 0H86L70 22H40L29 38H0Z" fill="#70ffd1"/>
+        <path d="M31 31H64L15 85L25 52H11Z" fill="#ffbc7a"/>
+      </svg>Flash Exec
+    </div>
+    <span class="kicker">H100 80 GB · BF16 · 14 Dec 2026</span>
+  </header>
+  <h1>Inference on one GPU</h1>
+  <nav aria-label="Workload" id="tabs"></nav>
+  <p id="intro"></p>
+  <div id="filters"></div>
+  <div class="card" aria-live="polite">
+    <div class="chart-head"><h2 id="heading"></h2><span class="direction" id="direction"></span></div>
+    <div id="plot"></div>
+    <p id="caption"></p>
+  </div>
+  <section>
+    <h2>Results for this workload</h2>
+    <div class="table" tabindex="0" role="region" aria-label="Measurement details">
+      <table id="table"></table>
+    </div>
+    <p id="detail"></p>
+  </section>
+  <section id="agreement">
+    <h2>Did they solve the same questions?</h2>
+    <p>Compare two engines or two passes of the same engine on all 1,319 questions.</p>
+    <div class="pair" id="choices"></div>
+    <div id="match" aria-hidden="true"></div>
+    <div id="legend"></div>
+    <p id="parse"></p>
+  </section>
+  <footer>
+    Timing starts with token IDs. Loading, warmup, HTTP, tokenization and grading are outside the clock.
+    These measurements include the engine and its client. They do not isolate a speedup from stdexec.
+    <div id="source"></div>
+  </footer>
+  <noscript>Open this local file with JavaScript enabled to explore the measurements.</noscript>
+</main>
+<script type="application/json" id="data">@DATA@</script>
+<script>
+"use strict"
+const $ = id => document.getElementById(id)
+const rows = JSON.parse($("data").textContent)
+const studies = {
+  release: ["GSM8K", ["model"], ["good","tokens","first","last"],
+    "64 clients keep one H100 busy. Each pass covers all 1,319 test questions, stopping at EOS or 512 tokens. Each engine ran three passes in each of two opposite process orders.",
+    "The same Python client receives token IDs incrementally. Thinking and prefix caching are off. A higher rate can come with a lower score."],
+  scale: ["Client count", ["model","clients"], ["good","tokens","first","last"],
+    "Each client takes a new question as soon as its answer finishes. One pass covers 1,319 problems with natural stops and a 512-token cap. The engines have 128 request slots.",
+    "This earlier sweep ran three passes at each load. The GSM8K tab shows an independent six-pass check at 64 clients."],
+  rate: ["Arrivals", ["model","clients","rate"], ["good","first","queue","last","tokens"],
+    "Each engine receives the same 1,319 scheduled arrivals. First-token and response times start at the scheduled arrival, including the wait for a free client.",
+    "Queue time measures the delay before the client could submit. These finite traces include drain time. They cannot establish a sustained service rate."],
+  load: ["MTP", ["clients"], ["good","tokens","first","last"],
+    "Qwen3.5-0.8B on 1,319 questions with 64 slots. AR decodes one token at a time. K counts draft tokens per verification. The short projection scores 32,768 draft entries.",
+    "Flash Exec verifies against all 248,320 entries in both draft modes. The same Python client times incremental output from all three engines."],
+  tune: ["Draft length", ["clients"], ["good","tokens","first","last"],
+    "A separate Qwen3.5-0.8B series varies the full-vocabulary draft length K with 64 slots and 8,192 input rows. Flash Exec supports one draft token.",
+    "The sweep compares selected lengths at each load. Check score ranges and latency before choosing a setting."],
+  fixed: ["Fixed lengths", ["model","clients","shape"], ["tokens","first","last"],
+    "Start two requests per client with equal prompt and output lengths. All engines return incremental token IDs and continue through EOS. Shape is input × output tokens per request.",
+    "Each configuration ran three times in each of two opposite process orders. These padded questions measure token delivery."],
+  offline: ["Offline", ["model","shape"], ["batch","tokens"],
+    "Submit the whole batch and measure the time until the last output ID arrives. Fixed shapes have eight requests. Mixed batches have 256 requests and varying lengths.",
+    "Rates use the median batch time. One-token results include prefill. The mixed workloads use random IDs without a semantic score."],
+  readback: ["Readback", ["model"], ["good","first","last","tokens"],
+    "Flash Exec with 64 clients. Depth two can start the next step before the host receives the current token. Copies run on either the compute stream or a dedicated stream.",
+    "All cases retain GPU token feedback, CUDA Graphs, the same model kernels and the sender window. These six-pass trials isolate two scheduling choices."],
+  worker: ["Worker CPU", ["model","clients"], ["cores","good","first","last","tokens"],
+    "A native C++ client measures Flash Exec with active polling or an interruptible 50 µs wait after a missed poll. Qwen3.5 uses one draft token.",
+    "Mean cores are total process CPU seconds divided by wall seconds. They include helper threads. The operating system may wake a thread late."],
+  joint: ["Qwen + DiT", ["inputs","schedule"], ["total","start","gap"],
+    "Generate 128 tokens for each of eight Qwen3-0.6B requests while producing one image with 25 DiT steps. Compare ordinary streams, two full-device green contexts and two fixed SM splits.",
+    "A split lists text SMs first. Live cases admit requests through the engine. The static schedules know both output lengths in advance. Device loops require distinct green contexts here."]
+}
+const metrics = {
+  good: ["Correct answers/s",2], tokens:["Output tokens/s",0], first:["First token p95 (ms)",2],
+  last:["Response p95 (ms)",2], queue:["Before dispatch p95 (ms)",2],
+  cores:["Mean CPU cores",3], batch:["Batch time (ms)",2], total:["Both done (ms)",2],
+  start:["First tokens (ms)",2], gap:["Token gap p95 (ms)",2]
+}
+const fields = {model:"Model", clients:"Clients", shape:"Input × output", rate:"Requests/s",
+                metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule"}
+const colors = {flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
+                plain:"#92b7ff", "0":"#cbabff", h48:"#ffbc7a", h56:"#70ffd1"}
+const active = {mode:"release", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
+                metric:"good", inputs:64, schedule:"One graph"}
+let selected = []
+function node(tag, text, cls) {
+  const el = document.createElement(tag)
+  if (text != null) el.textContent = text
+  if (cls) el.className = cls
+  return el
+}
+function picker(parent, title, options, value, onchange) {
+  const label = node("label", title), select = node("select")
+  options.forEach(([k,v]) => select.add(new Option(v,k)))
+  select.value = value
+  select.onchange = () => onchange(select.value)
+  label.append(select)
+  parent.append(label)
+  return select
+}
+function choose(mode) {
+  active.mode = mode
+  active.metric = studies[mode][2][0]
+  for (const button of $("tabs").children) button.setAttribute("aria-pressed", button.dataset.mode === mode)
+  $("filters").replaceChildren()
+  refresh()
+}
+function refresh(changed) {
+  const [label, dimensions, measures, about, caption] = studies[active.mode]
+  $("intro").textContent = about
+  $("caption").textContent = caption
+  selected = rows.filter(r => r.mode === active.mode)
+  $("filters").replaceChildren()
+  for (const field of [...dimensions, "metric"]) {
+    const values = field === "metric" ? measures : [...new Set(selected.map(r => r[field]))]
+    if (["clients","rate"].includes(field)) values.sort((a,b) => a-b)
+    if (!values.includes(active[field])) active[field] = values[0]
+    const options = values.map(v => [v,field === "metric" ? metrics[v][0] : v])
+    const select = picker($("filters"), fields[field], options, active[field], v => {
+      active[field] = values.find(x => String(x) === v)
+      refresh(field)
+    })
+    select.id = field
+    if (field !== "metric") selected = selected.filter(r => r[field] === active[field])
+  }
+  if (changed) $(changed).focus({preventScroll:true})
+  selected.sort((a,b) => {
+    const order = ["flash","vllm","sglang","nano","mini","plain","0","h48","h56"]
+    return order.indexOf(a.engine) - order.indexOf(b.engine) || a.label.localeCompare(b.label,"en",{numeric:true})
+  })
+  draw(measures)
+}
+function format(v, k) {
+  const digits = metrics[k][1]
+  return v.toLocaleString("en-US", {minimumFractionDigits:digits,maximumFractionDigits:digits})
+}
+function draw(measures) {
+  const k = active.metric
+  const data = selected[0]
+  const lower = !["good","tokens"].includes(k)
+  $("direction").textContent = lower ? "Lower is better ↓" : "Higher is better ↑"
+  $("heading").textContent = metrics[k][0]
+  const max = Math.max(...selected.map(r => r[k]))
+  const score = data.low !== undefined
+  const columns = ["Configuration",...measures.map(m => metrics[m][0])]
+  if (score) columns.push("Correct / 1,319")
+  const table = $("table")
+  table.replaceChildren()
+  const header = table.createTHead().insertRow()
+  columns.forEach((name,i) => header.append(node("th",name,measures[i-1] === k ? "active" : "")))
+  const tbody = table.createTBody()
+  $("plot").replaceChildren()
+  for (const r of selected) {
+    const block = node("div",null,"measure")
+    const track = node("div",null,"track")
+    const bar = node("div",null,"bar")
+    bar.style.setProperty("--color",colors[r.engine])
+    bar.style.width = (max ? 100*r[k]/max : 0) + "%"
+    track.append(bar)
+    block.append(node("span",r.label,"name"),track,node("strong",format(r[k],k)))
+    $("plot").append(block)
+    const tr = tbody.insertRow()
+    tr.append(node("td",r.label))
+    for (const m of measures) tr.append(node("td",format(r[m],m),k === m ? "active" : ""))
+    if (score) tr.append(node("td",r.low === r.high ? r.low : r.low+"–"+r.high))
+    Array.from(tr.cells).forEach((cell,i) => { if (i) cell.dataset.label = columns[i] })
+  }
+  const lines = [data.passes+" measured passes per row."]
+  if (score) lines.push("Scores give the range of strict hits. Rates use total hits or tokens divided by total time.")
+  if (data.first !== undefined) lines.push("Each p95 is the mean of the per-pass 95th percentiles.")
+  if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
+  $("detail").textContent = lines.join(" ")
+  const paths = {fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",joint:"async-20261214/diffusion"}
+  $("source").textContent = "Source · results/" + (paths[active.mode] || "serving-20261214") + "/summary.csv"
+  $("agreement").hidden = !data.flags
+  if (data.flags) {
+    const options = selected.map((r,i) => [i,r.label])
+    const second = selected.findIndex(r => r.engine !== data.engine)
+    $("choices").replaceChildren()
+    const passes = data.flags.map((_,i) => [i,i+1])
+    function side(name, initial) {
+      const group = node("div")
+      $("choices").append(group)
+      const engine = picker(group,name,options,initial,compare)
+      const pass = picker(group,"Pass "+name,passes,0,compare)
+      return () => selected[engine.value].flags[pass.value]
+    }
+    const left = side("A",0), right = side("B",second < 0 ? 1 : second)
+    function compare() {
+      const a = left(), b = right()
+      const count = [0,0,0,0]
+      for (let i=0;i<a.length;i++) count[(a[i] === "+" ? 0 : 2) + (b[i] === "+" ? 0 : 1)]++
+      $("match").replaceChildren()
+      $("legend").replaceChildren()
+      const palette = ["#70ffd1","#ffbc7a","#92b7ff","#62798b"]
+      const titles = ["Both correct","Only A correct","Only B correct","Neither correct"]
+      count.forEach((n,i) => {
+        const bar = node("div")
+        bar.style.width = 100*n/a.length+"%"
+        bar.style.background = palette[i]
+        $("match").append(bar)
+        const entry = node("div",null,"score")
+        entry.style.setProperty("--color",palette[i])
+        entry.append(node("b",n),node("span",titles[i]))
+        $("legend").append(entry)
+      })
+      const missing = flags => flags.split(".").length-1
+      $("parse").textContent = "A scored "+(count[0]+count[1])+" with "+missing(a)+" unparsed replies. B scored "+(count[0]+count[2])+" with "+missing(b)+". The grader counts unparsed replies as incorrect."
+    }
+    compare()
+  }
+}
+for (const mode of Object.keys(studies)) {
+  if (!rows.some(r => r.mode === mode)) continue
+  const button = node("button",studies[mode][0])
+  button.dataset.mode = mode
+  button.onclick = () => choose(mode)
+  $("tabs").append(button)
+}
+choose("release")
+</script>
+</html>
