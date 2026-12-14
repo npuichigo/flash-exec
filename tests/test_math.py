@@ -336,9 +336,10 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((cont["correct_s"], cont["output_tokens_s"]), (0.75, 4))
         self.assertEqual((cont["min_correct"], cont["max_correct"]), (1, 2))
         self.assertEqual((waves["repeats"], waves["correct_s"]), (1, 1))
-        timed = dict(report, poll_us=50, cpu_seconds=[.2, 1.2, .4], gpu_active_pct=[20, 40, 80])
+        timed = dict(report, depth=1, poll_us=50, cpu_seconds=[.2, 1.2, .4], gpu_active_pct=[20, 40, 80])
         a, b, c, d = compare([("original", report), ("timed", timed)])
         self.assertEqual((a["cpu_cores"], b["poll_us"]), ("", ""))
+        self.assertEqual((a["depth"], c["depth"]), ("", 1))
         self.assertEqual(c["poll_us"], 50)
         self.assertAlmostEqual(c["cpu_cores"], .15)
         self.assertAlmostEqual(d["cpu_cores"], 1.2)
@@ -361,7 +362,7 @@ class ReplayTests(unittest.TestCase):
         row = dict(ids=[51], start_us=1, at_us=[2], end_us=3)
         for change in (dict(draft_vocab=248320), dict(max_tokens=3), dict(slots=2),
                        dict(clients=2), dict(clients=1), dict(dynamic_clients=True),
-                       dict(poll_us=50), dict(cpu_seconds=1.0)):
+                       dict(depth=1), dict(poll_us=50), dict(cpu_seconds=1.0)):
             lines = [header, row, dict(header, **change), row]
             with self.assertRaises(ValueError):
                 list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
@@ -376,6 +377,11 @@ class ReplayTests(unittest.TestCase):
             return list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
 
         self.assertEqual(parse()[0][0], header)
+        for depth in (1, 2):
+            self.assertEqual(parse(depth=depth)[0][0]["depth"], depth)
+        for depth in (0, 3, True, 1.5, None):
+            with self.assertRaises(ValueError):
+                parse(depth=depth)
         for change in (dict(poll_us=-1), dict(poll_us=.5), dict(cpu_seconds=-1),
                        dict(cpu_seconds=float("nan")), dict(cpu_seconds=float("inf")),
                        dict(poll_us=True), dict(cpu_seconds="1")):

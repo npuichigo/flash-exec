@@ -71,6 +71,12 @@ arguments. Without `--clients`, the fixed eight-client sender remains
 the default. Use `--clients 8` to measure the runtime implementation on
 the same workload. The client count must fit in the slot count.
 
+Use `--depth 1` to retire the current frame before launching another.
+The default `--depth 2` lets the GPU start the next decode while the
+host handles the previous result. Both use the same GPU token feedback.
+The JSONL header and the graded report record `depth`. The comparison
+leaves this column empty for older native reports without the field.
+
 For continuous generation, `--repeat N` matches the Qwen3 streaming
 warmup by running the first slot-count prompts twice with the full
 output cap. It then runs N measured passes in the same process. The

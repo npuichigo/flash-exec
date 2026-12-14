@@ -135,7 +135,7 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
                   : schedule.callback ? "callback"
                                       : "composed")
               << "\"";
-    std::cout << ",\"poll_us\":" << limits.poll_us;
+    std::cout << ",\"poll_us\":" << limits.poll_us << ",\"depth\":" << limits.depth;
     if (sender_bytes)
         std::cout << ",\"cpu_seconds\":" << cpu_seconds << ",\"sender_bytes\":" << sender_bytes
                   << ",\"clients\":" << (schedule.clients ? schedule.clients : fixed_clients)
@@ -178,18 +178,22 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
 int main(int argc, char** argv) try {
     int pos = 1;
     Limits limits{fixed_clients, 1020, 1024};
-    int clients = 0, repeat = 0, poll_us = 0;
+    int clients = 0, repeat = 0;
     while (pos < argc) {
         std::string_view flag = argv[pos];
         if (flag == "--clients" && pos + 1 < argc) {
             clients = bench::integer(argv[pos + 1]);
             pos += 2;
         } else if (flag == "--limits" && pos + 3 < argc) {
-            limits = {bench::integer(argv[pos + 1]), bench::integer(argv[pos + 2]),
-                      bench::integer(argv[pos + 3])};
+            limits.slots = bench::integer(argv[pos + 1]);
+            limits.context = bench::integer(argv[pos + 2]);
+            limits.rows = bench::integer(argv[pos + 3]);
             pos += 4;
+        } else if (flag == "--depth" && pos + 1 < argc) {
+            limits.depth = bench::integer(argv[pos + 1]);
+            pos += 2;
         } else if (flag == "--poll-us" && pos + 1 < argc) {
-            poll_us = bench::integer(argv[pos + 1], 0);
+            limits.poll_us = bench::integer(argv[pos + 1], 0);
             pos += 2;
         } else if (flag == "--repeat" && pos + 1 < argc) {
             repeat = bench::integer(argv[pos + 1]);
@@ -198,7 +202,6 @@ int main(int argc, char** argv) try {
             break;
         }
     }
-    limits.poll_us = poll_us;
     limits.validate();
     if (limits.slots > 1024 || limits.context > 40960 || limits.rows > 16384)
         throw std::invalid_argument("invalid slots, context or token budget");
@@ -225,7 +228,8 @@ int main(int argc, char** argv) try {
     bool q35 = pos < argc && std::string_view(argv[pos]) == "--qwen35";
     if (q35) ++pos;
     if (argc - pos < 2 || argc - pos > (q35 ? 4 : 3)) {
-        std::cerr << "usage: bench-replay [--limits SLOTS CONTEXT ROWS] [--clients N] [--poll-us US] "
+        std::cerr << "usage: bench-replay [--limits SLOTS CONTEXT ROWS] [--clients N] [--depth 1|2] "
+                     "[--poll-us US] "
                      "[--repeat N | --arrivals FILE | --callback-arrivals FILE | "
                      "--compare-arrivals FILE PAIRS | --compare-refill PAIRS] [--qwen35] "
                      "MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";
