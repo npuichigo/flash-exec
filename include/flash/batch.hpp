@@ -1,0 +1,64 @@
+#pragma once
+#include <cmath>
+#include <optional>
+#include <stdexcept>
+#include <span>
+
+namespace flash {
+inline constexpr int max_frames = 2;
+struct Sampling {
+    // Temperature zero selects argmax. Positive values use the Qwen3
+    // top-20 distribution followed by nucleus truncation.
+    float temperature = 0.f;
+    float top_p = 1.f;
+    unsigned seed = 0;
+};
+struct Limits {
+    int slots;
+    int context;
+    int rows; // total input tokens per step, including decode
+    int depth = max_frames;
+    Sampling sampling{};
+
+    void validate() const {
+        if (slots < 1 || context < 1 || rows < slots || depth < 1 || depth > max_frames)
+            throw std::invalid_argument("need context > 0, rows >= slots > 0 and depth 1 or 2");
+        if (!std::isfinite(sampling.temperature) || sampling.temperature < 0 ||
+            !(sampling.top_p > 0 && sampling.top_p <= 1))
+            throw std::invalid_argument("invalid temperature or top-p");
+    }
+};
+
+struct Row {
+    // Consume the latest sample from this slot on the device. A prompt
+    // always starts with a literal, so reusing a slot needs no cache clear.
+    static constexpr int previous = -1;
+    int slot, position, token;
+};
+
+struct Batch {
+    std::span<const Row> rows;
+    std::span<const int> select;
+    bool concurrent = false;               // the other phase has work in flight
+    std::span<const int> random_streams{}; // one independent key per selected row, when sampling
+};
+using Samples = std::span<const int>;
+
+// One submitting thread. Device state changes in launch order. Inputs are
+// borrowed until completion; results live until this frame index is reused.
+struct Runner {
+    virtual ~Runner() = default;
+    // Admission is all-or-nothing. On an empty device at least one valid
+    // request must fit. Release only after the last frame using a slot.
+    virtual bool reserve(int /*slot*/, int /*max_positions*/) { return true; }
+    virtual void release(int /*slot*/) noexcept {}
+    virtual bool pack_prompts() const noexcept { return false; }
+    // Optional independent lane. The parent admits and owns all slots.
+    // The child shares weights, feedback and KV, with separate scratch.
+    virtual Runner* prompt_runner() noexcept { return nullptr; }
+    virtual void launch(int frame, Batch input) = 0;
+    virtual std::optional<Samples> poll(int frame) = 0;
+    // Only for shutdown and faults. No more launches after this call.
+    virtual void drain() noexcept = 0;
+};
+} // namespace flash

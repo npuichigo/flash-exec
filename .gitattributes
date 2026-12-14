@@ -1,0 +1,3 @@
+* text=auto
+third_party/stdexec/** linguist-vendored -text
+results/** linguist-generated -text
