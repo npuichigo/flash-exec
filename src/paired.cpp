@@ -33,6 +33,19 @@ struct Context {
 
 using qwen::Lanes;
 
+// Optional, borrowed for a single run. Text and image write disjoint fields.
+// All clocks are host observations relative to Trial::start, in milliseconds.
+struct Chunk {
+    int required, observed;
+    double waiting, submitted, completed;
+};
+struct Profile {
+    size_t capacity;
+    Chunk* chunks;
+    size_t sender_bytes, operation_bytes;
+    double saved[batch], text_done;
+};
+
 struct Trial {
     Context& ctx;
     graph::Driver& driver;
@@ -51,6 +64,7 @@ struct Trial {
     bool elastic = false;
     std::atomic<bool> text_done{false};
     int full_image_steps = 0;
+    Profile* profile = nullptr;
 
     double elapsed() const {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -66,12 +80,13 @@ struct Trial {
         return ctx.engine.generate(std::move(request)) | ex::then([this, index](Tokens result) {
                    if (int(result.size()) != outputs) throw std::runtime_error("incomplete generation");
                    std::copy(result.begin(), result.end(), tokens + index * outputs);
+                   if (profile) profile->saved[index] = elapsed();
                });
     }
     template <size_t... I> auto text(std::index_sequence<I...>) {
         return ex::when_all(generation(int(I))...);
     }
-    graph::Request next() {
+    graph::Request next(int observed = 0) {
         // The preceding image event has already completed on this thread.
         // The alternate graphs address the same latent, index and output.
         if (elastic && finished && driver.stream != ctx.full_image &&
@@ -81,9 +96,16 @@ struct Trial {
             driver.epilogue = ctx.full_end;
             full_image_steps = driver.steps - finished;
         }
+        if (profile) {
+            auto& record = profile->chunks[finished / chunk];
+            record.observed = observed;
+            record.submitted = elapsed();
+            if (!policy) record.waiting = record.submitted;
+        }
         return {finished, std::min(driver.steps, finished + chunk)};
     }
     void delivered(int through) {
+        if (profile) profile->chunks[finished / chunk].completed = elapsed();
         finished = through;
         if (finished == driver.steps) {
             image_ms = elapsed();
@@ -101,9 +123,14 @@ struct Trial {
         // paced variant spreads denoising over the requested generation.
         return ex::just() | ex::let_value([this] {
                    int offset = policy == 2 ? finished * (outputs - 1) / driver.steps : 0;
+                   if (profile) {
+                       auto& record = profile->chunks[finished / chunk];
+                       record.required = 1 + offset;
+                       record.waiting = elapsed();
+                   }
                    return gates.after(1 + offset);
                }) |
-               ex::let_value([this, &q](int) { return q.step(0, next()); }) |
+               ex::let_value([this, &q](int observed) { return q.step(0, next(observed)); }) |
                ex::then([this](int through) { delivered(through); }) | exec::repeat_n(iterations);
     }
     void manual_image(bool already_started) {
@@ -147,6 +174,10 @@ struct Trial {
             graph::Queue queue(driver);
             auto join = [&](auto work) {
                 auto op = ex::connect(std::move(work), Joined{&done});
+                if (profile) {
+                    profile->sender_bytes = sizeof(work);
+                    profile->operation_bytes = sizeof(op);
+                }
                 ex::start(op);
                 while (finished != driver.steps &&
                        result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
@@ -159,6 +190,7 @@ struct Trial {
             if (policy) {
                 auto cleanup = ex::just() | ex::then([this]() noexcept {
                                    if (elastic) text_done.store(true, std::memory_order_release);
+                                   if (profile) profile->text_done = elapsed();
                                    gates.finish();
                                });
                 join(ex::when_all(exec::finally(std::move(llm), std::move(cleanup)),
@@ -221,16 +253,24 @@ extern "C" void flash_pair_fallback(Context* ctx, CUstream stream, CUgraphExec s
     ctx->full_end = end;
 }
 
-extern "C" int flash_pair_run(Context* ctx, CUstream stream, CUgraphExec init, CUgraphExec step,
-                              CUgraphExec end, int steps, int mode, int chunk, const int* ids,
-                              int prompt, int outputs, int* tokens, double* times, double* stats,
-                              char* error, size_t size) noexcept {
+extern "C" int flash_pair_inspect(Context* ctx, CUstream stream, CUgraphExec init, CUgraphExec step,
+                                  CUgraphExec end, int steps, int mode, int chunk, const int* ids,
+                                  int prompt, int outputs, int* tokens, double* times, double* stats,
+                                  char* error, size_t size, Profile* profile) noexcept {
     try {
         if (!ctx || !init || !step || !end || mode < 0 || mode > 10 || chunk <= 0 || chunk > steps ||
             steps > 1000 || prompt <= 0 || outputs <= 0 || prompt > 2048 || outputs > 2048 - prompt)
             throw std::invalid_argument("invalid paired workload");
+        if (profile) {
+            const auto count = size_t((steps + chunk - 1) / chunk);
+            if (mode < 4 || mode > 6 || !profile->chunks || profile->capacity < count)
+                throw std::invalid_argument("invalid sender profile");
+            std::fill_n(profile->chunks, count, Chunk{});
+            profile->text_done = 0;
+        }
         graph::Driver driver{stream, init, step, end, steps};
         Trial t{*ctx, driver, chunk, ids, prompt, outputs, tokens, times, {}};
+        t.profile = profile;
         t.run(mode);
         stats[0] = t.elapsed();
         stats[1] = t.image_ms;
@@ -245,4 +285,12 @@ extern "C" int flash_pair_run(Context* ctx, CUstream stream, CUgraphExec init, C
         std::snprintf(error, size, "%s", e.what());
         return -1;
     }
+}
+
+extern "C" int flash_pair_run(Context* ctx, CUstream stream, CUgraphExec init, CUgraphExec step,
+                              CUgraphExec end, int steps, int mode, int chunk, const int* ids,
+                              int prompt, int outputs, int* tokens, double* times, double* stats,
+                              char* error, size_t size) noexcept {
+    return flash_pair_inspect(ctx, stream, init, step, end, steps, mode, chunk, ids, prompt, outputs,
+                              tokens, times, stats, error, size, nullptr);
 }
