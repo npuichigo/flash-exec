@@ -52,6 +52,15 @@ def check_case(name, d):
     if suite.startswith(("rate-", "wide-")):
         require(d["arrival_rate"] == int(suite.partition("-")[2])
                 and d["clients"] == (8 if hybrid else 128 if suite.startswith("wide-") else 64), name)
+    if suite.startswith(("load-", "tune-")):
+        require(hybrid and d["clients"] == int(suite.partition("-")[2])
+                and d["slots"] == 64 and d["context"] == 1020 and d["rows"] == 8192
+                and d["warmup"] == 2 and d["warmup_questions"] == d["warmup_cap"] == 64
+                and d["repeat"] == 3 and d["seed"] == 1493 and "policies" not in d
+                and not d["disable_overlap"] and d["draft_tokens"] == int(tag.removesuffix("s"))
+                and d["draft_vocab"] == (32768 if case == "flash-1s" else 248320), name)
+        if engine == "flash":
+            require(d["depth"] == 2 and d.get("verification") == ("mtp" if d["draft_tokens"] else None), name)
     if suite == "controls":
         require(d["depth"] == (1 if case == "one" else 2)
                 and d["settings"]["FLASH_OPS"] == ("raw" if case == "raw" else "sender")
@@ -112,7 +121,8 @@ def aggregate(suite, case, policy, entries):
         result.update(occupied_pct=100 * mean(row["occupied_fraction"] for row in leases),
                       mean_decode_rows=sum(row["decode_rows"] for row in leases) /
                                        sum(row["decode_steps"] for row in leases))
-    return {k: round(v, 4) if isinstance(v, float) else v for k, v in result.items()}
+    # Preserve enough precision for two-decimal presentation of rates and timings.
+    return {k: round(v, 6) if isinstance(v, float) else v for k, v in result.items()}
 
 
 def check_prefixes(flags):

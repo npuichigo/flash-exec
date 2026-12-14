@@ -134,6 +134,44 @@ Three more controls help interpret the result.
 
 ## Qwen3.5-0.8B and multi-token prediction
 
+### What happens as the number of clients grows?
+
+Each engine has room for **64 requests and 8,192 input rows**. Each
+cell gives correct answers/s over three passes. AR is ordinary decoding.
+K is the number of draft tokens per verification. We chose K=6 for vLLM
+and K=5 for SGLang from the separate eight-slot experiment below. The
+short projection limits the draft to 32,768 entries. Both Flash Exec
+variants verify with all 248,320 entries.
+
+| Engine | Draft | 8 clients | 32 clients | 64 clients |
+| --- | --- | ---: | ---: | ---: |
+| Flash Exec | AR | 11.27 | 27.96 | 38.21 |
+| | K=1 | **15.88** | **35.18** | **47.71** |
+| | K=1, short | 17.04 | 37.32 | 49.13 |
+| vLLM | AR | 9.28 | 16.69 | 19.50 |
+| | K=1 | 11.16 | 20.29 | 25.83 |
+| | K=6 | 14.44 | 31.17 | 29.85 |
+| SGLang | AR | 9.14 | 20.30 | 24.55 |
+| | K=1 | 9.87 | 20.43 | 25.54 |
+| | K=5 | 12.73 | 23.77 | 30.31 |
+
+At [eight clients](reports/qwen3.5-0.8b/load-8/), one full-vocabulary
+draft gave Flash Exec 10% more correct answers/s than vLLM with six.
+vLLM had a lower p95 for complete answers (603 vs 619 ms) and a higher
+score (680–697 vs 674–675). Flash Exec delivered the first token sooner
+(13 vs 44 ms at p95). With the smaller budget below, vLLM achieved
+11.23 correct/s at K=6. The warmup, process order and trial schedule
+also changed, so the difference cannot be attributed to capacity alone.
+
+At [64 clients](reports/qwen3.5-0.8b/load-64/), the same Flash Exec
+configuration scored 680 each pass. vLLM with six drafts scored 684–693
+and SGLang with five scored 687–693. The corresponding p95s for a whole
+answer were 1.49, 2.37 and 2.34 seconds. The short projection improved
+throughput further, with 676–678 correct. It can reduce draft acceptance
+on other inputs.
+
+### Eight slots and 1,024 input rows
+
 With eight clients and eight slots, one verified draft token took Flash
 Exec from 11.22 to 15.80 correct answers/s in a matched process series.
 Delaying readback until after the next draft gave 15.76. Always launching
@@ -141,7 +179,7 @@ ahead gave 15.62. Most of the change here comes from fewer target passes.
 On [short replies](../async-20261214/verification/README.md), the earlier
 copy and stop check can also prevent a wasted launch.
 
-| Continuous clients | Flash Exec | vLLM | SGLang |
+| Eight continuous clients | Flash Exec | vLLM | SGLang |
 | --- | ---: | ---: | ---: |
 | No draft, correct/s | 11.27 | 6.96 | 9.21 |
 | One draft, correct/s | 15.73 | 7.84 | 8.49 |
