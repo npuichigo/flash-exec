@@ -20,6 +20,10 @@ __global__ void publish_progress(int* progress, int value) {
 
 std::unique_ptr<Recording> record(CUstream stream, const Weights& weights, Limits limits,
                                   const int* ids, int length, int outputs, int windows, bool compact) {
+    auto options = Options::from_environment();
+    options.path = Path::sender;
+    options.graphs = false; // capture the whole sequence, not nested frame replays
+    options.validate(limits);
     int batch = limits.slots;
     if (!stream || !ids || length < 1 || outputs < 2 || length > limits.rows / batch ||
         outputs > limits.context - length + 1)
@@ -28,9 +32,8 @@ std::unique_ptr<Recording> record(CUstream stream, const Weights& weights, Limit
         if (ids[i] < 0 || ids[i] >= weights.shape.vocab)
             throw std::invalid_argument("out-of-range token");
     auto plan = std::make_unique<Recording>();
-    auto* gpu = new Gpu(weights, limits, Path::sender, stream);
+    auto* gpu = new Gpu(weights, limits, options, stream);
     plan->runner.reset(gpu);
-    gpu->capture = false; // capture the whole sequence, not nested frame replays
     for (int i = 0; i < batch; ++i)
         if (!gpu->reserve(i, length + outputs - 1))
             throw std::runtime_error("KV pool too small for static plan");
@@ -42,8 +45,7 @@ std::unique_ptr<Recording> record(CUstream stream, const Weights& weights, Limit
     plan->tokens = res.allocate<int>(batch * outputs, true);
     plan->tokens_ready.resize(outputs);
     for (int i = 0; i < outputs; ++i)
-        if (!compact || i == 0 || i == outputs - 1)
-            check(cudaEventCreate(&plan->tokens_ready[i]));
+        if (!compact || i == 0 || i == outputs - 1) check(cudaEventCreate(&plan->tokens_ready[i]));
 
     std::vector<Row> input;
     input.reserve(batch * length);

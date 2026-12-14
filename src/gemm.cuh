@@ -89,7 +89,7 @@ struct GemmPlans {
                 p.algorithm = candidates[p.selected].algo;
             }
         }
-        if (std::getenv("FLASH_TRACE"))
+        if (res.trace)
             std::fprintf(
                 stderr, "gemm rows=%d k=%d m=%d chosen=%d candidates=%d default_us=%.3f best_us=%.3f\n",
                 n, k, m, p.selected, count, 1000 * times[0][1] / reps, 1000 * best / reps);

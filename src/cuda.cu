@@ -404,21 +404,17 @@ struct Resources {
     std::unique_ptr<NvStream> native;
 #endif
     bool owns_stream = false;
-    void init_stream() {
-        auto setting = std::getenv("FLASH_BACKEND");
-        std::string backend = setting ? setting : "custom";
+    bool trace = false;
+    void init_stream(const Options& options) {
 #ifdef FLASH_NVEXEC
-        if (backend == "nvexec") {
+        if (options.backend == Backend::nvexec) {
             native = std::make_unique<NvStream>();
             stream = native->get();
             return;
         }
 #endif
-        if (backend != "custom")
-            throw std::invalid_argument("unsupported FLASH_BACKEND for this build");
         int priority = 0;
-        if (auto setting = std::getenv("FLASH_PRIORITY"); setting && std::string(setting) == "high")
-            check(cudaDeviceGetStreamPriorityRange(nullptr, &priority));
+        if (options.high_priority) check(cudaDeviceGetStreamPriorityRange(nullptr, &priority));
         check(cudaStreamCreateWithPriority(&stream, cudaStreamNonBlocking, priority));
         owns_stream = true;
     }
@@ -540,8 +536,8 @@ struct Gpu final : Runner {
     Row* rows;
     int *select, *result, *feedback;
     Trace plan;
-    bool capture = true;
-    bool fast = true;
+    bool capture;
+    bool fast;
 #ifdef FLASH_COMPOSE
     // Own the child after the parent resources so its independent streams
     // drain before the shared model, KV, and slot feedback are destroyed.
@@ -550,31 +546,29 @@ struct Gpu final : Runner {
     Runner* prompt_runner() noexcept override { return prompts.get(); }
 #endif
 
-    Gpu(const Weights& model, Limits limits, Path p, cudaStream_t borrowed = nullptr,
+    Gpu(const Weights& model, Limits limits, const Options& options, cudaStream_t borrowed = nullptr,
         Gpu* shared = nullptr, [[maybe_unused]] bool elastic = false)
-        : path(p), s(model.shape), l(limits) {
+        : path(options.path), s(model.shape), l(limits), capture(options.graphs), fast(options.fast) {
+        res.trace = options.trace;
         if (borrowed)
             res.stream = borrowed;
         else
-            res.init_stream();
-        if (auto v = std::getenv("FLASH_FAST")) fast = std::string(v) != "0";
+            res.init_stream(options);
         check(cudaStreamCreateWithFlags(&res.copy, cudaStreamNonBlocking));
         plan = describe(s, path);
         if (plan.regions.back().waits.empty()) throw std::logic_error("readback has no producer");
-        if (auto enabled = std::getenv("FLASH_GRAPHS")) capture = std::string(enabled) != "0";
         check(cublasCreate(&res.blas));
         check(cublasSetStream(res.blas, res.stream));
         res.workspace = res.allocate<char>(res.workspace_bytes);
         check(cublasSetWorkspace(res.blas, res.workspace, res.workspace_bytes));
 #ifdef FLASH_HOPPER
-        if (auto v = std::getenv("FLASH_TUNE_GEMM"); v && std::string(v) == "1") {
+        if (options.tune_gemm) {
             gemms = std::make_unique<GemmPlans>(res);
             gemms->setup();
         }
 #endif
 #ifdef FLASH_COMPOSE
-        auto full = std::getenv("FLASH_FULL_PREFILL");
-        if (borrowed && (elastic || (full && std::string(full) == "1"))) {
+        if (borrowed && (elastic || options.full_prefill)) {
             res.decode = borrowed;
             check(cudaEventCreateWithFlags(&res.handoff, cudaEventDisableTiming));
             check(cudaStreamCreateWithFlags(&res.prefill, cudaStreamNonBlocking));
@@ -585,7 +579,8 @@ struct Gpu final : Runner {
             w = shared->w;
         else {
             w = res.allocate<B>(model.words().size());
-            check(cudaMemcpy(w, model.words().data(), model.words().size() * 2, cudaMemcpyHostToDevice));
+            check(
+                cudaMemcpy(w, model.words().data(), model.words().size() * 2, cudaMemcpyHostToDevice));
         }
         auto layout = scratch(plan, s, l);
         auto* arena = res.allocate<B>(layout.size);
@@ -598,21 +593,11 @@ struct Gpu final : Runner {
         logits = arena + layout.offset.at("logits");
         size_t stride = size_t(l.slots) * l.context * s.kv();
 #ifdef FLASH_HOPPER
-        auto name = std::getenv("FLASH_ATTENTION");
-        std::string provider = name ? name : "flashinfer";
-        int capacity = shared && shared->paged ? shared->paged->pages.capacity : 0;
-        if (provider == "flashinfer") {
-            paged = std::make_unique<PagedBackend>(res, s, l, false, capacity);
+        if (options.attention != Attention::contiguous) {
+            int capacity = shared && shared->paged ? shared->paged->pages.capacity : 0;
+            paged = std::make_unique<PagedBackend>(res, s, l, options, capacity);
             stride = paged->layer_stride();
         }
-#ifdef FLASH_FA3
-        else if (provider == "fa3") {
-            paged = std::make_unique<PagedBackend>(res, s, l, true, capacity);
-            stride = paged->layer_stride();
-        }
-#endif
-        else if (provider != "contiguous")
-            throw std::invalid_argument("unknown attention provider");
 #endif
         keys = shared ? shared->keys : res.allocate<B>(size_t(s.layers) * stride);
         values = shared ? shared->values : res.allocate<B>(size_t(s.layers) * stride);
@@ -620,8 +605,8 @@ struct Gpu final : Runner {
         if (l.sampling.temperature != 0) {
 #ifdef FLASH_COMPOSE
             if (!(l.sampling.temperature > 0.f && std::isfinite(l.sampling.temperature)) ||
-                !(l.sampling.top_p > 0.f && l.sampling.top_p <= 1.f) ||
-                s.vocab < sampling::top || sampling::candidates(s.vocab) > sampling::tile)
+                !(l.sampling.top_p > 0.f && l.sampling.top_p <= 1.f) || s.vocab < sampling::top ||
+                sampling::candidates(s.vocab) > sampling::tile)
                 throw std::invalid_argument("invalid top-20 sampling configuration or vocabulary");
             candidates = res.allocate<sampling::Candidate>(l.slots * sampling::candidates(s.vocab));
             selection_words += l.slots;
@@ -708,8 +693,8 @@ struct Gpu final : Runner {
     void sample_tokens(int n) {
 #ifdef FLASH_COMPOSE
         if (candidates) {
-            check(sampling::launch(logits, n, s.vocab, l.sampling, candidates, rows, select,
-                                   result, feedback, res.stream));
+            check(sampling::launch(logits, n, s.vocab, l.sampling, candidates, rows, select, result,
+                                   feedback, res.stream));
             return;
         }
 #endif
@@ -836,8 +821,8 @@ struct Gpu final : Runner {
                 std::fill(keys + b.random_streams.size(), keys + count, 0);
                 words += count;
             }
-            check(cudaMemcpyAsync(select - 1, f.selection, words * sizeof(int),
-                                  cudaMemcpyHostToDevice, res.stream));
+            check(cudaMemcpyAsync(select - 1, f.selection, words * sizeof(int), cudaMemcpyHostToDevice,
+                                  res.stream));
         }
 
         // The model regions share the compute stream. Record a single fence
@@ -887,7 +872,7 @@ struct Gpu final : Runner {
     void drain() noexcept override {
         cudaStreamSynchronize(res.stream);
         cudaStreamSynchronize(res.copy);
-        if (std::getenv("FLASH_TRACE")) {
+        if (res.trace) {
 #ifdef FLASH_HOPPER
             if (paged)
                 std::fprintf(stderr, "page_size=%d high_water=%d capacity=%d kv_bytes=%zu\n",
@@ -911,39 +896,41 @@ struct Gpu final : Runner {
     }
 };
 } // namespace
-std::unique_ptr<Runner> make_runner(const Weights& w, Limits l, Path path) {
-    l.validate();
+std::unique_ptr<Runner> make_runner(const Weights& w, Limits l, Options options) {
+    options.validate(l);
 #ifdef FLASH_COMPOSE
-    if (auto* setting = std::getenv("FLASH_PHASE_SMS")) {
-        int sms = std::stoi(setting);
-        if (sms < 0) throw std::invalid_argument("negative prefill allocation");
+    if (options.prefill_sms) {
+        int sms = *options.prefill_sms;
         check(cudaFree(nullptr)); // ensure the runtime's primary context is current
         auto lanes = std::make_unique<Lanes>();
         int observed[2048]{};
         lanes->setup(sms, observed);
-        if (std::getenv("FLASH_TRACE"))
+        if (options.trace)
             std::fprintf(stderr, "decode_sms=%d prefill_sms=%d\n",
                          int(std::count(observed, observed + 1024, 1)),
                          int(std::count(observed + 1024, observed + 2048, 1)));
-        auto* fixed = std::getenv("FLASH_PHASE_FIXED");
-        bool elastic = sms && (!fixed || std::string(fixed) == "0");
+        bool elastic = sms && !options.fixed_partition;
         auto d = l;
         d.rows = d.slots;
-        auto runner = std::make_unique<Gpu>(w, d, path, lanes->streams[0], nullptr, elastic);
-        runner->prompts = std::make_unique<Gpu>(w, l, path, lanes->streams[1], runner.get(), elastic);
+        auto runner = std::make_unique<Gpu>(w, d, options, lanes->streams[0], nullptr, elastic);
+        runner->prompts =
+            std::make_unique<Gpu>(w, l, options, lanes->streams[1], runner.get(), elastic);
         runner->phase = runner->prompts->phase = true;
         runner->lanes = std::move(lanes);
         return runner;
     }
 #endif
-    return std::make_unique<Gpu>(w, l, path);
+    return std::make_unique<Gpu>(w, l, options);
 }
 #ifdef FLASH_COMPOSE
 #include "recording.cuh"
 
 std::unique_ptr<Runner> on_stream(const Weights& w, Limits l, Path path, cudaStream_t stream,
                                   Placement& placement) {
-    auto runner = std::make_unique<Gpu>(w, l, path, stream);
+    auto options = Options::from_environment();
+    options.path = path;
+    options.validate(l);
+    auto runner = std::make_unique<Gpu>(w, l, options, stream);
     runner->placement = &placement;
     return runner;
 }

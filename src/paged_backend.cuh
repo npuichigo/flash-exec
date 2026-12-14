@@ -28,8 +28,8 @@ struct PagedBackend {
     char* xqa_workspace{};
 #endif
 
-    static int budget(Shape s) {
-        if (auto text = std::getenv("FLASH_KV_TOKENS")) return std::stoi(text);
+    static int budget(Shape s, std::optional<int> tokens) {
+        if (tokens) return *tokens;
         size_t bytes, total;
         check(cudaMemGetInfo(&bytes, &total));
         return int(bytes * 3 / 4 / (4 * s.layers * s.kv()));
@@ -42,39 +42,24 @@ struct PagedBackend {
         return n;
     }
 
-    PagedBackend(Resources& r, Shape shape, Limits limits, bool use_fa3 = false, int capacity = 0)
+    PagedBackend(Resources& r, Shape shape, Limits limits, const Options& options, int capacity)
         : res(r), s(shape), l(limits),
-          pages(l.slots, l.context, capacity ? capacity * Pages::size : budget(s)),
-          plan(sms(), s.heads, l.slots, l.rows, pages.width), fa3(use_fa3) {
-        if (auto v = std::getenv("FLASH_BUCKETS")) buckets = std::string(v) != "0";
-        if (auto v = std::getenv("FLASH_PACK")) pack = std::string(v) != "0";
-        if (auto v = std::getenv("FLASH_SEPARATE")) separate = std::string(v) != "0";
-        if (auto v = std::getenv("FLASH_GQA")) sharing = std::stoi(v);
-        if (auto v = std::getenv("FLASH_MMA")) mma = std::stoi(v);
-        if (mma < 0 || mma > 2) throw std::invalid_argument("FLASH_MMA must be 0, 1, or 2");
-        if (auto v = std::getenv("FLASH_FA3_DECODE")) fa3_min = std::stoi(v);
-        if (fa3_min < 0 || (fa3_min && !fa3))
-            throw std::invalid_argument("FLASH_FA3_DECODE requires fa3 and a nonnegative threshold");
-        if (sharing != 1 && sharing != 2 && sharing != 4)
-            throw std::invalid_argument("FLASH_GQA must be 1, 2 or 4");
+          pages(l.slots, l.context, capacity ? capacity * Pages::size : budget(s, options.kv_tokens)),
+          plan(sms(), s.heads, l.slots, l.rows, pages.width), fa3(options.attention == Attention::fa3),
+          buckets(options.buckets), pack(options.pack), separate(options.separate),
+          sharing(options.sharing), mma(options.mma), fa3_min(options.fa3_min) {
         while ((s.heads / s.kv_heads) % sharing)
             sharing /= 2;
 #ifdef FLASH_XQA
-        if (auto v = std::getenv("FLASH_XQA")) xqa_min = std::stoi(v);
-        if (xqa_min && fa3_min)
-            throw std::invalid_argument("choose one decode provider, FLASH_XQA or FLASH_FA3_DECODE");
-        if (xqa_min < 0 || (xqa_min && xqa_group() != s.heads / s.kv_heads))
-            throw std::invalid_argument(
-                "XQA requires a positive threshold and matching FLASH_EXEC_XQA_GROUP");
+        xqa_min = options.xqa_min;
+        if (xqa_min && xqa_group() != s.heads / s.kv_heads)
+            throw std::invalid_argument("XQA requires matching FLASH_EXEC_XQA_GROUP");
         if (xqa_min) {
             packed_query = res.allocate<B>(size_t(l.slots) * s.q());
             xqa_workspace = res.allocate<char>(128u << 20);
             check(cudaMemsetAsync(xqa_workspace, 0, 8u << 20, res.stream));
             check(cudaMemsetAsync(packed_query, 0, size_t(l.slots) * s.q() * sizeof(B), res.stream));
         }
-#else
-        if (auto v = std::getenv("FLASH_XQA"); v && std::string(v) != "0")
-            throw std::invalid_argument("set FLASH_EXEC_XQA_GROUP to 2 or 4 in a Hopper build");
 #endif
         table = res.allocate<int>(pages.map.size());
         map = {table, pages.width, s.kv_heads};

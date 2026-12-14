@@ -74,11 +74,12 @@ int number(std::string_view input) {
     return value;
 }
 
-Engine load_engine(const std::string& checkpoint, Limits l, qwen::Path path) {
-    if (!std::getenv("FLASH_TRACE")) return qwen::load(checkpoint, l, path);
+Engine load_engine(const std::string& checkpoint, Limits l, qwen::Options options) {
+    if (!options.trace) return qwen::load(checkpoint, l, options);
+    options.validate(l);
     qwen::Weights weights(checkpoint);
     {
-        auto plan = qwen::describe(weights.shape, path);
+        auto plan = qwen::describe(weights.shape, options.path);
         for (const auto& region : plan.regions) {
             std::cerr << region.name << " ops=" << region.operations << " axes=";
             if (region.axes & Trace::rows) std::cerr << " rows";
@@ -100,7 +101,7 @@ Engine load_engine(const std::string& checkpoint, Limits l, qwen::Path path) {
             std::cerr << " " << name << "@" << offset;
         std::cerr << '\n';
     }
-    return Engine(qwen::make_runner(weights, l, path), l, weights.shape.vocab);
+    return Engine(qwen::make_runner(weights, l, options), l, weights.shape.vocab);
 }
 } // namespace
 
@@ -137,7 +138,7 @@ int main(int argc, char** argv) try {
 #ifdef FLASH_EXEC_QWEN35
         if (hybrid) return qwen35::load(argv[1], l, options);
 #endif
-        return load_engine(argv[1], l, qwen::path_from_env());
+        return load_engine(argv[1], l, qwen::Options::from_environment());
     }();
     std::vector<Request> requests;
     for (std::string line; std::getline(std::cin, line);) {
