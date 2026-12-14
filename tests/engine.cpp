@@ -1,0 +1,520 @@
+#include "flash/engine.hpp"
+#include "flash/frames.hpp"
+#include "flash/milestones.hpp"
+#include "flash/paged.hpp"
+#ifndef FLASH_DIRECT
+#include "flash/progress.hpp"
+#include <exec/single_thread_context.hpp>
+#endif
+#include <atomic>
+#include <cassert>
+#include <future>
+#include <iostream>
+#include <semaphore>
+
+using namespace flash;
+using namespace std::chrono_literals;
+
+struct Mock : Runner {
+    std::binary_semaphore entered{0}, proceed{0};
+    bool gate = false, fail = false;
+    std::atomic<int> launches{0};
+    std::vector<int> result[max_frames];
+    int feedback[32]{};
+    std::atomic<bool> hold{false};
+    std::atomic<int> permits{0};
+    std::atomic<int> retired{0};
+    bool drained = false;
+    std::vector<std::vector<Row>> trace;
+
+    void launch(int frame, Batch b) override {
+        trace.emplace_back(b.rows.begin(), b.rows.end());
+        result[frame].clear();
+        for (int i : b.select) {
+            auto row = b.rows[i];
+            int token = row.token == Row::previous ? feedback[row.slot] : row.token;
+            feedback[row.slot] = token + 1;
+            result[frame].push_back(token + 1);
+        }
+        ++launches;
+    }
+    void drain() noexcept override { drained = true; }
+    std::optional<Samples> poll(int frame) override {
+        if (hold && retired >= permits) return std::nullopt;
+        if (gate) {
+            gate = false;
+            entered.release();
+            proceed.acquire();
+        }
+        if (fail) throw std::runtime_error("device failed");
+        ++retired;
+        return Samples(result[frame]);
+    }
+};
+
+struct Receive {
+#ifndef FLASH_DIRECT
+    using receiver_concept = ex::receiver_tag;
+#endif
+    std::promise<Tokens>* p;
+    void set_value(Tokens t) noexcept { p->set_value(std::move(t)); }
+    void set_error(std::exception_ptr e) noexcept { p->set_exception(e); }
+    void set_stopped() noexcept { p->set_value({}); }
+};
+
+struct Task {
+    std::promise<Tokens> result;
+    decltype(ex::connect(std::declval<Engine::Generation>(), Receive{})) op;
+    Task(Engine& e, Request r) : op(ex::connect(e.generate(std::move(r)), Receive{&result})) {}
+    void start() { ex::start(op); }
+    Tokens get() {
+        auto f = result.get_future();
+        assert(f.wait_for(3s) == std::future_status::ready);
+        return f.get();
+    }
+    void fails() {
+        try {
+            get();
+            assert(false);
+        } catch (const std::exception&) {
+        }
+    }
+};
+
+void token_stops() {
+    Mock m;
+    Engine e(m, {1, 16, 4, 2}, 50);
+    for (int eos : {-1, 5}) {
+        Tokens stream;
+        Task t(e, {{2}, 12, eos, {}, [&](int id) { stream.push_back(id); }, {40, 6}});
+        t.start();
+        auto output = t.get();
+        assert(output == (eos < 0 ? Tokens{3, 4, 5, 6} : Tokens{3, 4, 5}));
+        assert(output == stream);
+    }
+    for (int id : {-1, 50}) {
+        Task bad(e, {{1}, 3, -1, {}, {}, {id}});
+        bad.start();
+        bad.fails();
+    }
+}
+
+void batching() {
+    Mock m;
+    m.gate = true;
+    Engine e(m, {2, 10, 3, 1}, 100, 2);
+    Tokens stream;
+    Task a(e, {{1, 2}, 4, 5, {}, [&](int t) { stream.push_back(t); }});
+    assert(m.launches == 0);
+    a.start();
+    assert(m.entered.try_acquire_for(3s));
+    Task b(e, {{4, 5, 6, 7}, 2}), c(e, {{9}, 1}), full(e, {{10}, 1});
+    b.start();
+    c.start();
+    full.start();
+    full.fails();
+    m.proceed.release();
+    assert(a.get() == Tokens({3, 4, 5}));
+    assert(stream == Tokens({3, 4, 5}));
+    assert(b.get() == Tokens({8, 9}));
+    assert(c.get() == Tokens({10}));
+    assert(m.trace.size() == 4);
+    assert(m.trace[1].size() == 3 && m.trace[1][0].position == 2);
+    assert(m.trace[3][0].slot == 1 && m.trace[3][1].position == 0);
+}
+
+// The second prompt is deliberately blocked. Decode must make progress,
+// yet it cannot consume the second slot until its prompt retires.
+void independent_phases() {
+    struct Split : Mock {
+        Mock prompts;
+        bool pack_prompts() const noexcept override { return true; }
+        Runner* prompt_runner() noexcept override { return &prompts; }
+        void launch(int frame, Batch b) override {
+            for (auto r : b.rows) {
+                assert(r.token == Row::previous);
+                if (r.position == 3) {
+                    assert(prompts.retired >= r.slot + 1);
+                    feedback[r.slot] = prompts.feedback[r.slot];
+                }
+            }
+            Mock::launch(frame, b);
+        }
+    } device;
+    device.prompts.hold = true;
+    device.prompts.permits = 1;
+    {
+        Engine e(device, {2, 12, 3}, 100);
+        Task first(e, {{1, 2, 3}, 4}), second(e, {{7, 8, 9}, 3});
+        {
+            Engine::Group group(e);
+            first.start();
+            second.start();
+        }
+        assert(first.get() == Tokens({4, 5, 6, 7}));
+        assert(device.prompts.launches == 2 && device.prompts.retired == 1);
+        device.prompts.permits = 2;
+        assert(second.get() == Tokens({10, 11, 12}));
+    }
+    assert(device.drained && device.prompts.drained);
+    Split broken;
+    broken.prompts.fail = true;
+    {
+        Engine e(broken, {2, 12, 3}, 100);
+        Task a(e, {{1, 2, 3}, 4});
+        a.start();
+        a.fails();
+    }
+    assert(broken.drained && broken.prompts.drained);
+}
+
+void cancellation() {
+    Mock m;
+    m.gate = true;
+    Engine e(m, {1, 5, 1, 1}, 100);
+    std::stop_source stop;
+    Task active(e, {{1}, 3, -1, stop.get_token()});
+    active.start();
+    assert(m.entered.try_acquire_for(3s));
+    Task queued(e, {{2}, 1, -1, stop.get_token()});
+    queued.start();
+    stop.request_stop();
+    Task cold(e, {{3}, 1, -1, stop.get_token()});
+    cold.start();
+    assert(cold.get().empty());
+    m.proceed.release();
+    assert(active.get().empty() && queued.get().empty());
+    assert(m.launches == 1);
+    Task bad(e, {{3}, 1, -1, {}, [](int) { throw std::runtime_error("client"); }});
+    bad.start();
+    bad.fails();
+    Task good(e, {{3}, 1});
+    good.start();
+    assert(good.get() == Tokens({4}));
+}
+
+void cancel_while_occupied() {
+    Mock m;
+    m.gate = true;
+    Engine e(m, {1, 5, 1, 1}, 100, 1);
+    std::stop_source stop;
+    Task active(e, {{1}, 3});
+    Task queued(e, {{2}, 1, -1, stop.get_token()});
+    Task replacement(e, {{8}, 1});
+    active.start();
+    assert(m.entered.try_acquire_for(3s));
+    queued.start();
+    stop.request_stop();
+    m.gate = true;
+    m.proceed.release();
+    assert(m.entered.try_acquire_for(3s));
+    // The slot is still occupied, but cancellation has returned queue capacity.
+    assert(queued.get().empty());
+    replacement.start();
+    m.proceed.release();
+    assert(active.get() == Tokens({2, 3, 4}));
+    assert(replacement.get() == Tokens({9}));
+}
+
+void errors() {
+    Mock m;
+    m.gate = m.fail = true;
+    Engine e(m, {1, 4, 2}, 10);
+    for (auto r : {Request{{}, 1}, Request{{10}, 1}, Request{{1}, 0}, Request{{1, 2}, 4}}) {
+        Task invalid(e, r);
+        invalid.start();
+        invalid.fails();
+    }
+    assert(m.launches == 0);
+    Task a(e, {{2}, 1}), b(e, {{3}, 1}), c(e, {{4}, 1});
+    a.start();
+    assert(m.entered.try_acquire_for(3s));
+    b.start();
+    m.proceed.release();
+    a.fails();
+    b.fails();
+    c.start();
+    c.fails();
+}
+
+void await_launches(Mock& m, int n) {
+    auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (m.launches < n) {
+        assert(std::chrono::steady_clock::now() < deadline);
+        std::this_thread::yield();
+    }
+}
+
+void pipelined() {
+    for (int mode : {0, 1, 2, 3}) {
+        Mock m;
+        m.hold = true;
+        m.fail = mode == 3;
+        Engine e(m, {1, 5, 1}, 100);
+        std::stop_source stop;
+        Tokens stream;
+        Task active(e, {{2}, 4, 3, stop.get_token(), [&](int t) {
+                            if (mode == 2) throw std::runtime_error("callback");
+                            stream.push_back(t);
+                        }});
+        active.start();
+        await_launches(m, 2);
+        assert(m.trace[1][0].token == Row::previous && m.retired == 0);
+        Task next(e, {{40}, 2});
+        next.start();
+        if (mode == 1) stop.request_stop();
+        m.permits = 1;
+        if (mode == 3) {
+            active.fails();
+            next.fails();
+            assert(m.drained);
+            continue;
+        }
+        if (mode == 0) assert(active.get() == Tokens({3}));
+        if (mode == 2) active.fails();
+        assert(m.launches == 2);
+        m.hold = false;
+        if (mode == 1) assert(active.get().empty());
+        assert(next.get() == Tokens({41, 42}));
+        assert(m.trace.size() == 4 && m.trace[2][0].position == 0);
+        assert(stream == (mode == 0 ? Tokens{3} : Tokens{}));
+    }
+}
+
+void shutdown_in_flight() {
+    Mock m;
+    m.hold = true;
+    auto engine = std::make_unique<Engine>(m, Limits{1, 5, 2}, 100);
+    Task a(*engine, {{2}, 4});
+    a.start();
+    await_launches(m, 2);
+    engine.reset();
+    assert(m.drained && a.get().empty());
+}
+
+void page_backpressure() {
+    struct Limited final : Mock {
+        Pages pages{3, 512, 512};
+        std::atomic<int> freed{0};
+        bool reserve(int slot, int tokens) override { return pages.acquire(slot, tokens); }
+        void release(int slot) noexcept override {
+            pages.release(slot);
+            ++freed;
+        }
+        bool pack_prompts() const noexcept override { return true; }
+    } m;
+    m.hold = true;
+    {
+        Engine e(m, {3, 512, 256}, 100);
+        // EOS on the first prediction. The second frame still owns both
+        // pages, even after the first result has reached the client.
+        Task a(e, {Tokens(256, 5), 4, 6}), b(e, {{40}, 2});
+        a.start();
+        await_launches(m, 2);
+        b.start();
+        m.permits = 1;
+        assert(a.get() == Tokens{6});
+        assert(m.freed == 0 && m.launches == 2);
+        m.hold = false;
+        assert(b.get() == Tokens({41, 42}));
+    }
+    assert(m.freed == 2 && m.pages.free.size() == 2);
+}
+
+void page_tiles() {
+    Pages pages(3, 512, 768);
+    assert(pages.acquire(2, 256) && pages.acquire(0, 257));
+    assert(!pages.acquire(1, 1) && pages.free.empty());
+    pages.release(2);
+    assert(!pages.acquire(1, 512) && pages.free.size() == 1);
+    assert(pages.acquire(1, 255) && pages.high_water == 3);
+    std::vector<Row> rows{{1, 67, Row::previous}};
+    for (int i = 240; i < 500; ++i)
+        rows.push_back({0, i, 1});
+    for (int sms : {1, 3, 132}) {
+        PrefillPlan p(sms, 16, 3, 261, pages.width);
+        std::vector<int> schedule(p.words()), hits(261 * 16);
+        p.build(rows, schedule.data());
+        assert(schedule[sms] == 64);
+        auto* jobs = schedule.data() + sms + 1;
+        for (int i = 0; i < schedule[sms]; ++i) {
+            int h = jobs[i], offset = jobs[p.stride + i] * p.tile;
+            int start = jobs[2 * p.stride + i], n = jobs[4 * p.stride + i];
+            assert(jobs[3 * p.stride + i] == rows[start].slot * pages.width);
+            assert(jobs[5 * p.stride + i] == rows[start].position + n);
+            for (int j = offset; j < std::min(n, offset + p.tile); ++j)
+                ++hits[(start + j) * 16 + h];
+        }
+        for (auto hit : hits)
+            assert(hit == 1);
+    }
+}
+
+void group_admission() {
+    Mock m;
+    Engine e(m, {3, 4, 6}, 100);
+    Task a(e, {{1, 2}, 1}), b(e, {{4}, 1}), c(e, {{6}, 1});
+    {
+        Engine::Group group(e);
+        a.start();
+        {
+            Engine::Group inner(e);
+            b.start();
+        }
+        c.start();
+        assert(m.launches == 0);
+    }
+    assert(a.get() == Tokens{3} && b.get() == Tokens{5} && c.get() == Tokens{7});
+    assert(m.trace.size() == 1 && m.trace[0].size() == 4);
+}
+
+void stress() {
+    Mock m;
+    Engine e(m, {8, 8, 12}, 100);
+    std::vector<std::thread> clients;
+    for (int i = 0; i < 16; ++i) {
+        clients.emplace_back([&, i] {
+            for (int j = 0; j < 100; ++j) {
+                Task task(e, {{i, i + 1, i + 2}, 3});
+                task.start();
+                assert(task.get() == Tokens({i + 3, i + 4, i + 5}));
+            }
+        });
+    }
+    for (auto& thread : clients)
+        thread.join();
+}
+
+#ifndef FLASH_DIRECT
+void compose_frame() {
+    Mock m;
+    Frames frames(m);
+    Row row{0, 0, 4};
+    int selected = 0;
+    auto step = frames.step(0, {{&row, 1}, {&selected, 1}}) |
+                ex::then([](Samples s) { return Tokens(s.begin(), s.end()); });
+    std::promise<Tokens> result;
+    auto op = ex::connect(std::move(step), Receive{&result});
+    assert(m.launches == 0);
+    ex::start(op);
+    assert(m.launches == 1);
+    frames.poll(0);
+    assert(result.get_future().get() == Tokens({5}));
+}
+
+void compose() {
+    Mock m;
+    Engine e(m, {2, 10, 4}, 100);
+    auto work = ex::when_all(e.generate({{1}, 3}), e.generate({{10}, 2})) |
+                ex::then([](Tokens a, Tokens b) { return a.back() + b.back(); });
+    auto answer = ex::sync_wait(std::move(work));
+    assert(answer && std::get<0>(*answer) == 16);
+}
+#endif
+
+void milestones() {
+    struct Count {
+#ifndef FLASH_DIRECT
+        using receiver_concept = ex::receiver_tag;
+#endif
+        int& result;
+        void set_value(int n) noexcept { result = n; }
+        void set_error(std::exception_ptr) noexcept { result = -2; }
+    };
+    Milestones events;
+    int a = -1, b = -1;
+    auto one = ex::connect(events.after(1), Count{a});
+    auto two = ex::connect(events.after(2, 1), Count{b});
+    ex::start(one);
+    ex::start(two);
+    events.poll();
+    assert(a == -1);
+    std::thread writer([&] {
+        events.publish(1);
+        events.finish();
+    });
+    writer.join();
+    // Publishing on the producer never runs the downstream work there.
+    assert(a == -1 && b == -1);
+    events.poll();
+    events.poll(1);
+    assert(a == 1 && b == -2);
+    int last = -1;
+    auto late = ex::connect(events.after(1), Count{last});
+    ex::start(late);
+    events.poll();
+    assert(last == 1);
+}
+
+#ifndef FLASH_DIRECT
+void mapped_progress() {
+    exec::single_thread_context worker;
+    for (int test = 0; test < 8; ++test) {
+        int fault = test % 4;
+        bool observer_on_worker = test >= 4;
+        auto caller = std::this_thread::get_id();
+        alignas(std::atomic_ref<int>::required_alignment) int published = 0;
+        Milestones milestones(published);
+        int observed = 0;
+        auto produce = [&] {
+            assert((std::this_thread::get_id() == caller) == observer_on_worker);
+            if (fault == 1) throw std::runtime_error("launch failed");
+            std::atomic_ref<int>(published).store(fault == 2 ? 1 : 16, std::memory_order_release);
+        };
+        auto consume = [&](int index) {
+            assert((std::this_thread::get_id() != caller) == observer_on_worker);
+            if (fault == 3) throw std::runtime_error("consumer failed");
+            assert(index == observed++);
+        };
+        if (observer_on_worker) {
+            try {
+                auto work = observe_on(worker.get_scheduler(), milestones, 16, produce, consume);
+                auto done = ex::sync_wait(std::move(work));
+                assert(done && !fault && observed == 16);
+            } catch (const std::exception&) {
+                assert(fault && observed == (fault == 2));
+            }
+            continue;
+        }
+        auto work = with_progress(worker.get_scheduler(), milestones, 16, produce, consume);
+        std::promise<void> result;
+        auto joined = result.get_future();
+        auto op = ex::connect(std::move(work), Joined{&result});
+        ex::start(op);
+        auto until = std::chrono::steady_clock::now() + 3s;
+        while (joined.wait_for(0s) != std::future_status::ready) {
+            assert(std::chrono::steady_clock::now() < until);
+            milestones.poll();
+            std::this_thread::yield();
+        }
+        try {
+            joined.get();
+            assert(!fault && observed == 16);
+        } catch (const std::exception&) {
+            assert(fault && observed == (fault == 2));
+        }
+    }
+}
+#endif
+
+int main() {
+    token_stops();
+    batching();
+    independent_phases();
+    cancellation();
+    cancel_while_occupied();
+    errors();
+    pipelined();
+    shutdown_in_flight();
+    page_backpressure();
+    page_tiles();
+    group_admission();
+    milestones();
+    stress();
+#ifndef FLASH_DIRECT
+    mapped_progress();
+    compose_frame();
+    compose();
+#endif
+    std::cout << "engine tests passed\n";
+}
