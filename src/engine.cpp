@@ -112,8 +112,6 @@ struct Engine::Worker {
         }
     }
 
-    bool empty() const noexcept { return verification ? verification->empty() : frames.empty(); }
-
     // If EOS is enabled or this block could fill a budget, let its readback
     // decide whether to issue another verification. Fixed-length requests
     // keep both frames in flight until the tail.
@@ -189,9 +187,10 @@ struct Engine::Worker {
         }
     }
 
-    bool admit() {
+    bool admit(bool decode_empty) {
         release_finished();
-        bool idle = empty() && std::none_of(slots.begin(), slots.end(), [](auto& s) { return s.job; });
+        bool idle =
+            decode_empty && std::none_of(slots.begin(), slots.end(), [](auto& s) { return s.job; });
         std::unique_lock lock(engine.mutex_);
         if (idle)
             engine.changed_.wait(lock, [&] {
@@ -283,22 +282,25 @@ struct Engine::Worker {
         cancelled.clear();
     }
 
-    bool submit_batch() {
-        auto& f = ring[verification ? verification->next() : frames.next()];
+    bool submit_batch(auto& decode) {
+        auto& f = ring[decode.next()];
         plan(f);
         bool launch_prompt = prefill && prefill->empty() && !prompt.rows.empty();
-        if (launch_prompt) start(*prefill, prompt, !empty() || !f.rows.empty());
-        if (!f.rows.empty()) {
-            bool concurrent = prefill && !prefill->empty();
-            if (verification)
-                start(*verification, f, concurrent);
-            else
-                start(frames, f, concurrent);
-        }
+        if (launch_prompt) start(*prefill, prompt, !decode.empty() || !f.rows.empty());
+        if (!f.rows.empty()) start(decode, f, prefill && !prefill->empty());
         return launch_prompt || !f.rows.empty();
     }
 
     void run() noexcept {
+        if (verification)
+            drive(*verification);
+        else
+            drive(frames);
+    }
+
+    // Each window owns its completion policy. The progress loop treats
+    // ordinary and speculative steps identically.
+    void drive(auto& decode) noexcept {
         try {
             while (!engine.closing_) {
                 // One continuation per turn keeps a self-rescheduling chain
@@ -309,30 +311,26 @@ struct Engine::Worker {
                     prompt.select.clear();
                 }
                 // Fill the window before checking the oldest token on the CPU.
-                if (!(verification ? verification->full() : frames.full())) {
-                    if (!admit()) break;
-                    if (submit_batch()) {
+                if (!decode.full()) {
+                    if (!admit(decode.empty())) break;
+                    if (submit_batch(decode)) {
                         cancel_waiting();
                         continue;
                     }
                 }
-                if (!(verification ? verification->poll() : frames.poll()) &&
-                    !engine.first_.load(std::memory_order_relaxed))
+                if (!decode.poll() && !engine.first_.load(std::memory_order_relaxed))
                     std::this_thread::yield();
             }
         } catch (...) {
             std::lock_guard lock(engine.mutex_);
             engine.failed_ = std::current_exception();
         }
+        if (prefill) prefill->shutdown(engine.failed_);
+        decode.shutdown(engine.failed_);
         shutdown();
     }
 
     void shutdown() noexcept {
-        if (prefill) prefill->shutdown(engine.failed_);
-        if (verification)
-            verification->shutdown(engine.failed_);
-        else
-            frames.shutdown(engine.failed_);
         {
             std::lock_guard lock(engine.mutex_);
             engine.pending_.swap(waiting);

@@ -24,7 +24,7 @@ Use the architecture for your GPU. The default draft projection uses all 248,320
 
 Every batch starts on the engine scheduler. A single `sync_wait` at the boundary joins all generation senders. The engine processes completions on its own thread. On a verified block the readback branch can publish answers immediately. A separate state event must complete before the engine releases the slot. Each trial waits for that release before starting another.
 
-To isolate the inner `when_all`, configure a second build directory with the same options and `-DFLASH_EXEC_MANUAL_VERIFICATION=ON`. This changes the engine in that build to poll two flags by hand. Both builds use stdexec for the outer graph, the ordinary decode frames and the prompt lane. The AR timings are a control for system drift. Interleave runs and reverse their order before interpreting small differences.
+To isolate the inner `when_all`, configure a second build directory with the same options and `-DFLASH_EXEC_MANUAL_VERIFICATION=ON`. The control waits for two flags by hand. Both builds use the same frame sender to launch work, poll for IDs and publish them. Only the join between publication and the state event changes. Both still use stdexec for the outer graph, ordinary decode and the prompt lane. The AR timings are a control for system drift. Interleave runs and reverse their order before interpreting small differences.
 
 ## Inputs and timing
 
