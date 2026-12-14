@@ -44,6 +44,7 @@ def compare(reports):
     baseline = None
     for source, report in reports:
         native = report["engine"] == "native"
+        flash = report["engine"] == "flash"
         fields = COMMON if native else COMMON + CLIENT
         signature = {k: report[k] for k in fields}
         if native:
@@ -61,6 +62,9 @@ def compare(reports):
             yield dict(source=source, engine=report["engine"],
                        draft_tokens=report.get("draft_tokens", ""),
                        draft_vocab=report["draft_vocab"] if report.get("draft_tokens") else "",
+                       verification=report.get("verification", ""),
+                       depth=report.get("depth", "") if flash else "",
+                       disable_overlap=report.get("disable_overlap", "") if not (flash or native) else "",
                        **totals)
 
 

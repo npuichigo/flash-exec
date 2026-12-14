@@ -63,6 +63,14 @@ python tools/compare_serving.py build/{flash,vllm,sglang}.json
 * Flash Exec uses the full 248,320-row vocabulary by default. Its optional
   `--draft-vocab 32768` shortens the draft projection only. The target
   verifies against the full vocabulary.
+* With `--draft-tokens 1` on Flash Exec, use `--verification mtp`, `late`
+  or `ahead` to repeat the [native timing controls](verification.md) on
+  complete answers. The default `mtp` copies verified IDs during the next
+  draft and checks for stops before launching more work. `late` holds the
+  copy until after the draft. `ahead` keeps the early copy and fills the
+  window without the stop check. All three verify the same target vocabulary.
+  The separate `--depth 1` flag restricts Flash Exec to one frame in flight.
+  Other engines' `--disable-overlap` switches control their own schedulers.
 * With `--compare-refill`, each repetition tests both policies with the
   same loaded engine. The order reverses every repetition. The first
   eight questions warm the engine for up to 64 tokens each, then both

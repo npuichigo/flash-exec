@@ -112,6 +112,12 @@ class OptionTests(unittest.TestCase):
         args = SimpleNamespace(qwen35=True, draft_tokens=1, draft_vocab=248320, slots=8,
                                disable_overlap=False, seed=3, context=1020, engine="flash")
         self.assertTrue(qwen35_options(args)["qwen35"].mtp)
+        for policy in ("mtp", "late", "ahead"):
+            args.verification = policy
+            config = qwen35_options(args)["qwen35"]
+            self.assertEqual(config.early_readback, policy != "late")
+            self.assertEqual(config.check_before_launch, policy != "ahead")
+        args.verification = None
         for depth in range(1, 6):
             args.draft_tokens = depth
             args.engine = "vllm"

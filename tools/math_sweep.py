@@ -203,6 +203,8 @@ async def run(args):
     if args.qwen35:
         report.update(qwen35=True, draft_tokens=args.draft_tokens, draft_vocab=args.draft_vocab,
                       disable_overlap=args.disable_overlap)
+        if args.engine == "flash" and args.draft_tokens:
+            report["verification"] = args.verification or "mtp"
     if args.engine == "flash":
         report.update(version=sha256(args.lib.read_bytes()).hexdigest(),
                       settings=flash_settings())
@@ -260,6 +262,8 @@ if __name__ == "__main__":
     ap.add_argument("--draft-tokens", type=int, default=0,
                     help="Qwen3.5 draft length, zero for AR, at most one for Flash Exec")
     ap.add_argument("--draft-vocab", type=int, choices=(248320, 32768), default=248320)
+    ap.add_argument("--verification", choices=("mtp", "late", "ahead"),
+                    help="Flash MTP policy from bench-verify, early readback and stop check by default")
     ap.add_argument("--disable-overlap", action="store_true", help="vLLM or SGLang overlap control")
     ap.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
     ap.add_argument("--data", type=Path, required=True)
@@ -284,6 +288,8 @@ if __name__ == "__main__":
         ap.error("drafting and the overlap control require --qwen35")
     if opts.engine == "flash" and (opts.draft_tokens > 1 or opts.disable_overlap):
         ap.error("Flash Exec supports AR and one-token MTP. Use --depth 1 to disable lookahead.")
+    if opts.verification and (opts.engine != "flash" or opts.draft_tokens != 1):
+        ap.error("--verification requires Flash Exec with one draft token")
     if opts.draft_vocab != 248320 and not (opts.engine == "flash" and opts.draft_tokens == 1):
         ap.error("the draft vocabulary control requires one-token MTP on Flash Exec")
     if opts.engine == "flash" and not (opts.weights or opts.rescore or opts.regrade or opts.export_prompts):
