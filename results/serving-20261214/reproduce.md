@@ -13,10 +13,10 @@ of per-pass percentiles. Different policy rows remain separate.
 ```sh
 r=results/serving-20261214
 python3 "$r/summary.py" | diff -u "$r/summary.csv" -
-python3 tools/compare_serving.py "$r"/reports/qwen3-0.6b/scale-64/*.json
+python3 tools/compare_serving.py "$r"/reports/qwen3-0.6b/release/*.json
 ```
 
-The checkout contains 193 reports covering 626 passes, per-question outcomes,
+The checkout contains 244 reports covering 779 passes, per-question outcomes,
 first-disagreement summaries and completion hashes. The much larger
 companion NPZ files contain generated IDs, predictions, labels and
 delivery timestamps. These stay outside Git. A fresh run produces the
@@ -95,7 +95,14 @@ python tools/math_sweep.py "${base[@]}" --clients 64 --warmup 1 --arrival-rate 1
   --out "$out/rate-160-$engine.json"
 ```
 
-* **Scale, stream and grouped.** Set `FLASH_MMA=2` for 4B. The scale
+* **Six-pass check.** For the `release` series use the scale command
+  with 64 clients, two warmups, three repeats and active polling. Set
+  `FLASH_MMA=2` for 4B in all Qwen3 series. Give each process a fresh
+  path. For 0.6B run Flash Exec, SGLang, vLLM. For 1.7B run vLLM,
+  Flash Exec, SGLang. For 4B run SGLang, vLLM, Flash Exec. Repeat
+  each sequence in reverse. The files ending in `.a.json` record
+  the first order and `.b.json` the reverse.
+* **Scale, stream and grouped.** The scale
   sweep runs three passes per point after two warmups of 128 questions.
   The independent `stream` series ran the 64-client case twice in reversed
   process order. The `grouped` run sets `--stream-interval 8`.
@@ -144,9 +151,19 @@ for n in 8 32 64; do
 done
 ```
 
-The original sweep used one GPU per client count with fresh processes in
-different orders. One process per point leaves some order sensitivity.
-The smaller study below used a different warmup and included waves.
+The separate `tune` series uses the same command, a new output directory
+and the full draft vocabulary. In the table F is Flash Exec, V is vLLM,
+S is SGLang and the number is the draft length. The order is left to right.
+
+| Clients | Process sequence |
+| --- | --- |
+| 8 | V4, S6, V8, S4, F1, V2, S8, V6, S2, V10, S5 |
+| 32 | S5, V10, S2, V6, S8, V2, F1, S4, V8, S6, V4 |
+| 64 | S2, V2, S8, V6, S6, F1, V10, S4, V4, S5, V8 |
+
+Both sweeps used one GPU per client count. One process per point leaves
+some order sensitivity. The smaller study below used a different warmup
+and included waves.
 
 ### Eight-slot comparisons
 
@@ -186,6 +203,9 @@ python tools/math_sweep.py "${base[@]}" --arrival-rate 26 --out "$out/26-$engine
 pair="$RAW/qwen3.5-0.8b/overlap"
 python tools/compare_prefixes.py "$pair/mtp.json" "$pair/ar2.json" \
   --model "$Q35" --data "$data" --index 0 --out build/check/prefix.json
+pair="$RAW/qwen3-0.6b"
+python tools/compare_prefixes.py "$pair/release/flash.a.json" "$pair/scale-64/flash.json" \
+  --model "$Q06" --data "$data" --index 0 --out build/check/repeat.json
 ```
 
 ## Build history
@@ -202,7 +222,9 @@ cover the later Qwen3.5 scheduling runs. Native comparisons use the
 and [client limit](https://github.com/npuichigo/flash-exec/commit/b151394)
 replays. The Qwen3 scale series used
 [per-engine options](https://github.com/npuichigo/flash-exec/commit/a2ad0c0).
-The readback and Qwen3.5 load studies used the
+The readback and Qwen3.5 load and tuning studies used the
 [copy stream control build](https://github.com/npuichigo/flash-exec/commit/3f8d865).
+The six-pass Qwen3 check used the
+[updated streaming adapter](https://github.com/npuichigo/flash-exec/commit/aff1242).
 Compare alternatives within a series. Changes between series also
 include GPU, process launch order and other work on the host.

@@ -383,5 +383,40 @@
       "p99_gap": 0.125,
       "max_gap": 0.125
     }
+  },
+  {
+    "workload_sha256": "e0df94ac719c0dc40df6165302fb89210b8fc425d4c4d732857daec40b525704",
+    "index": 0,
+    "requests": 1319,
+    "different": 290,
+    "tied_at_maximum": 87,
+    "left_only": 10,
+    "right_only": 23,
+    "left": {
+      "source": "qwen3-0.6b/release/flash.a",
+      "engine": "flash",
+      "draft_tokens": 0,
+      "strict_hits": 659,
+      "completion_sha256": "0e8bd765abd7d5032d2f96bb116e3768f0b972c8cc5b6e5fcc365444998dbae6",
+      "at_maximum": 187,
+      "in_top_five": 290,
+      "mean_gap": 0.07241379310344828,
+      "p95_gap": 0.25,
+      "p99_gap": 0.5137500000000017,
+      "max_gap": 1.375
+    },
+    "right": {
+      "source": "qwen3-0.6b/scale-64/flash",
+      "engine": "flash",
+      "draft_tokens": 0,
+      "strict_hits": 672,
+      "completion_sha256": "1d3782f8938da02e586ac1875c43b4839f6c2085a4d85cae4222d756390e5b9b",
+      "at_maximum": 189,
+      "in_top_five": 290,
+      "mean_gap": 0.05517241379310345,
+      "p95_gap": 0.25,
+      "p99_gap": 0.3887500000000017,
+      "max_gap": 0.75
+    }
   }
 ]

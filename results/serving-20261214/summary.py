@@ -49,6 +49,17 @@ def check_case(name, d):
     else:
         require(d["engine"] == "flash", name)
     require(d["stream_interval"] == (8 if suite == "grouped" else 1), name)
+    if suite == "release":
+        require(not hybrid and d["clients"] == 64 and d["slots"] == 128
+                and d["context"] == 2048 and d["rows"] == 8192 and d["seed"] == 73
+                and d["depth"] == 2 and d["warmup"] == 2 and d["warmup_questions"] == 128
+                and d["warmup_cap"] == 512 and d["repeat"] == 3
+                and "policies" not in d and "arrival_rate" not in d, name)
+        if engine == "flash":
+            require(d["poll_us"] == 0 and d["settings"] == {
+                "FLASH_ATTENTION": "flashinfer", "FLASH_BACKEND": "custom", "FLASH_FAST": "1",
+                "FLASH_GRAPHS": "1", "FLASH_KV_TOKENS": "131072", "FLASH_OPS": "sender",
+                "FLASH_MMA": "2" if family == "qwen3-4b" else "0"}, name)
     if suite.startswith(("rate-", "wide-")):
         require(d["arrival_rate"] == int(suite.partition("-")[2])
                 and d["clients"] == (8 if hybrid else 128 if suite.startswith("wide-") else 64), name)
@@ -74,6 +85,19 @@ def check_case(name, d):
 
 
 def check_suite(trials):
+    suite = trials[0][0].split("/")[1]
+    cases = {Path(name).name for name, _ in trials}
+    if suite == "release":
+        require(cases == {f"{engine}.{order}" for engine in ("flash", "vllm", "sglang")
+                          for order in ("a", "b")}, suite)
+        for engine in ("flash", "vllm", "sglang"):
+            require(len({d["version"] for _, d in trials if d["engine"] == engine}) == 1, suite)
+    if suite.startswith(("load-", "tune-")):
+        expected = ({"flash-0", "flash-1", "flash-1s", "vllm-0", "vllm-1", "vllm-6",
+                     "sglang-0", "sglang-1", "sglang-5"} if suite.startswith("load-") else
+                    {"flash-1", "vllm-2", "vllm-4", "vllm-6", "vllm-8", "vllm-10",
+                     "sglang-2", "sglang-4", "sglang-5", "sglang-6", "sglang-8"})
+        require(cases == expected, suite)
     # Validate each client path independently with the same workload guard
     # as the benchmark CLI. The interface study also matches the two paths.
     for native in (False, True):
