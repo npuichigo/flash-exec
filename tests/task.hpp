@@ -9,9 +9,7 @@ using namespace flash;
 using namespace std::chrono_literals;
 
 struct Receive {
-#ifndef FLASH_DIRECT
     using receiver_concept = ex::receiver_tag;
-#endif
     std::promise<Tokens>* p;
     void set_value(Tokens t) noexcept { p->set_value(std::move(t)); }
     void set_error(std::exception_ptr e) noexcept { p->set_exception(e); }

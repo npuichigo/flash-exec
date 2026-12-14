@@ -13,9 +13,7 @@ struct Completion {
     std::exception_ptr error;
 };
 struct Receiver {
-#ifndef FLASH_DIRECT
     using receiver_concept = ex::receiver_tag;
-#endif
     Completion& result;
     void set_value(Samples s) noexcept { result.ids = s; }
     void set_error(std::exception_ptr e) noexcept { result.error = std::move(e); }

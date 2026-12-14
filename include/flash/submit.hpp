@@ -8,16 +8,12 @@ namespace flash::ops {
 struct Submitted {};
 
 template <class F> struct Submission {
-#ifndef FLASH_DIRECT
     using sender_concept = ex::sender_tag;
     using completion_signatures =
         ex::completion_signatures<ex::set_value_t(Submitted), ex::set_error_t(std::exception_ptr)>;
-#endif
     DeviceOp<F> body;
     template <class R> struct Operation {
-#ifndef FLASH_DIRECT
         using operation_state_concept = ex::operation_state_tag;
-#endif
         DeviceOp<F> body;
         R receiver;
         void start() noexcept {
@@ -35,9 +31,7 @@ template <class F> struct Submission {
 
 struct Start {
     struct Receiver {
-#ifndef FLASH_DIRECT
         using receiver_concept = ex::receiver_tag;
-#endif
         std::exception_ptr& error;
         void set_value(Submitted) noexcept {}
         void set_error(std::exception_ptr e) noexcept { error = std::move(e); }

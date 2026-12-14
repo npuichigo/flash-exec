@@ -38,7 +38,6 @@ template <class Exception> void expect(auto action, std::string_view message) {
     assert(false && "missing exception");
 }
 
-#ifndef FLASH_DIRECT
 void rearm_on_completion() {
     // Completing a signal can immediately arm a new waiter on the same slot.
     using namespace flash;
@@ -73,7 +72,6 @@ void rearm_on_completion() {
     ids.fail(std::make_exception_ptr(std::runtime_error("shutdown")));
     assert(result == 5);
 }
-#endif
 
 void ordered_delivery() {
     Driver driver;
@@ -143,9 +141,7 @@ void failure_and_drain() {
 } // namespace
 
 int main() {
-#ifndef FLASH_DIRECT
     rearm_on_completion();
-#endif
     ordered_delivery();
     failure_and_drain();
     std::cout << "frame tests passed\n";

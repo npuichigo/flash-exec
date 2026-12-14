@@ -3,10 +3,8 @@
 #include "flash/frames.hpp"
 #include "flash/milestones.hpp"
 #include "flash/paged.hpp"
-#ifndef FLASH_DIRECT
 #include "flash/progress.hpp"
 #include <exec/single_thread_context.hpp>
-#endif
 #include <atomic>
 #include <cassert>
 #include <future>
@@ -360,7 +358,6 @@ void stress() {
         thread.join();
 }
 
-#ifndef FLASH_DIRECT
 void compose_frame() {
     Mock m;
     Frames frames(m);
@@ -385,13 +382,10 @@ void compose() {
     auto answer = ex::sync_wait(std::move(work));
     assert(answer && std::get<0>(*answer) == 16);
 }
-#endif
 
 void milestones() {
     struct Count {
-#ifndef FLASH_DIRECT
         using receiver_concept = ex::receiver_tag;
-#endif
         int& result;
         void set_value(int n) noexcept { result = n; }
         void set_error(std::exception_ptr) noexcept { result = -2; }
@@ -421,7 +415,6 @@ void milestones() {
     assert(last == 1);
 }
 
-#ifndef FLASH_DIRECT
 void mapped_progress() {
     exec::single_thread_context worker;
     for (int test = 0; test < 8; ++test) {
@@ -470,7 +463,6 @@ void mapped_progress() {
         }
     }
 }
-#endif
 
 int main() {
     token_stops();
@@ -486,10 +478,8 @@ int main() {
     group_admission();
     milestones();
     stress();
-#ifndef FLASH_DIRECT
     mapped_progress();
     compose_frame();
     compose();
-#endif
     std::cout << "engine tests passed\n";
 }
