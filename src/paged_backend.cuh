@@ -61,8 +61,11 @@ struct PagedBackend {
             sharing /= 2;
 #ifdef FLASH_XQA
         if (auto v = std::getenv("FLASH_XQA")) xqa_min = std::stoi(v);
+        if (xqa_min && fa3_min)
+            throw std::invalid_argument("choose one decode provider, FLASH_XQA or FLASH_FA3_DECODE");
         if (xqa_min < 0 || (xqa_min && xqa_group() != s.heads / s.kv_heads))
-            throw std::invalid_argument("XQA requires a positive threshold and matching XQA_G");
+            throw std::invalid_argument(
+                "XQA requires a positive threshold and matching FLASH_EXEC_XQA_GROUP");
         if (xqa_min) {
             packed_query = res.allocate<B>(size_t(l.slots) * s.q());
             xqa_workspace = res.allocate<char>(128u << 20);
@@ -71,7 +74,7 @@ struct PagedBackend {
         }
 #else
         if (auto v = std::getenv("FLASH_XQA"); v && std::string(v) != "0")
-            throw std::invalid_argument("FLASH_XQA requires make xqa");
+            throw std::invalid_argument("set FLASH_EXEC_XQA_GROUP to 2 or 4 in a Hopper build");
 #endif
         table = res.allocate<int>(pages.map.size());
         map = {table, pages.width, s.kv_heads};
