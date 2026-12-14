@@ -177,9 +177,12 @@ class FlashStream:
             self.close()
             return
         for i in range(0, 2*n, 2):
-            client = self.clients.get(self.buffer[i])
+            key, token = self.buffer[i], self.buffer[i+1]
+            # The native side releases an ID only when take() drains its
+            # terminal notification. Until then a cancelled ID stays reserved.
+            client = self.clients.pop(key, None) if token < 0 else self.clients.get(key)
             if client is not None:
-                client.put_nowait(self.buffer[i+1])
+                client.put_nowait(token)
 
     def _start_ready(self):
         # Only requests available in this event-loop turn share an admission.
@@ -190,6 +193,7 @@ class FlashStream:
             for key, ids, outputs, stops in self.requests:
                 client = self.clients.get(key)
                 if client is None:
+                    self.clients.pop(key, None)  # cancelled before submission
                     continue
                 if self.stream_interval > 1:
                     status = self.lib.flash_stream_start_chunked(
@@ -202,6 +206,7 @@ class FlashStream:
                     status = self.lib.flash_stream_start_until(self.session, key, ids, len(ids), outputs,
                                                                stops, len(stops), self.error, len(self.error))
                 if status:
+                    self.clients.pop(key)  # rejected, no native notification
                     client.put_nowait(RuntimeError(self.error.value.decode()))
         finally:
             self.lib.flash_stream_group(self.session, 0)
@@ -224,7 +229,6 @@ class FlashStream:
         if not self.requests:
             self.loop.call_soon(self._start_ready)
         self.requests.append((key, ids, outputs, stops))
-        finished = False
         part = []
         target = 1
         try:
@@ -233,7 +237,6 @@ class FlashStream:
                 if isinstance(token, Exception):
                     raise token
                 if token < 0:
-                    finished = True
                     if token == -1:
                         if part:
                             yield part
@@ -250,8 +253,10 @@ class FlashStream:
                     part = []
                     target = self.stream_interval
         finally:
-            self.clients.pop(key, None)
-            if self.session and not finished:
+            # A slow reader can outlive its native operation and ID. Never
+            # cancel a new owner of that ID or route old notices to it.
+            if self.session and self.clients.get(key) is client:
+                self.clients[key] = None
                 self.lib.flash_stream_stop(self.session, key)
 
     def close(self):
@@ -264,4 +269,6 @@ class FlashStream:
                 self.lib.flash_stream_close(session)
                 self.requests.clear()
                 for client in self.clients.values():
-                    client.put_nowait(RuntimeError("engine closed"))
+                    if client is not None:
+                        client.put_nowait(RuntimeError("engine closed"))
+                self.clients.clear()
