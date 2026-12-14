@@ -5,6 +5,7 @@ import itertools
 import math
 import operator
 import os
+from dataclasses import dataclass
 
 
 def _integer(value, label, maximum=2**31 - 1):
@@ -17,6 +18,25 @@ def _integer(value, label, maximum=2**31 - 1):
 def _tokens(values):
     # ctypes truncates out-of-range integers. Reject them before crossing the ABI.
     return (ct.c_int * len(values))(*(_integer(value, "token ID") for value in values))
+
+
+@dataclass(frozen=True)
+class Qwen35:
+    """Greedy Qwen3.5-0.8B. Only the optional draft head can use fewer vocabulary rows."""
+
+    mtp: bool = True
+    draft_vocab: int = 248320
+    graphs: bool = True
+    early_readback: bool = True
+    check_before_launch: bool = True
+
+    def __post_init__(self):
+        for key in ("mtp", "graphs", "early_readback", "check_before_launch"):
+            if not isinstance(getattr(self, key), bool):
+                raise TypeError(f"{key} must be a bool")
+        vocab = _integer(self.draft_vocab, "draft_vocab", 248320)
+        if vocab < 8 or vocab % 8:
+            raise ValueError("draft_vocab must be a multiple of 8 in [8, 248320]")
 
 
 def configure(path):
@@ -38,6 +58,10 @@ def configure(path):
         fn = lib.flash_stream_open_top20
         fn.argtypes = [s, i, i, i, i, ct.c_float, ct.c_float, ct.c_uint, p, s, n]
         fn.restype = p
+    if hasattr(lib, "flash_stream_open_qwen35"):
+        fn = lib.flash_stream_open_qwen35
+        fn.argtypes = [s, i, i, i, i, i, i, i, i, p, s, n]
+        fn.restype = p
     return lib
 
 
@@ -45,7 +69,8 @@ class FlashStream:
     """One native engine owned by the current asyncio loop. Close it with a with block."""
 
     def __init__(self, library, weights, slots, context=2048, rows=4096, depth=2, *,
-                 stream_interval=1, temperature=0., top_p=1., top_k=20, min_p=0., seed=0):
+                 stream_interval=1, temperature=0., top_p=1., top_k=20, min_p=0., seed=0,
+                 qwen35=None):
         self.session = None
         slots = _integer(slots, "slots", 1024)
         context = _integer(context, "context", 40960)
@@ -76,7 +101,19 @@ class FlashStream:
         self.buffer = (ct.c_int * 8192)()
         setup = (weights, slots, context, rows, depth)
         status = (ct.byref(fd), self.error, len(self.error))
-        if temperature:
+        if qwen35 is not None:
+            if not isinstance(qwen35, Qwen35):
+                raise TypeError("qwen35 must be a Qwen35 configuration")
+            if temperature or top_p != 1:
+                raise ValueError("Qwen3.5 supports greedy decoding only")
+            if context > 8188:
+                raise ValueError("Qwen3.5 supports contexts up to 8188 tokens")
+            if not hasattr(self.lib, "flash_stream_open_qwen35"):
+                raise RuntimeError("use a CUDA build with FLASH_EXEC_BUILD_QWEN35=ON")
+            self.session = self.lib.flash_stream_open_qwen35(
+                *setup, qwen35.draft_vocab if qwen35.mtp else 0, qwen35.graphs,
+                qwen35.early_readback, qwen35.check_before_launch, *status)
+        elif temperature:
             if not hasattr(self.lib, "flash_stream_open_top20"):
                 raise RuntimeError("rebuild the stream library to enable sampling")
             self.session = self.lib.flash_stream_open_top20(*setup, temperature, top_p, seed, *status)
