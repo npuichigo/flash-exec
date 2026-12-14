@@ -136,14 +136,40 @@ struct Session {
         ex::start(it->second->op);
     }
 };
-template <class Load>
-void* open_stream(const char* model, Limits limits, int* fd, char* error, size_t bytes,
-                  Load load) noexcept {
+// Flat C layout shared with _Config in flash_stream.py. Validate its size
+// before reading fields. Only the constructor borrows this configuration.
+struct Config {
+    int slots, context, rows, depth, poll_us = 0;
+    float temperature = 0, top_p = 1;
+    unsigned seed = 0;
+    int qwen35 = 0, draft_vocab = 0, graphs = 1, early_readback = 1, check_before_launch = 1;
+};
+} // namespace
+
+extern "C" void* flash_stream_open_config(const char* model, const Config* config, size_t size, int* fd,
+                                          char* error, size_t bytes) noexcept {
     try {
+        if (!model || !fd || !config || size != sizeof(Config))
+            throw std::invalid_argument("invalid stream configuration or library version");
+        const auto& c = *config;
+        Limits limits{c.slots, c.context, c.rows, c.depth, {c.temperature, c.top_p, c.seed}, c.poll_us};
         limits.validate();
-        if (!model || !fd || limits.slots > 1024 || limits.context > 40960 || limits.rows > 16384)
-            throw std::invalid_argument("invalid stream limits or arguments");
-        auto s = std::make_unique<Session>(limits, load);
+        if (c.slots > 1024 || c.context > 40960 || c.rows > 16384)
+            throw std::invalid_argument("invalid stream limits");
+        auto s = std::make_unique<Session>(limits, [&](int capacity) {
+            if (!c.qwen35)
+                return qwen::load(model, limits, qwen::Options::from_environment(), capacity);
+#ifdef FLASH_EXEC_QWEN35
+            if (c.temperature || c.top_p != 1)
+                throw std::invalid_argument("Qwen3.5 requires greedy decoding");
+            qwen35::Options opts{c.draft_vocab != 0,
+                                 c.draft_vocab ? c.draft_vocab : qwen35::vocabulary_size, c.graphs != 0,
+                                 c.early_readback != 0, c.check_before_launch != 0};
+            return qwen35::load(model, limits, opts, capacity);
+#else
+            throw std::invalid_argument("use a CUDA build with FLASH_EXEC_BUILD_QWEN35=ON");
+#endif
+        });
         *fd = s->box.fd;
         return s.release();
     } catch (const std::exception& e) {
@@ -151,27 +177,26 @@ void* open_stream(const char* model, Limits limits, int* fd, char* error, size_t
         return nullptr;
     }
 }
-} // namespace
 
+// Existing adapters use these signatures. All opens share validation and defaults.
 extern "C" void* flash_stream_open_top20(const char* model, int slots, int context, int rows, int depth,
                                          float temperature, float top_p, unsigned seed, int* fd,
                                          char* error, size_t bytes) noexcept {
-    Limits limits{slots, context, rows, depth, {temperature, top_p, seed}};
-    return open_stream(model, limits, fd, error, bytes, [&](int capacity) {
-        return qwen::load(model, limits, qwen::Options::from_environment(), capacity);
-    });
+    Config c{slots, context, rows, depth, 0, temperature, top_p, seed};
+    return flash_stream_open_config(model, &c, sizeof(c), fd, error, bytes);
 }
 #ifdef FLASH_EXEC_QWEN35
 extern "C" void* flash_stream_open_qwen35(const char* model, int slots, int context, int rows,
                                           int depth, int draft_vocab, int graphs, int early_readback,
                                           int check_before_launch, int* fd, char* error,
                                           size_t bytes) noexcept {
-    Limits limits{slots, context, rows, depth};
-    return open_stream(model, limits, fd, error, bytes, [&](int capacity) {
-        qwen35::Options opts{draft_vocab != 0, draft_vocab ? draft_vocab : qwen35::vocabulary_size,
-                             graphs != 0, early_readback != 0, check_before_launch != 0};
-        return qwen35::load(model, limits, opts, capacity);
-    });
+    Config c{slots, context, rows, depth};
+    c.qwen35 = 1;
+    c.draft_vocab = draft_vocab;
+    c.graphs = graphs;
+    c.early_readback = early_readback;
+    c.check_before_launch = check_before_launch;
+    return flash_stream_open_config(model, &c, sizeof(c), fd, error, bytes);
 }
 #endif
 extern "C" void* flash_stream_open(const char* model, int slots, int context, int rows, int depth,

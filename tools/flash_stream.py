@@ -39,6 +39,16 @@ class Qwen35:
             raise ValueError("draft_vocab must be a multiple of 8 in [8, 248320]")
 
 
+class _Config(ct.Structure):
+    """Match Config in src/stream.cpp. Pass the size on every open."""
+
+    _fields_ = [("slots", ct.c_int), ("context", ct.c_int), ("rows", ct.c_int),
+                ("depth", ct.c_int), ("poll_us", ct.c_int), ("temperature", ct.c_float),
+                ("top_p", ct.c_float), ("seed", ct.c_uint), ("qwen35", ct.c_int),
+                ("draft_vocab", ct.c_int), ("graphs", ct.c_int), ("early_readback", ct.c_int),
+                ("check_before_launch", ct.c_int)]
+
+
 def configure(path):
     lib = ct.CDLL(os.path.abspath(os.fspath(path)))
     p, i, s, n = ct.c_void_p, ct.c_int, ct.c_char_p, ct.c_size_t
@@ -54,6 +64,9 @@ def configure(path):
     if hasattr(lib, "flash_stream_start_chunked"):
         fn = lib.flash_stream_start_chunked
         fn.argtypes, fn.restype = [p, i, p, i, i, p, i, i, s, n], i
+    if hasattr(lib, "flash_stream_open_config"):
+        fn = lib.flash_stream_open_config
+        fn.argtypes, fn.restype = [s, ct.POINTER(_Config), n, p, s, n], p
     if hasattr(lib, "flash_stream_open_top20"):
         fn = lib.flash_stream_open_top20
         fn.argtypes = [s, i, i, i, i, ct.c_float, ct.c_float, ct.c_uint, p, s, n]
@@ -65,17 +78,41 @@ def configure(path):
     return lib
 
 
+def _open(lib, path, config, status):
+    if hasattr(lib, "flash_stream_open_config"):
+        return lib.flash_stream_open_config(path, ct.byref(config), ct.sizeof(config), *status)
+    # The previous shared libraries support active polling only.
+    if config.poll_us:
+        raise RuntimeError("rebuild the stream library to enable poll_us")
+    setup = (path, config.slots, config.context, config.rows, config.depth)
+    if config.qwen35:
+        if not hasattr(lib, "flash_stream_open_qwen35"):
+            raise RuntimeError("use a CUDA build with FLASH_EXEC_BUILD_QWEN35=ON")
+        return lib.flash_stream_open_qwen35(*setup, config.draft_vocab, config.graphs,
+                                            config.early_readback, config.check_before_launch, *status)
+    if config.temperature:
+        if not hasattr(lib, "flash_stream_open_top20"):
+            raise RuntimeError("rebuild the stream library to enable sampling")
+        return lib.flash_stream_open_top20(*setup, config.temperature, config.top_p, config.seed, *status)
+    return lib.flash_stream_open(*setup, *status)
+
+
 class FlashStream:
-    """One native engine owned by the current asyncio loop. Close it with a with block."""
+    """One native engine owned by the current asyncio loop. Close it with a with block.
+
+    poll_us is an interruptible wait between unsuccessful native device polls.
+    Zero keeps the worker active. The event loop always receives fd notifications.
+    """
 
     def __init__(self, library, weights, slots, context=2048, rows=4096, depth=2, *,
                  stream_interval=1, temperature=0., top_p=1., top_k=20, min_p=0., seed=0,
-                 qwen35=None):
+                 qwen35=None, poll_us=0):
         self.session = None
         slots = _integer(slots, "slots", 1024)
         context = _integer(context, "context", 40960)
         rows = _integer(rows, "rows", 16384)
         depth = _integer(depth, "depth", 2)
+        poll_us = _integer(poll_us, "poll_us")
         seed = _integer(seed, "seed", 2**32 - 1)
         stream_interval = _integer(stream_interval, "stream interval", 40960)
         weights = os.fsencode(weights)
@@ -99,7 +136,7 @@ class FlashStream:
         self.requests = []
         self.ids = itertools.count()
         self.buffer = (ct.c_int * 8192)()
-        setup = (weights, slots, context, rows, depth)
+        config = _Config(slots, context, rows, depth, poll_us, temperature, top_p, seed)
         status = (ct.byref(fd), self.error, len(self.error))
         if qwen35 is not None:
             if not isinstance(qwen35, Qwen35):
@@ -108,17 +145,12 @@ class FlashStream:
                 raise ValueError("Qwen3.5 supports greedy decoding only")
             if context > 8188:
                 raise ValueError("Qwen3.5 supports contexts up to 8188 tokens")
-            if not hasattr(self.lib, "flash_stream_open_qwen35"):
-                raise RuntimeError("use a CUDA build with FLASH_EXEC_BUILD_QWEN35=ON")
-            self.session = self.lib.flash_stream_open_qwen35(
-                *setup, qwen35.draft_vocab if qwen35.mtp else 0, qwen35.graphs,
-                qwen35.early_readback, qwen35.check_before_launch, *status)
-        elif temperature:
-            if not hasattr(self.lib, "flash_stream_open_top20"):
-                raise RuntimeError("rebuild the stream library to enable sampling")
-            self.session = self.lib.flash_stream_open_top20(*setup, temperature, top_p, seed, *status)
-        else:
-            self.session = self.lib.flash_stream_open(*setup, *status)
+            config.qwen35 = 1
+            config.draft_vocab = qwen35.draft_vocab if qwen35.mtp else 0
+            config.graphs = qwen35.graphs
+            config.early_readback = qwen35.early_readback
+            config.check_before_launch = qwen35.check_before_launch
+        self.session = _open(self.lib, weights, config, status)
         if not self.session:
             raise RuntimeError(self.error.value.decode())
         self.fd = fd.value
