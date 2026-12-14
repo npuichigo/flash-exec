@@ -1,0 +1,198 @@
+"""Linux asyncio adapter for the native request senders (one event loop per engine)."""
+import asyncio
+import ctypes as ct
+import itertools
+import math
+import operator
+import os
+
+
+def _integer(value, label, maximum=2**31 - 1):
+    value = operator.index(value)
+    if not 0 <= value <= maximum:
+        raise ValueError(f"{label} outside [0, {maximum}]")
+    return value
+
+
+def _tokens(values):
+    # ctypes truncates out-of-range integers. Reject them before crossing the ABI.
+    return (ct.c_int * len(values))(*(_integer(value, "token ID") for value in values))
+
+
+def configure(path):
+    lib = ct.CDLL(os.path.abspath(os.fspath(path)))
+    p, i, s, n = ct.c_void_p, ct.c_int, ct.c_char_p, ct.c_size_t
+    for name, inputs, result in (
+            ("open", [s, i, i, i, i, p, s, n], p),
+            ("close", [p], None), ("group", [p, i], None), ("stop", [p, i], None),
+            ("start", [p, i, p, i, i, s, n], i), ("take", [p, p, i], i)):
+        fn = getattr(lib, "flash_stream_" + name)
+        fn.argtypes, fn.restype = inputs, result
+    if hasattr(lib, "flash_stream_start_until"):
+        fn = lib.flash_stream_start_until
+        fn.argtypes, fn.restype = [p, i, p, i, i, p, i, s, n], i
+    if hasattr(lib, "flash_stream_start_chunked"):
+        fn = lib.flash_stream_start_chunked
+        fn.argtypes, fn.restype = [p, i, p, i, i, p, i, i, s, n], i
+    if hasattr(lib, "flash_stream_open_top20"):
+        fn = lib.flash_stream_open_top20
+        fn.argtypes = [s, i, i, i, i, ct.c_float, ct.c_float, ct.c_uint, p, s, n]
+        fn.restype = p
+    return lib
+
+
+class FlashStream:
+    """One native engine owned by the current asyncio loop. Close it with a with block."""
+
+    def __init__(self, library, weights, slots, context=2048, rows=4096, depth=2, *,
+                 stream_interval=1, temperature=0., top_p=1., top_k=20, min_p=0., seed=0):
+        self.session = None
+        slots = _integer(slots, "slots", 1024)
+        context = _integer(context, "context", 40960)
+        rows = _integer(rows, "rows", 16384)
+        depth = _integer(depth, "depth", 2)
+        seed = _integer(seed, "seed", 2**32 - 1)
+        stream_interval = _integer(stream_interval, "stream interval", 40960)
+        weights = os.fsencode(weights)
+        if b"\0" in weights:
+            raise ValueError("invalid checkpoint path")
+        if not slots or not context or rows < slots or not depth:
+            raise ValueError("need context > 0, rows >= slots > 0 and depth 1 or 2")
+        if (not math.isfinite(temperature) or temperature < 0 or not 0 < top_p <= 1
+                or top_k != 20 or min_p != 0):
+            raise ValueError("expected nonnegative temperature, 0 < top_p <= 1, top_k=20, min_p=0 and uint32 seed")
+        if not 1 <= stream_interval <= 40960:
+            raise ValueError("invalid stream interval")
+        self.stream_interval = stream_interval
+        self.loop = asyncio.get_running_loop()
+        self.lib = configure(library)
+        if stream_interval > 1 and not hasattr(self.lib, "flash_stream_start_chunked"):
+            raise RuntimeError("rebuild the stream library to enable grouped delivery")
+        self.error = ct.create_string_buffer(512)
+        fd = ct.c_int()
+        self.clients = {}
+        self.requests = []
+        self.ids = itertools.count()
+        self.buffer = (ct.c_int * 8192)()
+        setup = (weights, slots, context, rows, depth)
+        status = (ct.byref(fd), self.error, len(self.error))
+        if temperature:
+            if not hasattr(self.lib, "flash_stream_open_top20"):
+                raise RuntimeError("rebuild the stream library to enable sampling")
+            self.session = self.lib.flash_stream_open_top20(*setup, temperature, top_p, seed, *status)
+        else:
+            self.session = self.lib.flash_stream_open(*setup, *status)
+        if not self.session:
+            raise RuntimeError(self.error.value.decode())
+        self.fd = fd.value
+        try:
+            self.loop.add_reader(self.fd, self._receive)
+        except BaseException:
+            self.lib.flash_stream_close(self.session)
+            self.session = None
+            raise
+
+    def __enter__(self):
+        if not self.session:
+            raise RuntimeError("engine closed")
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def _receive(self):
+        if not self.session:
+            return
+        n = self.lib.flash_stream_take(self.session, self.buffer, len(self.buffer) // 2)
+        if n < 0:
+            self.close()
+            return
+        for i in range(0, 2*n, 2):
+            client = self.clients.get(self.buffer[i])
+            if client is not None:
+                client.put_nowait(self.buffer[i+1])
+
+    def _start_ready(self):
+        # Only requests available in this event-loop turn share an admission.
+        if not self.session:
+            return
+        self.lib.flash_stream_group(self.session, 1)
+        try:
+            for key, ids, outputs, stops in self.requests:
+                client = self.clients.get(key)
+                if client is None:
+                    continue
+                if self.stream_interval > 1:
+                    status = self.lib.flash_stream_start_chunked(
+                        self.session, key, ids, len(ids), outputs, stops, len(stops) if stops else 0,
+                        self.stream_interval, self.error, len(self.error))
+                elif stops is None:
+                    status = self.lib.flash_stream_start(self.session, key, ids, len(ids), outputs,
+                                                         self.error, len(self.error))
+                else:
+                    status = self.lib.flash_stream_start_until(self.session, key, ids, len(ids), outputs,
+                                                               stops, len(stops), self.error, len(self.error))
+                if status:
+                    client.put_nowait(RuntimeError(self.error.value.decode()))
+        finally:
+            self.lib.flash_stream_group(self.session, 0)
+            self.requests.clear()
+
+    async def generate(self, prompt, outputs, *, stop_ids=()):
+        if not self.session:
+            raise RuntimeError("engine closed")
+        if self.loop is not asyncio.get_running_loop():
+            raise RuntimeError("generate must run on the loop that opened the engine")
+        outputs = _integer(outputs, "outputs")
+        ids = _tokens(prompt)
+        if stop_ids and not hasattr(self.lib, "flash_stream_start_until"):
+            raise RuntimeError("rebuild the stream library to enable stop IDs")
+        stops = _tokens(stop_ids) if stop_ids else None
+        key = next(self.ids) % (2**31)
+        while key in self.clients:
+            key = next(self.ids) % (2**31)
+        self.clients[key] = client = asyncio.Queue()
+        if not self.requests:
+            self.loop.call_soon(self._start_ready)
+        self.requests.append((key, ids, outputs, stops))
+        finished = False
+        part = []
+        target = 1
+        try:
+            while True:
+                token = await client.get()
+                if isinstance(token, Exception):
+                    raise token
+                if token < 0:
+                    finished = True
+                    if token == -1:
+                        if part:
+                            yield part
+                        return
+                    if token == -2:
+                        raise asyncio.CancelledError
+                    raise RuntimeError("native generation failed")
+                if self.stream_interval == 1:
+                    yield [token]
+                    continue
+                part.append(token)
+                if len(part) == target:
+                    yield part
+                    part = []
+                    target = self.stream_interval
+        finally:
+            self.clients.pop(key, None)
+            if self.session and not finished:
+                self.lib.flash_stream_stop(self.session, key)
+
+    def close(self):
+        if self.session:
+            session, self.session = self.session, None
+            try:
+                if not self.loop.is_closed():
+                    self.loop.remove_reader(self.fd)
+            finally:
+                self.lib.flash_stream_close(session)
+                self.requests.clear()
+                for client in self.clients.values():
+                    client.put_nowait(RuntimeError("engine closed"))
