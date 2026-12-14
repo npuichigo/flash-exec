@@ -1,0 +1,84 @@
+{
+  "engine": "native",
+  "model": "Qwen3-4B",
+  "qwen35": false,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "workload_sha256": "e0df94ac719c0dc40df6165302fb89210b8fc425d4c4d732857daec40b525704",
+  "input_tokens": 137582,
+  "max_tokens": 512,
+  "stop_ids": [
+    151645,
+    151643
+  ],
+  "policies": [
+    "continuous",
+    "continuous",
+    "continuous"
+  ],
+  "runs": [
+    {
+      "seconds": 17.705226528,
+      "requests": 1319,
+      "strict_hits": 1196,
+      "last_number_hits": 1197,
+      "strict_answers": 1295,
+      "stopped": 1313,
+      "output_tokens": 198029,
+      "output_tokens_s": 11184.776409769525,
+      "questions_s": 74.4977760049589,
+      "correct_s": 67.55067483088008,
+      "ttft_p95_ms": 20.1082,
+      "itl_p95_ms": 6.73,
+      "latency_p95_ms": 1452.9976,
+      "completion_sha256": "a07d44ae04073938b3aaf57b50bf7a4ddcb480e6106b92a4bbafd5ad82b91e1f"
+    },
+    {
+      "seconds": 17.485044659,
+      "requests": 1319,
+      "strict_hits": 1196,
+      "last_number_hits": 1197,
+      "strict_answers": 1295,
+      "stopped": 1313,
+      "output_tokens": 198029,
+      "output_tokens_s": 11325.621630486909,
+      "questions_s": 75.43589540225034,
+      "correct_s": 68.4013122828593,
+      "ttft_p95_ms": 15.063099999999915,
+      "itl_p95_ms": 6.775749999999942,
+      "latency_p95_ms": 1447.9190999999996,
+      "completion_sha256": "a07d44ae04073938b3aaf57b50bf7a4ddcb480e6106b92a4bbafd5ad82b91e1f"
+    },
+    {
+      "seconds": 17.48151794,
+      "requests": 1319,
+      "strict_hits": 1196,
+      "last_number_hits": 1197,
+      "strict_answers": 1295,
+      "stopped": 1313,
+      "output_tokens": 198029,
+      "output_tokens_s": 11327.906459820846,
+      "questions_s": 75.4511138293063,
+      "correct_s": 68.41511155409425,
+      "ttft_p95_ms": 15.059299999999915,
+      "itl_p95_ms": 6.77789999999979,
+      "latency_p95_ms": 1450.0161999999998,
+      "completion_sha256": "a07d44ae04073938b3aaf57b50bf7a4ddcb480e6106b92a4bbafd5ad82b91e1f"
+    }
+  ],
+  "leases": [
+    null,
+    null,
+    null
+  ],
+  "slots": 128,
+  "clients": 64,
+  "dynamic_clients": true,
+  "context": 2048,
+  "rows": 8192,
+  "draft_vocab": 0,
+  "warmup": 2,
+  "warmup_questions": 128,
+  "warmup_cap": 512,
+  "repeat": 3,
+  "draft_tokens": 0
+}

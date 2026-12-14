@@ -1,0 +1,210 @@
+# How much of the serving gain comes from overlap?
+
+On one H100 with Qwen3-0.6B and 64 continuous clients, Flash Exec
+delivered **113.61 correct answers/s**, vLLM 66.23 and SGLang 56.84.
+That is **1.72× vLLM** and **2.00× SGLang** for this workload. The advantage
+over vLLM shrank to **1.08×** on 4B. With fewer arrivals all three
+engines could largely keep up.
+
+Holding the rest of Flash Exec fixed gives a smaller effect. Allowing
+the next GPU step to start before delivery of the current token improved
+0.6B throughput by **2.8%** in the readback experiment. Replacing the
+sender window with a hand-written FIFO [barely moved the clock](../async-20261214/pipeline/README.md).
+The larger cross-engine comparison includes kernels, batching, graph
+replay, scheduling and the cost of moving tokens to the client. It
+cannot isolate a speedup from stdexec.
+
+[Reproduce](reproduce.md) · [Per-pass reports](reports/) · [All comparisons](summary.csv) · [Per-question outcomes](outcomes.tsv) · [First differing tokens](prefixes.json)
+
+## Same questions, different loads
+
+Each pass sends all 1,319 GSM8K test questions to one resident engine.
+The same Python client submits token IDs and times incremental responses.
+Greedy BF16 generation stops at EOS or 512 tokens. Thinking and prefix
+caching are off. Timing includes the client and engine process boundaries.
+It excludes HTTP, text tokenization, loading, warmup and grading.
+
+Each cell is **correct answers per second**, total strict hits divided by
+total seconds over three passes. A client immediately takes the next
+question when it finishes. The engines have room for 128 requests even
+when the number of clients is smaller.
+
+| Qwen3 | Clients | Flash Exec | vLLM | SGLang |
+| --- | ---: | ---: | ---: | ---: |
+| 0.6B | 8 | 22.51 | 18.54 | 17.23 |
+| 0.6B | 32 | 71.90 | 49.25 | 41.44 |
+| 0.6B | 64 | 113.61 | 66.23 | 56.84 |
+| 0.6B | 128 | 149.02 | 79.44 | 77.57 |
+| 1.7B | 8 | 16.26 | 14.54 | 13.96 |
+| 1.7B | 32 | 55.53 | 42.80 | 38.94 |
+| 1.7B | 64 | 91.03 | 68.51 | 58.36 |
+| 1.7B | 128 | 126.06 | 84.22 | 80.76 |
+| 4B | 8 | 11.82 | 11.04 | 10.35 |
+| 4B | 32 | 40.18 | 37.47 | 31.98 |
+| 4B | 64 | 67.65 | 62.82 | 51.83 |
+| 4B | 128 | 99.03 | 89.67 | 74.27 |
+
+### Token throughput and scores at 64 clients
+
+First-token times are the mean of each pass's p95, measured from client
+submission. The counts give the range across the three passes.
+
+| Model | Engine | Output tokens/s | First token p95 (ms) | Correct / 1,319 |
+| --- | --- | ---: | ---: | ---: |
+| 0.6B | Flash Exec | 26,960 | 12.62 | 672 |
+| | vLLM | 15,726 | 32.36 | 663–668 |
+| | SGLang | 13,579 | 19.21 | 668 |
+| 1.7B | Flash Exec | 19,764 | 18.24 | 938 |
+| | vLLM | 15,361 | 35.91 | 901–903 |
+| | SGLang | 12,672 | 23.22 | 931 |
+| 4B | Flash Exec | 11,239 | 24.52 | 1,192 |
+| | vLLM | 10,461 | 45.39 | 1,198–1,204 |
+| | SGLang | 8,625 | 24.37 | 1,200 |
+
+In a separate 64-client series with two process orders and six passes,
+the 0.6B rates were 111.65, 56.13 and 55.94. The same engine columns on 4B gave
+67.37, 60.05 and 50.90. In particular, vLLM varied from 56.13 to 66.23
+on 0.6B across the two series. The headline uses the faster vLLM run.
+With a requested stream interval of eight tokens, the 0.6B rates were
+112.71, 55.68 and 54.66. See the [offline batches](../offline-20261214/README.md)
+for a workload where vLLM and Flash Exec are much closer.
+
+## When requests arrive independently
+
+We replayed exponential gaps rescaled to the stated mean arrival rate.
+A fixed client pool can run out of free clients. Time to first token
+starts at the **scheduled arrival** and includes that wait. Each entry
+shows **correct answers/s · p95 first token in ms** on Qwen3-0.6B.
+
+| Requests/s | Clients | Flash Exec | vLLM | SGLang |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 64 | 24.96 · 6 | 24.99 · 22 | 24.83 · 16 |
+| 100 | 64 | 49.22 · 7 | 48.67 · 33 | 48.71 · 182 |
+| 160 | 64 | 77.13 · 8 | 65.19 · 1,273 | 59.77 · 2,147 |
+| 220 | 64 | 103.07 · 22 | 59.86 · 4,083 | 61.26 · 4,010 |
+| 100 | 128 | 49.30 · 7 | 48.41 · 21 | 48.22 · 15 |
+| 160 | 128 | 78.43 · 8 | 72.09 · 331 | 73.23 · 138 |
+| 220 | 128 | 103.62 · 9 | 68.49 · 2,784 | 76.49 · 1,840 |
+
+At 160 requests/s and 64 clients the p95 delay **before dispatch** was
+1 ms, 1,255 ms and 2,136 ms respectively. Increasing the pool to 128
+lowered those delays to 1, 303 and 125 ms. Most of the large first-token
+numbers come from waiting for a free client. These finite traces include
+the time to drain the last requests. They do not establish a sustainable
+rate or a service-level guarantee.
+
+## What changes inside Flash Exec?
+
+The [readback controls](reports/qwen3-0.6b/readback/) keep GPU token
+feedback, CUDA Graphs and the same kernels in all four cases. A depth of
+two lets the engine launch one dependent step while the host waits for
+the previous token. Both copy policies use pinned host memory and
+asynchronous transfers. Each row combines two process orders and six
+passes at 64 clients.
+
+| Model | Copy stream | Depth | Correct/s | First token p95 (ms) | Complete answer p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0.6B | Compute | 1 | 110.29 | 10.0 | 480 |
+| | Compute | 2 | 113.32 | 12.5 | 464 |
+| | Dedicated | 1 | 109.50 | 10.2 | 484 |
+| | Dedicated | 2 | 112.56 | 12.7 | 470 |
+| 4B | Compute | 1 | 66.85 | 20.0 | 1,481 |
+| | Compute | 2 | 67.48 | 24.9 | 1,455 |
+| | Dedicated | 1 | 66.96 | 20.1 | 1,481 |
+| | Dedicated | 2 | 67.66 | 25.1 | 1,452 |
+
+Two frames reduced time to a complete answer while increasing first-token
+latency. There was no consistent throughput win for a dedicated copy
+stream here. On a fixed 8 × 128 batch, it [saved about 1 ms](../async-20261214/pipeline/README.md).
+The two workloads have different admission and stopping behavior.
+
+Three more controls help interpret the result.
+
+* **Graph replay.** With two frames, graph replay raised correct answers/s
+  from 101.27 to 112.71 on 0.6B and 62.28 to 67.31 on 4B. The one-frame
+  controls in this series reached 107.97 and 66.41.
+* **Operator path.** Directly enqueueing forward operators gave 113.37
+  and 67.46. This still uses the same request and frame senders. The
+  [paired FIFO comparison](../async-20261214/pipeline/README.md) isolates
+  the outer frame window.
+* **Client.** Replacing the Python adapter with a C++ replay moved
+  112.77 to 113.47 on 0.6B and 67.42 to 68.13 on 4B. Python delivery
+  adds little to the measured Flash Exec run time. The native
+  client saw the first token sooner, 8.2 versus 13.5 ms at p95 on 0.6B.
+
+## Qwen3.5-0.8B and multi-token prediction
+
+With eight clients and eight slots, one verified draft token took Flash
+Exec from 11.22 to 15.80 correct answers/s in a matched process series.
+Delaying readback until after the next draft gave 15.76. Always launching
+ahead gave 15.62. Most of the change here comes from fewer target passes.
+On [short replies](../async-20261214/verification/README.md), the earlier
+copy and stop check can also prevent a wasted launch.
+
+| Continuous clients | Flash Exec | vLLM | SGLang |
+| --- | ---: | ---: | ---: |
+| No draft, correct/s | 11.27 | 6.96 | 9.21 |
+| One draft, correct/s | 15.73 | 7.84 | 8.49 |
+| Best tested full-vocabulary draft length | 1 | 6 | 5 |
+| At that length, correct/s | 15.92 | 11.23 | 11.43 |
+| At that length, output tokens/s | 6,337 | 4,344 | 4,430 |
+| At that length, correct / 1,319 | 674–677 | 691–692 | 693 |
+
+The baselines answered more questions correctly at their best tested
+draft lengths. Each rate pools two continuous passes. We also measured
+three-token drafts on each baseline with and without scheduling overlap.
+Overlap improved vLLM from 8.73 to 9.99 and SGLang from 9.77 to 10.81.
+An optional Flash Exec draft projection limited to 32,768 rows raised
+15.93 to 16.92 in another paired series. Target verification still uses
+all 248,320 entries. Shortlisting could hurt acceptance on other inputs.
+
+At **16 independent arrivals/s**, Flash Exec with one draft, vLLM with
+six and SGLang with five all delivered 8.20–8.32 correct answers/s.
+At **26 arrivals/s** Flash Exec reached 13.27, vLLM reached 11.09 with
+four drafts and 10.96 with six, and SGLang reached 11.66 with five. In the same
+trace Flash Exec without drafting delivered 11.35. Its p95 time to
+first token fell from 7,935 to 470 ms with drafting, almost entirely
+because it could dispatch new requests sooner.
+
+### Reuse and occupancy
+
+The native replay compares immediate refill against waiting for an
+entire group of eight to finish. With one draft, refill raised the
+fraction of slot time leased from 53.4% to 99.8% and the mean active
+rows per decode from 4.07 to 7.83. Correct answers/s rose from 10.48
+to 16.01. The p95 time per answer also rose, from 487 to 613 ms.
+The analogous Qwen3-0.6B run delivered 14.13 and 22.67 correct answers/s.
+These controls measure the cost of a client-side barrier. Both baselines
+also refill continuously in our main comparisons. Leased time measures
+request occupancy only.
+
+## Why 672 out of 1,319?
+
+On the [first 64-client pass](reports/qwen3-0.6b/scale-64/flash.json),
+672 replies ended with the right number, 565 with a different number
+and 82 without a parseable final answer. Six reached the length cap.
+That last count overlaps the other categories. Taking the last number
+anywhere raised 672 to 676. The main loss was incorrect answers.
+These scores apply to this prompt, checkpoint, decoding policy and
+token limit.
+
+The [grader](../../tools/math_sweep.py) looks for a single integer-valued
+number after the last `####`. It strips commas and an optional final
+period and accepts the single pair of angle brackets shown in the prompt.
+[Outcomes](outcomes.tsv) use `+` for correct, `-` for a different number
+and `.` for a missing or malformed answer. In the summary, `changed`
+counts questions whose correct/incorrect status varied across passes.
+
+Equal totals can hide different answers. On the first pass of the
+[overlap comparison](reports/qwen3.5-0.8b/overlap/), one-token MTP and
+plain decoding both scored 675. Their token IDs differed on 13 questions.
+Each got one question right that the other missed. At the first disagreement, ten
+of those 13 pairs tied for the highest reference score.
+
+Across engines, Qwen3.5 with one draft differed from vLLM with six on
+722 responses. On 322 of those, both first differing tokens tied at
+the maximum. Flash Exec solved 49 questions that vLLM missed. vLLM
+solved 64 that Flash Exec missed. The [reference check](../../tools/compare_prefixes.py) scores each pair
+on the same prefix using an independent BF16 eager forward pass. It
+does not establish numerical equivalence or assign blame for the
+final answer.
