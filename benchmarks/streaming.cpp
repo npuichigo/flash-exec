@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -98,7 +99,7 @@ template <class Scheduler> struct End {
     void set_stopped() noexcept { loop.finish(); }
 };
 
-enum class Policy { callback, inline_task, caller_task, scheduled };
+enum class Policy { callback, inline_task, caller_task, scheduled, native };
 template <Policy mode, size_t... I> void run(Engine& engine, Trial& t, std::index_sequence<I...>) {
     ex::run_loop loop;
     auto scheduler = [&] {
@@ -143,17 +144,25 @@ template <Policy mode> void run(Engine& engine, Trial& t) {
         run<mode>(engine, t, std::make_index_sequence<batch>{});
 }
 
+struct Session {
+    Meter meter;
+    Engine engine;
+    Session(Runner& model, Limits limits, int vocab) : meter(model), engine(meter, limits, vocab) {}
+};
+
 template <size_t N>
-void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int rounds, std::mt19937& rng,
-             std::array<Policy, N> order) {
+void compare(Session& primary, std::optional<Session>& native, const Prompts& prompts, int n,
+             int rounds, std::mt19937& rng, std::array<Policy, N> order) {
     constexpr int block = N == 3 ? 6 : 2;
     if (rounds < block || rounds % block)
         throw std::invalid_argument("rounds must include complete balanced blocks");
-    constexpr std::array names{"callback", "await_inline", "await_caller", "starts_on"};
+    const std::array names{"callback", "await_inline", "await_caller", native ? "custom" : "starts_on",
+                           "nvexec"};
     for (int round = -3; round < rounds; ++round) {
         if (round % block == 0) std::shuffle(order.begin(), order.end(), rng);
         for (int pos = 0; pos < int(N); ++pos) {
             auto mode = order[(round + (round % 2 ? -pos : pos) + 6) % N];
+            auto& [meter, engine] = mode == Policy::native ? native.value() : primary;
             Trial t{prompts, n};
             // A small page budget can admit the group in multiple waves.
             meter.remaining = n;
@@ -169,6 +178,7 @@ void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int ro
                 run<Policy::caller_task>(engine, t);
                 break;
             case Policy::scheduled:
+            case Policy::native:
                 run<Policy::scheduled>(engine, t);
                 break;
             }
@@ -187,13 +197,14 @@ void compare(Engine& engine, Meter& meter, const Prompts& prompts, int n, int ro
 
 int main(int argc, char** argv) try {
     bool admission = argc > 1 && std::string_view(argv[1]) == "--admission";
-    if (admission) {
+    bool backends = argc > 1 && std::string_view(argv[1]) == "--nvexec";
+    if (admission || backends) {
         ++argv;
         --argc;
     }
     if (argc < 3 || argc > 5)
-        throw std::invalid_argument(
-            "usage: bench-stream [--admission] QWEN3.fxq PROMPTS [LONG_ROUNDS [SHORT_ROUNDS]]");
+        throw std::invalid_argument("usage: bench-stream [--admission|--nvexec] QWEN3.fxq PROMPTS "
+                                    "[LONG_ROUNDS [SHORT_ROUNDS]]");
     Prompts prompts;
     std::ifstream file(argv[2]);
     for (auto& prompt : prompts) {
@@ -207,17 +218,34 @@ int main(int argc, char** argv) try {
     }
     qwen::Weights weights(argv[1]);
     Limits limits{batch, 256, 512, 2};
-    auto model = qwen::make_runner(weights, limits);
-    Meter meter(*model);
-    Engine engine(meter, limits, weights.shape.vocab);
+    // Each runner reads the backend once at construction. Finish selecting
+    // both streams before starting either engine's progress thread.
+    std::unique_ptr<Runner> first, second;
+    if (backends) {
+#ifdef FLASH_BENCH_NVEXEC
+        if (setenv("FLASH_BACKEND", "custom", 1)) throw std::runtime_error("cannot select custom");
+        first = qwen::make_runner(weights, limits);
+        if (setenv("FLASH_BACKEND", "nvexec", 1)) throw std::runtime_error("cannot select nvexec");
+        second = qwen::make_runner(weights, limits);
+#else
+        throw std::invalid_argument("--nvexec requires FLASH_EXEC_ENABLE_NVEXEC on Unix");
+#endif
+    } else {
+        first = qwen::make_runner(weights, limits);
+    }
+    Session primary(*first, limits, weights.shape.vocab);
+    std::optional<Session> native;
+    if (second) native.emplace(*second, limits, weights.shape.vocab);
     std::mt19937 rng(628);
     std::cout << "requests,round,position,api,first_ms,end_ms,released_ms,frames,sampled,hash\n"
               << std::fixed << std::setprecision(6);
     auto run_cases = [&](auto order) {
-        compare(engine, meter, prompts, batch, argc > 3 ? std::stoi(argv[3]) : 48, rng, order);
-        compare(engine, meter, prompts, 1, argc > 4 ? std::stoi(argv[4]) : 1020, rng, order);
+        compare(primary, native, prompts, batch, argc > 3 ? std::stoi(argv[3]) : 48, rng, order);
+        compare(primary, native, prompts, 1, argc > 4 ? std::stoi(argv[4]) : 1020, rng, order);
     };
-    if (admission)
+    if (backends)
+        run_cases(std::array{Policy::scheduled, Policy::native});
+    else if (admission)
         run_cases(std::array{Policy::callback, Policy::scheduled});
     else
         run_cases(std::array{Policy::callback, Policy::inline_task, Policy::caller_task});
