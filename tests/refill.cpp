@@ -31,7 +31,7 @@ void compare(bool waves) {
             finished[i] = bench::Admissions::Clock::now();
         };
         meter.begin(count);
-        auto work = bench::refill<2>(worker, count, waves, make, consume);
+        auto work = bench::refill<2>(worker, count, waves, make, consume, pass ? 2 : 0);
         assert(started == 0);
         assert(ex::sync_wait(ex::starts_on(ex::inline_scheduler{}, std::move(work))));
         meter.wait();

@@ -215,7 +215,10 @@ if(FLASH_EXEC_BUILD_TESTS)
           "${FLASH_EXEC_TEST_QWEN35}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
         add_test(NAME refill-qwen35 COMMAND bench-replay --compare-refill 2 --qwen35
           "${FLASH_EXEC_TEST_QWEN35}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
-        set_tests_properties(bench-verify replay-qwen35 arrivals-qwen35 refill-qwen35
+        add_test(NAME runtime-clients-qwen35 COMMAND bench-replay --clients 3
+          --limits 5 1020 1024 --repeat 2 --qwen35 "${FLASH_EXEC_TEST_QWEN35}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
+        set_tests_properties(bench-verify replay-qwen35 arrivals-qwen35 refill-qwen35 runtime-clients-qwen35
           PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
       endif()
       if(TARGET flash_stream)

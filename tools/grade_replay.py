@@ -8,6 +8,9 @@ import numpy as np
 
 from math_sweep import DATA_SHA256, grade, metrics, pack, prepare
 
+CONFIG = ("slots", "clients", "dynamic_clients", "context", "rows", "draft_vocab",
+          "warmup", "warmup_questions", "warmup_cap", "repeat")
+
 
 def leases(meta, rows):
     """Validate that a physical slot is never occupied by two requests."""
@@ -35,7 +38,9 @@ def records(stream, n, cap):
         meta = json.loads(line)
         if meta["requests"] != n or meta["mode"] not in ("continuous", "waves"):
             raise ValueError("expected a closed-loop replay of exactly the supplied workload")
-        current = tuple(meta.get(k) for k in ("slots", "context", "rows", "draft_vocab", "max_tokens"))
+        current = tuple(meta.get(k) for k in (*CONFIG, "max_tokens"))
+        if "clients" in meta and not 1 <= meta["clients"] <= meta["slots"]:
+            raise ValueError("invalid number of clients")
         if meta.get("max_tokens", cap) != cap or (settings is not None and settings != current):
             raise ValueError("different token limit or mixed replay settings")
         settings = current
@@ -69,7 +74,7 @@ def run(args):
     with args.input.open() as f:
         for i, (meta, ids, us, usage) in enumerate(records(f, len(prompts), args.max_tokens)):
             if i == 0:
-                report.update({k: meta[k] for k in ("slots", "context", "rows", "draft_vocab") if k in meta})
+                report.update({k: meta[k] for k in CONFIG if k in meta})
                 if "draft_vocab" in meta:
                     report["draft_tokens"] = int(meta["draft_vocab"] > 0)
                     if report["draft_tokens"] and not args.qwen35:
@@ -85,6 +90,8 @@ def run(args):
                   round(scores["correct_s"], 3))
     if not report["runs"]:
         raise ValueError("no replay results")
+    if "repeat" in report and len(report["runs"]) != report["repeat"]:
+        raise ValueError("wrong number of repetitions")
     if args.keep_tokens:
         np.savez_compressed(args.out.with_suffix(".npz"), **raw)
     args.out.write_text(json.dumps(report, indent=2) + "\n")

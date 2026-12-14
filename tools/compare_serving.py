@@ -57,7 +57,9 @@ def compare(reports):
         fields = COMMON if native else COMMON + CLIENT
         signature = {k: report[k] for k in fields}
         if native:
-            signature.update({k: report.get(k) for k in ("model", "slots", "context", "rows")})
+            signature.update({k: report.get(k) for k in ("model", "slots", "context", "rows", "warmup",
+                                                          "warmup_questions", "warmup_cap")})
+            signature["clients"] = report.get("clients", report.get("slots"))
         signature.update(native=native, qwen35=report.get("qwen35", False),
                          arrival_rate=report.get("arrival_rate"), arrival_sha256=report.get("arrival_sha256"),
                          warmup_per_policy=report.get("warmup_per_policy", 0))
