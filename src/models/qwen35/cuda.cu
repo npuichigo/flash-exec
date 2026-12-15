@@ -5,7 +5,7 @@
 #ifdef FLASH_HOPPER
 #include "paired.cuh"
 #endif
-#include "delta.cuh"
+#include "delta_decode.cuh"
 #include <algorithm>
 #include <bit>
 
@@ -80,6 +80,17 @@ class Gpu final : public Runner, public Verification {
                 recurrent_delta<<<dim3(StateRow::lanes, batch * groups), d, 0, stream>>>(
                     gate_up, factors, meta.segments, *state, activation, projected);
                 gate_delta<<<n * groups, d, 0, stream>>>(activation, projected, w.gate_norm, rows);
+            } else if (W == 2 && batch >= 32) {
+                // At 32 or more slots the smaller value tiles pay for the
+                // extra launches. Reuse the idle target logits as scratch.
+                static_assert(verify_width * vocab * sizeof(B) >= groups * sizeof(DeltaInputs<2>));
+                auto* signals = reinterpret_cast<DeltaInputs<2>*>(logits);
+                filter_pairs<<<batch * groups, 3 * d, 0, stream>>>(projected, meta.segments, w,
+                                                                   state->history, signals);
+                advance_pairs<<<dim3(d / state_rows, batch * groups), state_rows * StateRow::lanes, 0,
+                                stream>>>(signals, meta.segments, meta.state, *state, activation);
+                gate_pairs<<<n * groups, d, 0, stream>>>(activation, projected, w.gate_norm,
+                                                         meta.segments, meta.state, signals, *state);
             } else {
                 decode_delta<W><<<batch * groups, StateRow::decode_threads, 0, stream>>>(
                     projected, meta.segments, w, meta.state, *state, activation);
@@ -178,7 +189,8 @@ class Gpu final : public Runner, public Verification {
         for (auto& s : linear) {
             s.state = gpu.allocate<float>(size_t(slots) * groups * d * d);
             s.history = gpu.allocate<B>(size_t(slots) * channels * 4);
-            s.pending = opts.mtp ? gpu.allocate<Pending>(size_t(slots) * groups * 2) : nullptr;
+            s.pending =
+                opts.mtp ? gpu.allocate<Pending>(size_t(slots) * groups * DeltaLog::capacity) : nullptr;
         }
         for (int i = 0; i < full_layers + int(opts.mtp); i++) {
             auto& s = kv[i];

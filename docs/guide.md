@@ -167,6 +167,8 @@ For the CLI, put `--qwen35` before the checkpoint. Follow the flag with
 draft projection to the first 32,768 entries. This changes acceptance
 and can reduce throughput on some inputs. The target still checks all
 248,320 entries. Each slot reserves the full context, up to 8,188 tokens.
+With MTP enabled, each slot also reserves 18 × 16 × 6 × 1,040 bytes
+(about 1.71 MiB) for [recurrent updates](design.md#deferring-the-recurrent-matrix-write).
 
 To check [graph reuse across frames](design.md) with Compute Sanitizer,
 run the full memory check and isolate the synchronization checks by case.

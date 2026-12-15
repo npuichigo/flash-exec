@@ -111,16 +111,16 @@ __global__ void verify_tokens(Meta meta, const int* ids, int batch, int* draft_s
     Row r = meta.rows[first];
     int id = width == 2 ? 2 * i : i;
     int n = 1;
-    int phase = 0;
+    DeltaLog updates{};
     if constexpr (width == 2) {
         auto old = meta.state[r.slot];
         n += ids[id] == old.draft;
-        phase = 1 - old.phase;
+        updates = old.updates.after(n);
         output[id + 1] = ids[id + 1];
     }
     output[id] = ids[id];
     output[meta.selection->count * (width == 2 ? 2 : 1) + i] = n;
-    meta.state[r.slot] = {r.position + n, ids[id + n - 1], -1, n, phase};
+    meta.state[r.slot] = {r.position + n, ids[id + n - 1], -1, updates};
     draft_select[i] = first + n - 1;
 }
 

@@ -82,10 +82,27 @@ struct Model {
     }
 };
 
+// A short sequence of accepted rank-one updates follows the dense
+// recurrent matrix. All layers see the same count until verification.
+struct DeltaLog {
+    static constexpr int capacity = 6;
+    int count;
+
+    // Index -1 means commit position zero to the matrix. The draft
+    // remains provisional and is visible next time only on acceptance.
+    __host__ __device__ constexpr int index(int i) const {
+        return count + verify_width <= capacity ? count + i : i - 1;
+    }
+    // The first unused index becomes the new count. A rejected
+    // proposal can be overwritten without touching the dense state.
+    __host__ __device__ constexpr DeltaLog after(int accepted) const { return {index(accepted)}; }
+};
+
 // Position of the next target input. A single target pass can advance by one
 // or two tokens, so decode reads it from the device, independent of readback.
 struct Cursor {
-    int position, token, draft, accepted, phase;
+    int position, token, draft;
+    DeltaLog updates;
 };
 struct Segment {
     int slot;

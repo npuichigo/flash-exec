@@ -5,7 +5,7 @@ namespace flash::qwen35 {
 struct Coeff {
     float q, k, decay, beta;
 };
-struct Pending {
+struct alignas(16) Pending {
     float key[d], delta[d], decay;
 };
 struct Recurrent {
@@ -221,99 +221,4 @@ __global__ void gate_delta(B* output, const B* input, const float* norm, const R
     output[row * values + k] = B(v * r * norm[t] * gate);
 }
 
-// One block owns all 128 value rows of a decode head. The convolution
-// and gate use four warps per vector. State updates use the whole block.
-template <int width>
-__global__ __launch_bounds__(StateRow::decode_threads) void decode_delta(const B* input,
-                                                                         const Segment* segments,
-                                                                         Layer w, const Cursor* cursor,
-                                                                         Recurrent cache, B* output) {
-    static_assert(width == 1 || width == 2);
-    int t = threadIdx.x, head = blockIdx.x % groups;
-    Segment seg = segments[blockIdx.x / groups];
-    if (seg.slot < 0) {
-        if (t < d)
-            for (int i = 0; i < width; ++i)
-                output[(seg.first + i) * values + head * d + t] = B(0.f);
-        return;
-    }
-    int slothead = seg.slot * groups + head;
-    const B* proj = input + seg.first * gd_width;
-    __shared__ __align__(16) float qkv[3][width][d];
-    __shared__ Coeff factors[width];
-    __shared__ float partial[3][width][4], result[width][d];
-
-    if (t < 3 * d) {
-        int col = t % d, a = t / d, ch = head * d + a * values + col;
-        auto ring = cache.history + size_t(seg.slot) * 4 * channels;
-        Filter filter;
-        filter.start(input, ring, w.conv, seg, 0, ch);
-#pragma unroll
-        for (int i = 0; i < width; ++i) {
-            B raw = proj[i * gd_width + ch];
-            float y = filter.push(raw);
-            ring[((seg.position + i) & 3) * channels + ch] = raw;
-            qkv[a][i][col] = y;
-            if (a < 2) {
-                float square = sum(y * y);
-                if (!(col % 32)) partial[a][i][col / 32] = square;
-            }
-        }
-    }
-    if (t < width) factors[t] = coefficients(proj + t * gd_width, w, head, 1.f, 1.f);
-    __syncthreads();
-
-    auto sum4 = [](const float* p) { return (p[0] + p[2]) + (p[1] + p[3]); };
-    if (t < 2 * width * d) {
-        int a = t / (width * d), i = t / d % width;
-        float r = rsqrtf(sum4(partial[a][i]) + eps);
-        if (!a) r *= rsqrtf(float(d));
-        qkv[a][i][t % d] *= r;
-    }
-
-    int v = t / StateRow::lanes, phase = 0;
-    StateRow state(cache.state, slothead, v, true);
-    if constexpr (width == 2) {
-        auto c = cursor[seg.slot];
-        phase = c.phase;
-        if (c.accepted == 2) state.accept(cache.pending[2 * slothead + 1 - phase], v);
-    }
-    __syncthreads();
-
-#pragma unroll
-    for (int i = 0; i < width; ++i) {
-        auto q = reinterpret_cast<const float4*>(qkv[0][i]);
-        auto k = reinterpret_cast<const float4*>(qkv[1][i]);
-        float delta;
-        float y = state.advance(
-            qkv[2][i][v], factors[i], [&](int j) { return q[j]; }, [&](int j) { return k[j]; }, delta);
-        if (!state.lane) result[i][v] = float(B(y));
-        if (i == 0) state.commit();
-        if constexpr (width == 2) {
-            // Keep only the speculative rank-one update. The next step
-            // reads it from the other phase if verification accepts it.
-            if (i == 1) {
-                auto& pending = cache.pending[2 * slothead + phase];
-                if (!state.lane) pending.delta[v] = delta;
-                if (t < d) pending.key[t] = qkv[1][i][t];
-                if (!t) pending.decay = factors[i].decay;
-            }
-        }
-    }
-    __syncthreads();
-
-    float y = 0.f;
-    if (t < width * d) {
-        y = result[t / d][t % d];
-        float square = sum(y * y);
-        if (!(t % 32)) partial[2][t / d][(t % d) / 32] = square;
-    }
-    __syncthreads();
-    if (t < width * d) {
-        int i = t / d, col = head * d + t % d;
-        float r = rsqrtf(sum4(partial[2][i]) / float(d) + eps);
-        float gate = silu(proj[i * gd_width + channels + col]);
-        output[(seg.first + i) * values + col] = B(y * r * w.gate_norm[t % d] * gate);
-    }
-}
 } // namespace flash::qwen35

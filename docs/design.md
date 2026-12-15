@@ -128,13 +128,35 @@ It advances the FP32 state in token order, sharing each value row across
 eight lanes. The stream orders the two kernels without a host wait
 or an extra allocation.
 
-For decode, one block owns a whole head. It keeps the convolution
-results in shared memory and advances the same FP32 recurrence as
-prefill. The first token commits immediately. The second token leaves
-a rank-one update that the next step applies only if verification
-accepted it. The output gate uses the new values before the block
-exits. The [CPU reference test](../tests/gated_delta.cu) checks committed
-state and gated outputs across both decisions and slot reordering.
+### Deferring the recurrent matrix write
+
+Each of the 18 recurrent layers has 16 heads. One head holds a 128 × 128
+FP32 matrix per slot. One token decays that matrix and adds an outer
+product. Writing a fresh matrix costs 64 KiB per head. Saving the
+decay and the two vectors for that update costs just over 1 KiB.
+
+With one draft token, the [decode kernel](../src/models/qwen35/delta_decode.cuh)
+reads the matrix and replays up to six accepted updates in order in
+registers. When two entries fit, it saves both new updates. Otherwise,
+it writes the matrix through the first position, which is always
+accepted, and saves just the proposal. [Verification](../src/models/qwen35/operators.cuh)
+sets the accepted count once per slot on the GPU. The next step
+overwrites a rejected entry. A new prompt starts with an empty list.
+This avoids copying or rolling back the full matrix on rejection.
+
+For ordinary decode and small verification batches, one block runs
+the convolution, recurrence and output gate for a head. At a verification
+batch width of 32 or more, a separate convolution writes to the idle
+logits buffer. Four blocks each advance 32 value rows per head.
+The output gate replaces the shared keys and decay only after every
+block has read the old values. The compute stream orders all three
+kernels. Both paths share a state layout, so a request can move
+between graph sizes after any step.
+
+The [CPU reference test](../tests/gated_delta.cu) checks gated outputs
+and reconstructs the accepted state after every step. It covers slot
+reordering, padding, switching kernels, and repeated acceptance,
+rejection and alternating decisions.
 
 ### Reading the KV cache once for two positions
 
