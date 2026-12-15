@@ -128,7 +128,19 @@ twice on the remaining error. One wide matrix multiply consumes all
 three parts and returns FP32. Bias, diffusion state and integration
 stay in FP32. The packed weights occupy 50% more space than those
 FP32 matrices. The change in arithmetic can affect the waveform.
-Use the default `fp32` for the original projections.
+Use the default `fp32` for the original PyTorch blocks.
+
+The optimized path shares one projection across Q, K and V. Each
+[attention block](../src/models/qwen25_omni/attention.cu) sees 24 mel
+frames from one utterance. Three layers also see one neighboring region.
+The kernel applies rotary embeddings only to the first head, excludes
+missing neighbors and partial tails from softmax, then writes the three
+BF16 terms for the output projection. No dense attention mask is needed.
+The same graph combines residual updates, normalization and modulation
+with preparation of the next projection's input. The
+[CUDA test](../tests/omni_diffusion.cu) checks the operations against
+dense CPU attention. The [checkpoint test](../tests/omni_gpu.py)
+compares the complete flow on two utterances before and after packing.
 
 **By default a window is interruptible.** Token2Wav runs nine diffusion
 steps per window. Repeatedly launching the same busy graph can hold

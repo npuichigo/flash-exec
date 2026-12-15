@@ -58,6 +58,12 @@ if(TARGET flash_omni)
     get_target_property(conditional flash_omni FLASH_EXEC_CONDITIONAL)
     if(conditional)
       list(APPEND graph_modes conditional)
+      add_executable(test-omni-diffusion omni_diffusion.cu)
+      target_link_libraries(test-omni-diffusion PRIVATE CUDA::cudart)
+      set_target_properties(test-omni-diffusion PROPERTIES CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED YES
+                            CUDA_RUNTIME_LIBRARY Shared)
+      add_test(NAME omni-diffusion COMMAND test-omni-diffusion)
+      set_tests_properties(omni-diffusion PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     endif()
     add_test(NAME omni-checkpoint COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/omni_gpu.py" "${FLASH_EXEC_TEST_OMNI}" ${graph_modes})

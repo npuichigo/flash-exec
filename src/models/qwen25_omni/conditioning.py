@@ -22,10 +22,14 @@ class Velocity:
 
         # Positions and the attention region of each block depend only on width.
         self.positions = dit.rotary_embed(self.base)
-        delta = dit._create_block_diff(self.base)
-        regions = [(b.look_backward_block, b.look_ahead_block) for b in dit.transformer_blocks]
-        masks = {(lo, hi): (delta >= -lo) & (delta <= hi) for lo, hi in set(regions)}
-        self.masks = [masks[key] for key in regions]
+        self.split = getattr(dit, "split_blocks", None)
+        if self.split is None:
+            delta = dit._create_block_diff(self.base)
+            regions = [
+                (b.look_backward_block, b.look_ahead_block) for b in dit.transformer_blocks
+            ]
+            masks = {(lo, hi): (delta >= -lo) & (delta <= hi) for lo, hi in set(regions)}
+            self.masks = [masks[key] for key in regions]
 
         # The RK4 3/8 time grid is fixed. Gather all layer modulation
         # parameters for an evaluation with one device index.
@@ -50,6 +54,16 @@ class Velocity:
         mel = F.linear(x, self.mel_weight)
         h = (self.base.view(2, *mel.shape) + mel).flatten(0, 1)
         params = self.modulation.index_select(0, index).view(-1, 1, 1, h.shape[-1])
+        if self.split is None:
+            h = self._blocks(h, params)
+        else:
+            h = self.split(self.dit.transformer_blocks, h, params, self.positions)
+        scale, shift = params[-2:]
+        h = self.dit.norm_out.norm(h) * (1 + scale) + shift
+        conditioned, plain = self.dit.proj_out(h).chunk(2)
+        return conditioned + 0.5 * (conditioned - plain)
+
+    def _blocks(self, h, params):
         for i, block in enumerate(self.dit.transformer_blocks):
             shift, scale, gate, ff_shift, ff_scale, ff_gate = params[i * 6 : i * 6 + 6].unbind(
                 0
@@ -61,7 +75,4 @@ class Velocity:
             h = h + gate * attn
             norm = block.ff_norm(h) * (1 + ff_scale) + ff_shift
             h = h + ff_gate * block.ff(norm)
-        scale, shift = params[-2:]
-        h = self.dit.norm_out.norm(h) * (1 + scale) + shift
-        conditioned, plain = self.dit.proj_out(h).chunk(2)
-        return conditioned + 0.5 * (conditioned - plain)
+        return h
