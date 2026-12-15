@@ -95,6 +95,23 @@ python benchmarks/speech/loopback.py tts --snapshot "$tts" --backend cuda --max-
 python benchmarks/speech/loopback.py omni --snapshot "$omni" --max-batch 4
 ```
 
+**Change placement and dependencies independently.** The server's
+`--replay-streams` selects where captured GPU work runs. With one
+stream, ready batches from different stages interleave in launch
+order. The default gives every stage its own stream, two for TTS and
+three for Omni. With two Omni streams, the Thinker and Talker share
+one and Token2Wav uses the other. The server logs the count for each
+completion. The same option works without `--max-batch`.
+
+The client's `--schedule` sets the dependency for each request.
+`overlap` starts a consumer when enough input is ready. `serial`
+waits for the previous stage to finish. Omni also accepts `text-first`
+to finish the text, then overlap the Talker and renderer. For example,
+run the Omni server above with `--replay-streams 2` and compare
+`--schedule overlap` with `--schedule text-first` on the same server.
+The client checks the schedule echoed by Flash Exec. Leave this
+option unset when running against a peer server.
+
 For Omni, add `--waveform-batch-budget 384` to limit each waveform replay
 to 384 speech codes, including context and padded lanes. This can
 [bound the audio work](../../docs/omni.md#continuous-batching) independently

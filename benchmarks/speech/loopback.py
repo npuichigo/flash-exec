@@ -104,9 +104,13 @@ class Speech(Handler):
             ).result()
         else:
             timing = self.server.session.run(
-                body["input"], self.send, **options, overlap=mode == "overlap"
+                body["input"],
+                self.send,
+                **options,
+                overlap=mode == "overlap",
+                replay_streams=self.server.replay_streams,
             )
-        return {"schedule": mode, **timing}
+        return {"schedule": mode, "replay_streams": self.server.replay_streams, **timing}
 
 
 def media(url, mime):
@@ -171,13 +175,15 @@ class Omni(Handler):
         if self.server.service is None:
             self.server.session.prepare(inputs)
             self.begin("text/event-stream")
-            timing = self.server.session.run(token, self.send, schedule=mode)
+            timing = self.server.session.run(
+                token, self.send, schedule=mode, replay_streams=self.server.replay_streams
+            )
         else:
             timing = self.server.service.submit(
                 inputs, token, self.send, schedule=mode
             ).result()
         self.write_chunk(b"data: [DONE]\n\n")
-        return {"schedule": mode, **timing}
+        return {"schedule": mode, "replay_streams": self.server.replay_streams, **timing}
 
 
 def waveform_trace(file):
@@ -217,7 +223,14 @@ def main():
     o.add_argument("--dit-projection", choices=["fp32", "split-bf16"], default="fp32")
     o.add_argument("--vocoder-activation", choices=["torch", "cuda"], default="torch")
     t.add_argument("--backend", choices=["cuda", "torch"], required=True)
-    for command, port in ((t, 19634), (o, 19635)):
+    for command, port, stages in ((t, 19634, 2), (o, 19635, 3)):
+        command.add_argument(
+            "--replay-streams",
+            type=int,
+            default=stages,
+            choices=range(1, stages + 1),
+            help="CUDA replay streams (default is one per stage)",
+        )
         command.add_argument("--snapshot", type=Path, required=True)
         command.add_argument("--port", type=int, default=port)
         command.add_argument(
@@ -264,8 +277,10 @@ def main():
                 if args.waveform_log:
                     output = stack.enter_context(args.waveform_log.open("x", newline=""))
                     options["trace"] = waveform_trace(output)
+        server.replay_streams = args.replay_streams
         server.service = None
         if args.max_batch:
+            options["replay_streams"] = args.replay_streams
             server.service = stack.enter_context(
                 server.model.batcher(args.max_batch, **options)
             )
