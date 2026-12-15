@@ -15,6 +15,10 @@ sender. That means you can start a follow-up request on the first token,
 after a full reply, or once several replies arrive. Change the sender
 expression and the same batch planner handles all three schedules.
 
+**You can keep the model in PyTorch.** In our [speech example](#reuse-a-pytorch-model),
+PyTorch records the GPU work for each stage. C++ senders decide when to
+replay it. We can change the schedule without rewriting the model in CUDA.
+
 [Try it on CPU](#run-the-example) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [Text and speech](docs/omni.md) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
 
 ## Start on the first token
@@ -243,6 +247,31 @@ The [image branch](src/workloads/paired.cpp#L120-L135) uses `let_value` to start
 denoising when that condition holds. Text keeps streaming. One outer
 `when_all` joins the eight replies and the image.
 [Replay that sender graph](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/graph).
+
+### Reuse a PyTorch model
+
+The useful boundary for a sender is the smallest piece of work
+you want to schedule independently. For Qwen2.5-Omni, that can be
+one decoder step or one diffusion step.
+
+1. **Capture.** [Python](src/models/qwen25_omni/runtime.py) loads the
+   model components and records CUDA Graphs on separate streams.
+   The session owns the graphs, tensors and pinned output buffers.
+2. **Launch.** A [C++ driver](src/models/qwen25_omni/cuda.cpp) borrows
+   those resources and calls `cuGraphLaunch` when a step starts.
+3. **Resume.** A CUDA host function wakes the submitting thread. That
+   thread completes the sender and can launch dependent work.
+
+```cpp
+int id = co_await thinker_.step(0, i);
+```
+
+While this coroutine waits for a token, the same thread can advance
+speech synthesis. Python still prepares inputs and handles the client
+callbacks. The forward passes replay directly from C++.
+
+Wrapping a whole `generate()` call would expose just one completion.
+Exposing the intermediate results gives us the scheduling choices below.
 
 ### One spoken question, two output streams
 
