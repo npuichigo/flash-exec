@@ -17,14 +17,15 @@ def require(ok, label):
         raise ValueError(f"inconsistent results for {label}")
 
 
-def outcomes(root=ROOT):
+def outcomes(root=ROOT, *, include_times=False):
     saved = {}
     with (root / "outcomes.tsv").open() as data:
         for row in csv.DictReader(data, delimiter="\t"):
             key = row["report"], int(row["pass"])
             flags = row["strict"]
             require(key not in saved and len(flags) == 1319 and set(flags) <= set("+.-"), key)
-            saved[key] = flags
+            count = int(row["distinct_times"]) if "distinct_times" in row else None
+            saved[key] = (flags, count) if include_times else flags
     return saved
 
 
