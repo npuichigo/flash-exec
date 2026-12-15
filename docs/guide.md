@@ -1,9 +1,12 @@
 # Running Flash Exec
 
-Flash Exec is a C++20 library for local inference. Its public interface
-takes token IDs. Use the tokenizer and chat template that belong to your
-checkpoint. The engine runs in your process and owns one progress thread.
-The Python adapter is optional.
+Flash Exec is a C++20 library for local inference. This guide covers
+text generation. The text engine accepts token IDs, runs in your process
+and owns one progress thread. Use the tokenizer and chat template that
+belong to your checkpoint. The Python text adapter is optional.
+
+For continuous speech generation, see [text to speech](tts.md#continuous-batching)
+or [multimodal questions with text and audio replies](omni.md#continuous-batching).
 
 [Build and install](../cmake/README.md) · [How the engine works](design.md) · [Examples](../examples/) · [Measurements](https://github.com/npuichigo/flash-exec/tree/main/results)
 
