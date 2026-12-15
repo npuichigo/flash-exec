@@ -135,6 +135,39 @@ def trace_bytes(arrivals):
     return "".join(f"{t}\n" for t in arrivals).encode("ascii")
 
 
+def read_trace(path, count):
+    """Read one absolute offset per prompt. Equal offsets represent simultaneous arrivals."""
+    lines = path.read_bytes().splitlines()
+    if len(lines) != count or not count or any(not line.isdigit() for line in lines):
+        raise ValueError("expected one unsigned microsecond offset per prompt")
+    offsets = [int(line) for line in lines]
+    if offsets[0] or any(a > b for a, b in zip(offsets, offsets[1:])):
+        raise ValueError("arrival offsets must start at zero and never decrease")
+    # pack() stores absolute dispatch and completion clocks in signed int32.
+    if offsets[-1] >= 2**31:
+        raise ValueError("arrival trace exceeds the saved clock range")
+    return np.asarray(offsets, dtype=np.int64)
+
+
+def mean_rate(arrivals):
+    span = int(arrivals[-1])
+    return (len(arrivals) - 1) * 1_000_000 / span if span else None
+
+
+def saved_arrivals(report, count, path):
+    if "arrival_rate" not in report:
+        return None
+    if report.get("arrival_source") == "trace":
+        arrivals = read_trace(path, count)
+        if mean_rate(arrivals) != report["arrival_rate"]:
+            raise ValueError("arrival rate changed")
+    else:
+        arrivals = arrival_times(count, report["arrival_rate"], report["seed"])
+    if sha256(trace_bytes(arrivals)).hexdigest() != report["arrival_sha256"]:
+        raise ValueError("arrival trace changed")
+    return arrivals
+
+
 async def measure(generate, prompts, clients, cap, stops, *, waves=False, arrivals=None):
     n = len(prompts)
     ids = np.full((n, cap), -1, dtype=np.int32)
@@ -270,11 +303,7 @@ def check_saved(args, tok, prompts, stops, gold):
         if (not np.array_equal(raw["gold"], gold) or
                 report["workload_sha256"] != sha256(json.dumps(prompts).encode()).hexdigest()):
             raise ValueError("labels or input prompts changed")
-        arrivals = None
-        if "arrival_rate" in report:
-            arrivals = arrival_times(len(prompts), report["arrival_rate"], report["seed"])
-            if sha256(trace_bytes(arrivals)).hexdigest() != report["arrival_sha256"]:
-                raise ValueError("arrival trace changed")
+        arrivals = saved_arrivals(report, len(prompts), args.out.with_suffix(".us"))
         policies = report.get("policies", ["continuous"] * len(report["runs"]))
         new = dict(gold=gold)
         for i in range(len(report["runs"])):
@@ -299,6 +328,8 @@ def check_saved(args, tok, prompts, stops, gold):
             elif not np.array_equal(pred, raw[f"pred{i}"]) or updated != original:
                 raise ValueError("scoring mismatch")
         if args.regrade:
+            if arrivals is not None:
+                args.regrade.with_suffix(".us").write_bytes(trace_bytes(arrivals))
             np.savez_compressed(args.regrade.with_suffix(".npz"), **new)
             args.regrade.write_text(json.dumps(report, indent=2) + "\n")
             print("Regraded saved IDs", args.out, [r["strict_hits"] for r in report["runs"]])
@@ -344,12 +375,19 @@ async def run(args):
     raw = dict(gold=gold)
     policies = ["continuous"] * args.repeat
     arrivals = None
-    if args.arrival_rate is not None:
-        policies = ["arrivals"] * args.repeat
+    if args.arrival_trace is not None:
+        arrivals = read_trace(args.arrival_trace, len(prompts))
+        report.update(arrival_source="trace", arrival_rate=mean_rate(arrivals))
+    elif args.arrival_rate is not None:
         arrivals = arrival_times(len(prompts), args.arrival_rate, args.seed)
+        report.update(arrival_rate=args.arrival_rate)
+    if arrivals is not None:
+        policies = ["arrivals"] * args.repeat
         trace = trace_bytes(arrivals)
-        args.out.with_suffix(".us").write_bytes(trace)
-        report.update(policies=policies, arrival_rate=args.arrival_rate, warmup_questions=len(prompts),
+        sidecar = args.out.with_suffix(".us")
+        if not args.arrival_trace or args.arrival_trace.resolve() != sidecar.resolve():
+            sidecar.write_bytes(trace)
+        report.update(policies=policies, warmup_questions=len(prompts),
                       arrival_sha256=sha256(trace).hexdigest())
     warm_cap = args.max_tokens
     if arrivals is None and (args.qwen35 or args.compare_refill):
@@ -416,6 +454,7 @@ if __name__ == "__main__":
     load = ap.add_mutually_exclusive_group()
     load.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
     load.add_argument("--arrival-rate", type=int, help="offer requests/s on a fixed clock, queue beyond --clients")
+    load.add_argument("--arrival-trace", type=Path, help="replay absolute arrival offsets in microseconds")
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--limit", type=int, default=1319)
     ap.add_argument("--clients", type=int, default=64)
@@ -448,6 +487,11 @@ if __name__ == "__main__":
         ap.error("the refill comparison uses greedy answers")
     if opts.arrival_rate is not None and (opts.arrival_rate < 1 or opts.limit < 2):
         ap.error("arrival replay requires a positive rate and at least two prompts")
+    if opts.arrival_trace is not None:
+        if opts.export_prompts or opts.rescore or opts.regrade:
+            ap.error("--arrival-trace is only for inference. Regrading uses the saved .us file")
+        if opts.arrival_trace.resolve() in (opts.out.resolve(), opts.out.with_suffix(".npz").resolve()):
+            ap.error("provide an arrival file distinct from the JSON and NPZ outputs")
     if opts.sample and opts.engine not in ("flash", "vllm"):
         ap.error("the sampled benchmark uses flash or vllm")
     opts.sampling = (dict(temperature=.6 if opts.thinking else .7,

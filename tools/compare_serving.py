@@ -59,8 +59,14 @@ def summarize(report):
     allowed = {"arrivals"} if timed else {"continuous", "waves"}
     if not runs or len(runs) != len(policies) or set(policies) - allowed:
         raise ValueError("missing runs or invalid policies")
-    if timed and (report["arrival_rate"] < 1 or not report.get("arrival_sha256")):
-        raise ValueError("invalid arrival experiment")
+    if timed:
+        rate = report["arrival_rate"]
+        custom = report.get("arrival_source") == "trace"
+        # A trace can be slower than one request per second or have zero span.
+        valid = (type(rate) in (int, float) and math.isfinite(rate)
+                 and (rate > 0 if custom else rate >= 1))
+        if not report.get("arrival_sha256") or not (valid or (custom and rate is None)):
+            raise ValueError("invalid arrival experiment")
     cpu = report.get("cpu_seconds")
     if "host_cpu" in report:
         if cpu is not None or report["engine"] == "native":

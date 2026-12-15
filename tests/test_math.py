@@ -1,6 +1,7 @@
 """CPU checks for the correctness and timing of the natural-stop benchmark."""
 import asyncio
 from contextlib import redirect_stderr
+from hashlib import sha256
 import io
 import json
 import os
@@ -14,8 +15,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from math_sweep import (INVALID, arrival_times, final_text, gpu_activity, measure, metrics, number,
-                        pack, trace_bytes, unpack)
+from math_sweep import (INVALID, arrival_times, final_text, gpu_activity, mean_rate, measure,
+                        metrics, number, pack, read_trace, saved_arrivals, trace_bytes, unpack)
 from stream_sweep import model_options, overlap_settings, parse_options, parser
 from grade_replay import leases, records
 from compare_serving import compare, summarize
@@ -74,6 +75,29 @@ class ScoreTests(unittest.TestCase):
         for count, rate in ((1, 5), (2, 0)):
             with self.assertRaises(ValueError):
                 arrival_times(count, rate, 41)
+
+    def test_custom_trace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "requests.us"
+            path.write_bytes(b"0\r\n0\r\n5000000")
+            arrivals = read_trace(path, 3)
+            self.assertEqual(arrivals.tolist(), [0, 0, 5_000_000])
+            self.assertEqual(mean_rate(arrivals), .4)
+            report = dict(arrival_source="trace", arrival_rate=.4,
+                          arrival_sha256=sha256(trace_bytes(arrivals)).hexdigest())
+            np.testing.assert_array_equal(saved_arrivals(report, 3, path), arrivals)
+            path.write_text("0\n1\n5000000\n")
+            with self.assertRaisesRegex(ValueError, "trace changed"):
+                saved_arrivals(report, 3, path)
+            path.write_text("0\n0\n0\n")
+            self.assertIsNone(mean_rate(read_trace(path, 3)))
+            with self.assertRaisesRegex(ValueError, "rate changed"):
+                saved_arrivals(report, 3, path)
+            for raw in ("", "0\n1", "0\n1\n2\n3", "1\n2\n3", "0\n2\n1", "0\n-1\n2",
+                        "0\n\n2", "0\n2.5\n3", "0\n1\n2147483648"):
+                path.write_text(raw)
+                with self.subTest(raw=raw), self.assertRaises(ValueError):
+                    read_trace(path, 3)
 
     def test_late_dispatch_included_in_latency(self):
         us = np.array([[0, 1000, 2000], [10000, 11000, 12000]])
@@ -426,6 +450,10 @@ class ComparisonTests(unittest.TestCase):
         for other in (run, *(dict(run, post_dispatch_ttft_p95_ms=v) for v in (None, -1, 4))):
             with self.assertRaises(ValueError):
                 list(compare([("invalid", dict(pair, runs=[measured, other]))]))
+        for rate in (.4, None):
+            custom = dict(report, arrival_source="trace", arrival_rate=rate)
+            row, = compare([("custom", custom)])
+            self.assertEqual(row["arrival_rate"], rate)
         for change in (dict(arrival_rate=20), dict(arrival_sha256="other"),
                        dict(policies=["continuous"]), dict(runs=[dict(run, dispatch_p95_ms=10)])):
             with self.assertRaises(ValueError):
