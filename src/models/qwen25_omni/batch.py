@@ -130,6 +130,7 @@ class Batcher(batching.Batcher):
         diffusion="step",
         replay_streams=3,
         decode_attention="sdpa",
+        waveform_max_batch=None,
         waveform_batch_budget=None,
         wider_windows=(),
     ):
@@ -142,6 +143,10 @@ class Batcher(batching.Batcher):
             for prev, width in pairwise(windows)
         ):
             raise ValueError("wider_windows must increase from window up to 32768")
+        if waveform_max_batch is not None and (
+            type(waveform_max_batch) is not int or not 1 <= waveform_max_batch <= 64
+        ):
+            raise ValueError("waveform_max_batch must be an integer from 1 to 64")
         if waveform_batch_budget is not None and (
             not isinstance(waveform_batch_budget, int) or waveform_batch_budget < windows[-1]
         ):
@@ -154,8 +159,9 @@ class Batcher(batching.Batcher):
 
         def capture(slots):
             shapes = []
+            limit = min(slots, waveform_max_batch or slots)
             for width in dict.fromkeys((first_window, *windows)):
-                rows = slots
+                rows = limit
                 if waveform_batch_budget is not None:
                     rows = min(rows, waveform_batch_budget // width)
                 shapes.append((width, rows))

@@ -31,6 +31,7 @@ class ServerOptions(unittest.TestCase):
         opts = self.omni()
         self.assertEqual((opts.first_window, opts.window, opts.diffusion), (48, 96, "step"))
         self.assertEqual(opts.decode_attention, "sdpa")
+        self.assertIsNone(opts.waveform_max_batch)
 
     def test_window_shapes_and_replay(self):
         for mode in ("step", "conditional", "window"):
@@ -45,6 +46,8 @@ class ServerOptions(unittest.TestCase):
                 "48",
                 "--diffusion",
                 mode,
+                "--waveform-max-batch",
+                "3",
                 "--waveform-batch-budget",
                 "192",
                 "--wider-windows",
@@ -52,6 +55,7 @@ class ServerOptions(unittest.TestCase):
                 "192",
             )
             self.assertEqual((opts.first_window, opts.window, opts.diffusion), (24, 48, mode))
+            self.assertEqual(opts.waveform_max_batch, 3)
             self.assertEqual(opts.wider_windows, [96, 192])
             self.assertEqual(opts.decode_attention, "cuda")
         opts = self.omni("--first-window", "48", "--window", "48", "--diffusion", "window")
@@ -63,6 +67,9 @@ class ServerOptions(unittest.TestCase):
             "--first-window 49 --window 48",
             "--window 32769",
             "--diffusion invalid",
+            "--waveform-max-batch 1",
+            "--max-batch 4 --waveform-max-batch 0",
+            "--max-batch 4 --waveform-max-batch 65",
             "--decode-attention cuda",
             "--wider-windows 144",
             "--max-batch 4 --window 144 --wider-windows 144",

@@ -394,10 +394,16 @@ The oldest compatible requests run first. Remaining offers keep their
 place in the slot table until the next replay. This bounds the size of
 the captured waveform graphs independently of the decoder batches.
 
-The budget must fit the largest window. Omit it to capture waveform
-graphs up to the full slot count. A smaller budget can save memory and
-reduce padding, but may require more launches. It does not change the
-number of codes allowed in an utterance.
+The budget must fit the largest window. A smaller budget can save
+memory and reduce padding, but may require more launches. It does
+not change the number of codes allowed in an utterance.
+
+To cap requests per replay at every width, use
+`model.batcher(max_batch=16, waveform_max_batch=1)`. The Thinker and
+Talker can still batch up to 16 requests while Token2Wav renders one
+window at a time. With both limits set, a replay fits the smaller of
+the request limit and the number of windows that fit the code budget.
+Omit both to capture each width up to the full slot count.
 
 **Combine pending speech codes.** A busy renderer can fall
 behind the Talker. Ask the batcher to capture additional widths to

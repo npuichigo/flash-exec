@@ -122,6 +122,10 @@ For Omni, add `--waveform-batch-budget 384` to limit each waveform replay
 to 384 speech codes, including context and padded lanes. This can
 [bound the audio work](../../docs/omni.md#continuous-batching) independently
 of the number of requests decoding tokens.
+Use `--max-batch 16 --waveform-max-batch 1` to keep 16 slots while
+rendering one request at a time. If you also set a code budget, each
+replay respects both limits.
+
 By default the first window covers 48 codes and later windows cover 96.
 Set `--first-window 24 --window 96` to test an earlier first delivery.
 Add `--wider-windows 192 288` to let the renderer process a longer
