@@ -149,6 +149,39 @@ plain CUDA backend, Clang as the CUDA compiler and
 `-DFLASH_EXEC_ENABLE_NVEXEC=ON`. The default CUDA scheduler uses the
 engine's own event polling.
 
+### Reuse Hopper attention in another model
+
+A Hopper build provides `FlashExec::hopper_attention` to targets in
+the same CMake build, including parent projects that use
+`add_subdirectory`. Each provider compiles once with its own CUDA
+headers. A model links the resulting objects and includes
+[`cuda/attention/providers.cuh`](../src/cuda/attention/providers.cuh).
+The installed Qwen archive already contains the selected kernels.
+The separate attention target is available from a source checkout.
+
+```cmake
+# In a C++ and CUDA project with an existing my_model target.
+set(FLASH_EXEC_BUILD_QWEN OFF CACHE BOOL "")
+set(FLASH_EXEC_BACKEND hopper CACHE STRING "")
+add_subdirectory(flash-exec)
+target_link_libraries(my_model PUBLIC FlashExec::engine
+                               PRIVATE FlashExec::hopper_attention)
+```
+
+The current FlashInfer prefill path uses BF16, 128 elements per head
+and 256 tokens per KV page. The [standalone test](../tests/attention.cpp)
+uses two query heads sharing one KV head. It checks page translation
+and causal masking with known inputs. To run it on an H100, point
+`FI` at the `flashinfer/data` directory described above.
+
+```sh
+cmake -S . -B build/attention -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BACKEND=hopper -DFLASH_EXEC_FLASHINFER_ROOT="$FI" \
+  -DFLASH_EXEC_BUILD_QWEN=OFF -DFLASH_EXEC_TEST_ATTENTION=ON
+cmake --build build/attention --target test-attention -j4
+ctest --test-dir build/attention -R '^attention$' --output-on-failure
+```
+
 ## Configure each Qwen3 engine
 
 Pass [`qwen::Options`](../include/flash/models/qwen3/options.hpp) to `load` or

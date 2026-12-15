@@ -4,6 +4,14 @@ if(NOT EXISTS "${FLASH_EXEC_FLASHINFER_ROOT}/include/flashinfer")
   message(FATAL_ERROR "Set FLASH_EXEC_FLASHINFER_ROOT to the flashinfer/data directory from flashinfer-python 0.7.4.")
 endif()
 
+# Each consumer embeds the same precompiled objects. The vendor headers
+# and their conflicting CUTLASS versions stay private to each provider.
+add_library(flash_hopper_attention INTERFACE)
+add_library(FlashExec::hopper_attention ALIAS flash_hopper_attention)
+target_compile_features(flash_hopper_attention INTERFACE cxx_std_20)
+target_include_directories(flash_hopper_attention INTERFACE include src)
+target_link_libraries(flash_hopper_attention INTERFACE CUDA::cudart)
+
 function(flash_add_provider target)
   add_library(${target} OBJECT ${ARGN})
   set_target_properties(${target} PROPERTIES CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED YES
@@ -11,7 +19,7 @@ function(flash_add_provider target)
   target_compile_options(${target} PRIVATE
     -arch=sm_90a --expt-relaxed-constexpr --expt-extended-lambda)
   target_include_directories(${target} PRIVATE include)
-  target_sources(flash_qwen PRIVATE $<TARGET_OBJECTS:${target}>)
+  target_sources(flash_hopper_attention INTERFACE $<TARGET_OBJECTS:${target}>)
 endfunction()
 
 flash_add_provider(flash_hopper_kernels src/cuda/attention/flashinfer.cu)
@@ -20,9 +28,6 @@ foreach(path IN ITEMS cccl/libcudacxx/include cccl/cub cccl/thrust include cutla
                       cutlass/tools/util/include spdlog/include)
   target_include_directories(flash_hopper_kernels PRIVATE "${FLASH_EXEC_FLASHINFER_ROOT}/${path}")
 endforeach()
-target_sources(flash_qwen PRIVATE src/cuda/sample.cu)
-target_compile_definitions(flash_qwen PRIVATE FLASH_HOPPER FLASH_COMPOSE)
-target_link_libraries(flash_qwen PRIVATE CUDA::cuda_driver)
 
 # Compile providers in separate translation units. In particular, the
 # FlashAttention source and the FlashInfer wheel pin different CUTLASS trees.
@@ -41,7 +46,7 @@ if(FLASH_EXEC_FLASH_ATTENTION_ROOT)
   endforeach()
   flash_add_provider(flash_fa3_kernels src/cuda/attention/flash_attn.cu "${flash_fa3}/hopper/flash_prepare_scheduler.cu")
   target_include_directories(flash_fa3_kernels PRIVATE "${flash_fa3}/hopper" "${flash_fa3}/csrc/cutlass/include")
-  target_compile_definitions(flash_qwen PRIVATE FLASH_FA3)
+  target_compile_definitions(flash_hopper_attention INTERFACE FLASH_FA3)
 endif()
 
 if(NOT FLASH_EXEC_XQA_GROUP MATCHES "^(0|2|4)$")
@@ -58,5 +63,5 @@ if(FLASH_EXEC_XQA_GROUP)
     NDEBUG=1 BEAM_WIDTH=1 USE_INPUT_KV=0 USE_CUSTOM_BARRIER=1 TOKENS_PER_PAGE=128 HEAD_ELEMS=128
     INPUT_FP16=0 DTYPE=__nv_bfloat16 CACHE_ELEM_ENUM=0 HEAD_GRP_SIZE=${FLASH_EXEC_XQA_GROUP}
     SLIDING_WINDOW=0 LOW_PREC_OUTPUT=0 SPEC_DEC=0 MLA_WRAPPER=0 USE_SM90_MHA=0)
-  target_compile_definitions(flash_qwen PRIVATE FLASH_XQA)
+  target_compile_definitions(flash_hopper_attention INTERFACE FLASH_XQA)
 endif()
