@@ -124,12 +124,15 @@ are opened before the first POST and WAVs are written after the drain.
 The `start_ms` field in each record is relative to the common start
 of that level.
 
-The client stops on a failed warmup. During measurement it records
-failed requests once, closes the affected connection and continues
-with the next prompt. Only successful replies count toward latency
+The client logs warmups separately in `warmup.jsonl` without saving
+their audio. It stops early if every warmup in a level fails. Otherwise
+it measures that level and reports `warmup_failures` separately. During
+measurement it records failed requests once in `runs.jsonl`, closes the
+affected connection and continues with the next prompt. Only
+successful replies count toward latency
 percentiles, completions and audio seconds. All attempts count toward
 elapsed time. A failed request has an `error` field and no WAV. The
-client exits with a nonzero status if any measured request failed.
+client exits with a nonzero status if any warmup or measured request failed.
 
 ## Understand the clocks
 

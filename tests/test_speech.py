@@ -1,5 +1,6 @@
 """Check the speech benchmark clocks and protocol without a GPU or a server."""
 
+import io
 import json
 import struct
 import sys
@@ -12,7 +13,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "speech"))
 
 from client import tts_trials
-from continuous import run_level, summarize, workload
+from continuous import run_level, summarize, warm_up, workload
 from metrics import BLOCK, measure
 
 from workloads import events, tts
@@ -81,6 +82,30 @@ class TimingTests(unittest.TestCase):
         self.assertEqual([r["index"] for r, _ in runs], [0, 1, 2])
         self.assertEqual(runs[1][0]["error"], "ConnectionError")
         self.assertEqual([pcm for _, pcm in runs], [LOUD, None, LOUD])
+
+    def test_warmup_keeps_partial_failures_separate(self):
+        def generate(connection, i, epoch):
+            if i == 1:
+                raise ConnectionError("disconnected")
+            return {}, LOUD
+
+        log = io.StringIO()
+        with patch("continuous.HTTPConnection"):
+            self.assertEqual(warm_up(generate, 0, 1, 0, log), 1)
+        rows = [json.loads(line) for line in log.getvalue().splitlines()]
+        self.assertEqual([row["index"] for row in rows], [0, 1, 2])
+        self.assertEqual(rows[1]["error"], "ConnectionError")
+
+    def test_warmup_aborts_broken_level_after_recording_all_clients(self):
+        log = io.StringIO()
+        with (
+            patch("continuous.HTTPConnection"),
+            self.assertRaisesRegex(RuntimeError, "all warmups failed at 4 clients"),
+        ):
+            warm_up(Mock(side_effect=ConnectionError), 0, 4, 0, log)
+        rows = [json.loads(line) for line in log.getvalue().splitlines()]
+        self.assertEqual(sorted(row["client"] for row in rows), list(range(4)))
+        self.assertTrue(all(row["error"] == "ConnectionError" for row in rows))
 
     def test_gap_and_leading_silence_are_independent(self):
         # The first 80 ms of audio arrive at t=7 but cover only up to t=87.
