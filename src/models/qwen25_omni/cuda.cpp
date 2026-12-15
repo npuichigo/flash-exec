@@ -1,10 +1,8 @@
 // The caller owns the graphs, their tensor storage and three CUDA streams.
 // A conditional renderer can also observe its pinned stop flag mid-replay.
-#include "pipeline.hpp"
+#include "delivery.hpp"
 #include "../../cuda/completion.hpp"
-#include <array>
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 
@@ -14,9 +12,6 @@ using cuda::Event;
 using cuda::Progress;
 using cuda::Timer;
 using graph::check;
-constexpr int samples_per_code = 480;
-constexpr int fade = 2 * samples_per_code;
-
 struct DecodeGraphs {
     CUstream stream;
     CUgraphExec prefill, step;
@@ -30,10 +25,6 @@ struct AudioGraphs {
     std::int64_t* control;
     float* samples;
     int size, steps;
-};
-struct Timings {
-    double first_text, text_done, talk_start, first_code, codes_done, render_start, first_audio, done;
-    int text_tokens, speech_codes, chunks;
 };
 struct Decoder {
     DecodeGraphs graphs;
@@ -100,27 +91,15 @@ struct Client {
     OnAudio on_audio;
     const Timer& timer;
     Timings& times;
-    std::array<float, fade> previous{};
+    Crossfade crossfade{};
 
     void text(int id) {
         if (on_text(id)) throw std::runtime_error("text consumer stopped");
     }
     void audio(Window w, std::span<float> pcm) {
-        // Withhold 40 ms at each seam, then blend it with the next window.
-        // The sample count stays exactly proportional to the number of codes.
-        int begin = (w.first - w.begin) * samples_per_code;
-        int end = (w.last - w.begin) * samples_per_code;
-        if (w.first) {
-            begin -= fade;
-            for (int i = 0; i < fade; ++i)
-                pcm[begin + i] = std::lerp(previous[i], pcm[begin + i], float(i + 1) / fade);
-        }
-        if (!w.final) {
-            end -= fade;
-            std::copy_n(pcm.data() + end, fade, previous.data());
-        }
+        auto samples = crossfade(w, pcm);
         if (!times.chunks++) times.first_audio = timer.ms();
-        if (on_audio(pcm.data() + begin, end - begin))
+        if (on_audio(samples.data(), int(samples.size())))
             throw std::runtime_error("audio consumer stopped");
     }
 };

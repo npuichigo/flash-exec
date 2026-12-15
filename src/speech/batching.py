@@ -9,10 +9,18 @@ from threading import Lock, Thread, current_thread
 import numpy as np
 
 
-class Graph(ct.Structure):
-    _fields_ = [(name, ct.c_void_p) for name in ("stream", "replay", "control", "output")] + [
-        (name, ct.c_int) for name in ("stage", "key", "lanes", "samples")
+class Sequence(ct.Structure):
+    _fields_ = [(name, ct.c_void_p) for name in ("begin", "end", "stop")] + [
+        ("steps", ct.c_int)
     ]
+
+
+class Graph(ct.Structure):
+    _fields_ = (
+        [(name, ct.c_void_p) for name in ("stream", "replay", "control", "output")]
+        + [(name, ct.c_int) for name in ("stage", "key", "lanes", "samples")]
+        + [("sequence", ct.POINTER(Sequence))]
+    )
 
 
 class _Stats(ct.Structure):
@@ -178,11 +186,41 @@ class _Service:
             raise RuntimeError("speech service failed") from self.failure
 
     def _admit(self, slot):
+        prepare_many = getattr(self.backend, "prepare_many", None)
         while True:
             with self.lock:
+                # A previous admission can prepare the ready prompts for
+                # several consecutive visits from the native scheduler.
+                if self.active[slot] is not None:
+                    return self.active[slot]._budget
                 if not self.waiting:
                     return -1 if self.closing else 0
                 request = self.active[slot] = self.waiting.popleft()
+                group = [(slot, request)]
+                if prepare_many is not None:
+                    for i in range(slot + 1, self.slots):
+                        if not self.waiting:
+                            break
+                        if self.active[i] is None:
+                            self.active[i] = self.waiting.popleft()
+                            group.append((i, self.active[i]))
+            if len(group) > 1:
+                try:
+                    prepare_many([(i, r._inputs) for i, r in group])
+                except Exception:  # noqa: BLE001 - isolate malformed prompts below
+                    # Retry only the first prompt by itself. Keep arrival
+                    # order and the original admission bound on the rest.
+                    with self.lock:
+                        for i, r in reversed(group[1:]):
+                            self.active[i] = None
+                            if r._stop:
+                                r._future.cancel()
+                            else:
+                                self.waiting.appendleft(r)
+                else:
+                    for _, r in group:
+                        r._inputs = None
+                    return request._budget
             try:
                 self.backend.prepare(*request._inputs, slot=slot)
                 request._inputs = None

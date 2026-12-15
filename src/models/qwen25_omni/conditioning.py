@@ -7,26 +7,23 @@ import torch.nn.functional as F
 class Velocity:
     def __init__(self, dit, time, speaker, state):
         self.dit = dit
-        frames, mel = state.shape[1:]
-        # Row zero is conditioned, row one supplies classifier-free guidance.
+        batch, frames, mel = state.shape
+        # The first half is conditioned. The second supplies the
+        # unconditioned output for the corresponding row in the first.
         proj = dit.input_embed.proj
-        self.base = state.new_empty(2, frames, proj.out_features)
-        cond = speaker["cond"].to(state).unsqueeze(1).expand(1, frames, -1)
+        self.base = state.new_empty(2 * batch, frames, proj.out_features)
+        cond = speaker["cond"].to(state).unsqueeze(1).expand(batch, frames, -1)
         self.speaker = torch.cat((cond, torch.zeros_like(cond)))
         reference = speaker["ref_mel"].to(state)
-        voice = dit.input_embed.spk_encoder(
-            torch.cat((reference, torch.zeros_like(reference)))
-        )
-        self.voice = voice[:, None].expand(-1, frames, -1)
+        voice = dit.input_embed.spk_encoder(torch.cat((reference, torch.zeros_like(reference))))
+        self.voice = voice.repeat_interleave(batch, dim=0)[:, None].expand(-1, frames, -1)
         self.mel_weight = proj.weight[:, :mel].contiguous()
         self.context_weight = proj.weight[:, mel:].contiguous()
 
         # Positions and the attention region of each block depend only on width.
         self.positions = dit.rotary_embed(self.base)
         delta = dit._create_block_diff(self.base)
-        regions = [
-            (b.look_backward_block, b.look_ahead_block) for b in dit.transformer_blocks
-        ]
+        regions = [(b.look_backward_block, b.look_ahead_block) for b in dit.transformer_blocks]
         masks = {(lo, hi): (delta >= -lo) & (delta <= hi) for lo, hi in set(regions)}
         self.masks = [masks[key] for key in regions]
 
@@ -50,12 +47,13 @@ class Velocity:
         self.base.copy_(fixed)
 
     def __call__(self, index, x):
-        h = self.base + F.linear(x, self.mel_weight)
+        mel = F.linear(x, self.mel_weight)
+        h = (self.base.view(2, *mel.shape) + mel).flatten(0, 1)
         params = self.modulation.index_select(0, index).view(-1, 1, 1, h.shape[-1])
         for i, block in enumerate(self.dit.transformer_blocks):
-            shift, scale, gate, ff_shift, ff_scale, ff_gate = params[
-                i * 6 : i * 6 + 6
-            ].unbind(0)
+            shift, scale, gate, ff_shift, ff_scale, ff_gate = params[i * 6 : i * 6 + 6].unbind(
+                0
+            )
             norm = block.attn_norm.norm(h) * (1 + scale) + shift
             attn = block.attn(
                 norm, position_embeddings=self.positions, attention_mask=self.masks[i]

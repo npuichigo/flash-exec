@@ -5,6 +5,11 @@ import torch
 from .batching import Graph
 
 
+def upstream(slots, source):
+    """Padding reads the reserved row, never another stream's scratch writes."""
+    return slots.clamp_max(source.size(0) // 2)
+
+
 class Replay:
     """Own all pinned and device storage borrowed by one graph descriptor."""
 

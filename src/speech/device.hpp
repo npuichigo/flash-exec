@@ -2,6 +2,7 @@
 #include "graph.hpp"
 #include "serve.hpp"
 #include "../cuda/completion.hpp"
+#include <atomic>
 #include <cstdio>
 
 namespace flash::speech {
@@ -73,10 +74,35 @@ class Replays {
     std::span<const Graph> graphs_;
     const Graph* current_ = nullptr;
     cuda::Event event_;
+    std::uint64_t active_ = 0, cancelled_ = 0;
+    int remaining_ = 0;
+
+    static std::uint64_t bit(int slot) noexcept { return std::uint64_t{1} << slot; }
+    bool stopped() const noexcept { return (active_ & ~cancelled_) == 0; }
+
+    void signal(std::int64_t value) noexcept {
+        static_assert(std::atomic_ref<std::int64_t>::is_always_lock_free);
+        if (auto* s = current_->sequence; s && s->stop)
+            std::atomic_ref(*s->stop).store(value, std::memory_order_release);
+    }
+
+    void submit() {
+        const auto& g = *current_;
+        graph::check(cuGraphLaunch(g.replay, g.stream));
+        if (remaining_ > 0 && --remaining_ == 0)
+            graph::check(cuGraphLaunch(g.sequence->end, g.stream));
+        event_.record(g.stream);
+    }
 
   public:
     Replays(int stage, int slots, const Client& client, std::span<const Graph> graphs, Inbox& inbox)
         : stage_(stage), slots_(slots), client_(client), graphs_(graphs), event_{inbox.events} {}
+
+    void reset(int slot) noexcept { cancelled_ &= ~bit(slot); }
+    void cancel(int slot) noexcept {
+        cancelled_ |= bit(slot);
+        if (active_ && stopped()) signal(1);
+    }
 
     void launch(int key, std::span<const Route> rows) {
         const Graph* next = nullptr;
@@ -87,16 +113,34 @@ class Replays {
         if (!next) throw std::invalid_argument("no speech graph for this batch");
         current_ = next;
         std::copy(rows.begin(), rows.end(), next->control);
-        // Rounded widths have private padding slots. They must never
-        // update a real request, even when it is absent from this batch.
+        // Slot [slots_] is a read-only source for padding on downstream
+        // streams. With at least one live row, every padded write lands
+        // strictly above it, in a different scratch slot for each lane.
         for (int i = int(rows.size()); i < next->lanes; ++i)
             next->control[i] = {0, 1, slots_ + i};
-        graph::check(cuGraphLaunch(next->replay, next->stream));
-        event_.record(next->stream);
+        if (auto* seq = next->sequence) {
+            for (auto row : rows)
+                active_ |= bit(int(row.slot));
+            signal(stopped());
+            if (seq->begin) {
+                remaining_ = seq->steps;
+                graph::check(cuGraphLaunch(seq->begin, next->stream));
+            }
+        }
+        submit();
         if (client_.trace) client_.trace(stage_, key, rows.data(), int(rows.size()), next->lanes);
     }
 
-    bool ready() { return event_.ready(current_->stream); }
+    bool ready() {
+        if (!event_.ready(current_->stream)) return false;
+        if (remaining_ && !stopped()) {
+            submit();
+            return false;
+        }
+        active_ = 0;
+        remaining_ = 0;
+        return true;
+    }
     Result row(size_t i) const {
         if (!current_->samples) return {int(static_cast<const std::int64_t*>(current_->output)[i])};
         auto count = size_t(current_->samples);
@@ -161,10 +205,16 @@ int run(Inbox* inbox, int slots, const Graph* graphs, int count, const Client* c
             throw std::invalid_argument("invalid speech service");
         options->validate();
         std::span<const Graph> table(graphs, size_t(count));
-        for (const auto& g : table)
+        for (const auto& g : table) {
             if (!g.stream || !g.replay || !g.control || !g.output || g.lanes < 1 || g.lanes > slots ||
                 g.samples < 0)
                 throw std::invalid_argument("invalid speech graph");
+            if (auto* s = g.sequence) {
+                bool split = s->begin && s->end && s->steps > 0;
+                bool whole = !s->begin && !s->end && s->steps == 1;
+                if (!split && !whole) throw std::invalid_argument("invalid graph sequence");
+            }
+        }
         Model model(*options, slots, *client, table, *inbox);
         Service<Model> service{model, *client};
         model.run(slots, service, *inbox);

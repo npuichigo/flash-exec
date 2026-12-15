@@ -1,6 +1,8 @@
 """Checkpoint test for the installed Qwen2.5-Omni graph pipeline on one GPU."""
 
 import sys
+from concurrent.futures import CancelledError
+from threading import Event
 
 import numpy as np
 import torch
@@ -23,10 +25,7 @@ def check_conditioning(session):
             expected = dit(
                 hidden_states=x,
                 condition_vector=speaker["ref_mel"].to(x),
-                speaker_embedding=speaker["cond"]
-                .to(x)
-                .unsqueeze(1)
-                .expand(1, x.size(1), -1),
+                speaker_embedding=speaker["cond"].to(x).unsqueeze(1).expand(1, x.size(1), -1),
                 quantized_code=codes,
                 time_step=a + (b - a) * (j / 3),
                 apply_cfg=True,
@@ -67,6 +66,97 @@ def check_budget(session):
     else:
         assert 1 <= wave.index.item() < wave.steps
         assert wave.pcm.isnan().all()
+
+
+def continuous(model, red, blue, heard, diffusion):
+    """Stagger arrivals, stop part of a shared window and refill during speech."""
+    started, release = Event(), Event()
+    trace, cancelled, limited = [], [], []
+    ids, chunks = [[] for _ in range(3)], [[] for _ in range(3)]
+
+    def first(token):
+        ids[0].append(token)
+        if len(ids[0]) == 1:
+            started.set()
+            assert release.wait(15)
+
+    def observe(stage, key, rows, lanes):
+        trace.append((stage, key, rows, lanes))
+        # Stop a single row after launch. The others still need their PCM.
+        if stage == "waveform" and len(rows) > 1 and 1 in {r[0] for r in rows}:
+            stop.cancel()
+
+    def disconnect(_):
+        raise ConnectionError("client disconnected")
+
+    def failed(job, error, message):
+        try:
+            job.result(60)
+        except error as exc:
+            assert message in str(exc)
+        else:
+            raise AssertionError(f"expected {error.__name__}")
+
+    # Cover both window widths for the step path. A single width keeps
+    # the unrolled whole-window graph small enough for the checkpoint test.
+    with model.batcher(
+        4,
+        capacity=384,
+        window=96 if diffusion == "step" else 48,
+        diffusion=diffusion,
+        trace=observe,
+    ) as service:
+        altered = red.copy()
+        del altered["pixel_values"]
+        try:
+            service.submit(altered, print, print)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("admitted a prompt missing its image")
+        a = service.submit(red, first, chunks[0].append)
+        assert started.wait(30)
+        try:
+            stop = service.submit(blue, lambda _: None, cancelled.append)
+            b = service.submit(heard, ids[1].append, chunks[1].append)
+            short = service.submit(red, lambda _: None, limited.append, speech_budget=50)
+            broken = service.submit(blue, disconnect, print)
+            c = service.submit(blue, ids[2].append, chunks[2].append)
+        finally:
+            release.set()
+        failed(stop, CancelledError, "")
+        failed(short, RuntimeError, "speech limit")
+        failed(broken, ConnectionError, "client disconnected")
+        assert not cancelled and not limited
+        for i, (job, color) in enumerate(((a, "red"), (b, "red"), (c, "blue"))):
+            times = job.result(60)
+            assert color in model.decode(ids[i]).lower()
+            pcm = np.concatenate(chunks[i])
+            assert len(ids[i]) == times["text_tokens"]
+            assert len(chunks[i]) == times["chunks"] > 1
+            assert len(pcm) == times["speech_codes"] * 480
+            assert np.isfinite(pcm).all() and 0.001 < np.abs(pcm).max() <= 1
+        assert a.result()["slot"] == 0 and c.result()["slot"] in (1, 3)
+        assert b.result()["batches"]["waveform"]["shared"] > 0
+        for name in ("thinker", "talker"):
+            assert any(
+                stage == name and key == 1 and len({r[1] for r in rows}) > 1
+                for stage, key, rows, _ in trace
+            )
+        assert any(len(rows) == 3 and lanes == 4 for _, _, rows, lanes in trace)
+
+        # Now all rows of the window have stopped. Only an unrolled
+        # graph has to execute through its last diffusion step.
+        solo = service.submit(red, lambda _: None, limited.append, speech_budget=50)
+        failed(solo, RuntimeError, "speech limit")
+        assert not limited
+        waves = service._service.backend.captures
+        wave = next(w for w in waves if w.handle.stage == 2 and w.handle.lanes == 1)
+        if diffusion == "window":
+            assert wave.index.item() == wave.steps
+        else:
+            assert 1 <= wave.index.item() < wave.steps
+    print("Continuous batching passed", diffusion)
 
 
 def main():
@@ -153,6 +243,9 @@ def main():
             raise
     else:
         raise AssertionError("missing speech limit error")
+    del short, session
+    for diffusion in ("step", *(sys.argv[2:] or ["window"])):
+        continuous(model, red, blue, heard, diffusion)
     print("Omni stream, audio round trip, callback errors and session reuse passed")
 
 

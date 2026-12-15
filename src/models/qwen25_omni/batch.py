@@ -1,0 +1,143 @@
+"""Continuous batching for the Thinker, Talker and windowed Token2Wav."""
+
+import torch
+import torch.nn.functional as F
+from transformers import BatchFeature
+
+from . import batching
+from .cache import Talker, Thinker
+from .decoder import encode
+from .runtime import _Limits, _Timings, validate_limits, validate_prompt
+from .torch_graph import Replay
+from .waveform import Waveform
+
+
+def collate(prompts, capacity):
+    """Left-pad text, pack the images and right-pad only the audio features."""
+    result = BatchFeature()
+    for key in ("input_ids", "attention_mask"):
+        result[key] = torch.cat(
+            [F.pad(p[key], (capacity - p[key].size(1), 0)) for p in prompts]
+        )
+    for key in ("pixel_values", "image_grid_thw"):
+        values = [p[key] for p in prompts if key in p]
+        if values:
+            result[key] = torch.cat(values)
+    for key in ("input_features", "feature_attention_mask"):
+        values = [p[key] for p in prompts if key in p]
+        if values:
+            length = max(t.size(-1) for t in values)
+            result[key] = torch.cat([F.pad(t, (0, length - t.size(-1))) for t in values])
+    return result
+
+
+class Graphs:
+    @torch.inference_mode()
+    def __init__(self, model, slots, capacity, limits, speaker, seed, diffusion):
+        self.model = model
+        self.device = model.thinker.device
+        voice = model.speaker_map[speaker]
+        self.captures = []
+        self.streams = [torch.cuda.Stream(device=self.device) for _ in range(3)]
+        self.streams[0].wait_stream(torch.cuda.current_stream(self.device))
+        with torch.cuda.stream(self.streams[0]):
+            # Widths between buckets use disjoint padding slots. Padded
+            # lanes can never touch an inactive or in-flight request.
+            self.thinker = Thinker(model, slots * 2, capacity, limits.text, limits.codes, voice)
+            self.talker = Talker(model.talker, self.thinker, slots * 2, limits.codes, seed)
+        self.streams[0].synchronize()
+        for stage, decoder in enumerate((self.thinker, self.talker)):
+            with torch.cuda.stream(self.streams[stage]):
+                for lanes in batching.widths(slots):
+                    self.captures.append(Replay(stage, 0, lanes, decoder.prompt))
+                    self.captures.append(Replay(stage, 1, lanes, decoder.step, position=1))
+            self.streams[stage].synchronize()
+        with torch.cuda.stream(self.streams[2]):
+            for width in dict.fromkeys((limits.first_window, limits.window)):
+                for lanes in batching.widths(slots):
+                    wave = Waveform(
+                        model.token2wav, self.talker.codes, voice, width, seed, lanes
+                    )
+                    wave.capture(diffusion)
+                    wave.bind(width, lanes)
+                    self.captures.append(wave)
+        self.streams[2].synchronize()
+        self.graphs = (batching.Graph * len(self.captures))(*(c.handle for c in self.captures))
+
+    def activate(self):
+        return torch.cuda.device(self.device)
+
+    def prepare(self, prompt, event, *, slot):
+        self.prepare_many([(slot, (prompt, event))])
+
+    @torch.inference_mode()
+    def prepare_many(self, group):
+        # Keep the caller's tensors alive through their last use. The
+        # first graph reads them on this same stream. The Talker waits
+        # for the Thinker's first feature before reading the new slot.
+        stream = self.streams[0]
+        with torch.cuda.stream(stream):
+            prompts = []
+            for _, (prompt, event) in group:
+                stream.wait_event(event)
+                for value in prompt.values():
+                    if isinstance(value, torch.Tensor) and value.is_cuda:
+                        value.record_stream(stream)
+                prompts.append(prompt)
+            inputs = collate(prompts, self.thinker.length)
+            slots = self.thinker.first.new_tensor([i for i, _ in group])
+            positions, embeddings, text_only = encode(self.model.thinker, inputs)
+            lengths = inputs.attention_mask.sum(-1)
+            self.thinker.prepare(slots, lengths, positions, embeddings, text_only)
+            self.talker.prepare(slots, positions)
+
+
+class Batcher(batching.Batcher):
+    """Share one model across live multimodal requests on a single device."""
+
+    def __init__(
+        self,
+        model,
+        max_batch,
+        max_pending,
+        trace,
+        *,
+        capacity=256,
+        speaker="Chelsie",
+        seed=42,
+        text_limit=128,
+        code_limit=1024,
+        first_window=48,
+        window=96,
+        diffusion="step",
+    ):
+        validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion)
+        self.device = model.thinker.device
+        self.capacity = capacity
+        self.config = model.thinker.config
+        self.code_limit = code_limit
+        limits = _Limits(text_limit, code_limit, first_window, window)
+
+        def capture(slots):
+            with torch.cuda.device(self.device):
+                graphs = Graphs(model, slots, capacity, limits, speaker, seed, diffusion)
+            return graphs, limits
+
+        super().__init__(
+            max_batch,
+            max_pending,
+            trace,
+            capture,
+            code_limit,
+            ("thinker", "talker", "waveform"),
+            _Timings,
+        )
+
+    def submit(self, inputs, on_text, on_audio, *, speech_budget=None):
+        """Enqueue one unpadded prompt. Deliver text IDs and owned mono 24 kHz chunks."""
+        validate_prompt(inputs, self.device, self.capacity, self.config)
+        if not callable(on_text):
+            raise TypeError("a text callback is required")
+        budget = self.code_limit if speech_budget is None else speech_budget
+        ready = torch.cuda.current_stream(self.device).record_event()
+        return self._service.submit((inputs, ready), budget, on_audio, on_text)
