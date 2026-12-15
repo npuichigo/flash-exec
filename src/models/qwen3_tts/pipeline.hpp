@@ -59,7 +59,7 @@ template <class Talker, class Codec, class Sink> class Pipeline {
             if (stop.stop_requested()) co_return;
             if (pcm.size() != static_cast<size_t>(end - first) * samples_per_frame)
                 throw std::runtime_error("invalid codec output length");
-            sink_(pcm);
+            co_await sink_(pcm);
             if (count < target) co_return;
             first = end;
         }

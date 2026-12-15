@@ -303,6 +303,18 @@ Talker steps and diffusion windows independently on three CUDA streams.
 Two requests can share a GPU launch at different token positions.
 If one listener disconnects, the other keeps their audio stream.
 
+**Where does the client callback run?** On an available CPU worker.
+The [delivery sender](src/speech/delivery.hpp) returns control to the
+slot owner after the callback, including when the callback throws.
+
+```cpp
+auto deliver = ex::schedule(cpu) | ex::then(call) | ex::continues_on(owner);
+```
+
+The [text writer](src/models/qwen25_omni/batch.cpp) runs alongside
+the Thinker. Waiting on a listener leaves the GPU free to decode
+another token. The request retains its slot until delivery drains.
+
 On one H100, a spoken question about a blue image gave us a choice.
 Over six warm runs per schedule, median first audio arrived at
 **1,660 ms** with serial execution, **726 ms** with text first and

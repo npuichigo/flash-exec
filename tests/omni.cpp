@@ -65,10 +65,11 @@ struct Sink {
         if (tokens == 1) assert(talker.launched == 0);
         if (tokens == disconnect_at) throw std::runtime_error("text client");
     }
-    void audio(Window w, std::span<float> samples) {
+    auto audio(Window w, std::span<float> samples) {
         if (fail) throw std::runtime_error("disconnected");
         assert(samples.size() == 1 && samples[0] == 1);
         windows.push_back(w);
+        return flash::ex::just();
     }
 };
 

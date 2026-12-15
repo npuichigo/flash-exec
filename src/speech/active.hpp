@@ -27,7 +27,7 @@ struct Completion {
 
 template <class Request> class Active {
     static auto connect(Request& request, Completion& result) {
-        auto work = ex::starts_on(ex::inline_scheduler{}, request.pipeline.stream());
+        auto work = ex::starts_on(ex::inline_scheduler{}, request.stream());
         return ex::connect(std::move(work), Completion::Receiver{result});
     }
 
@@ -47,7 +47,7 @@ template <class Request> class Active {
     Active(const Active&) = delete;
     void cancel() noexcept { result.stop.request_stop(); }
     bool poll() noexcept {
-        if (!result.done) request.pipeline.poll();
+        if (!result.done) request.poll();
         return result.done;
     }
 };

@@ -6,12 +6,13 @@ namespace {
 struct Batch {
     using Options = Limits;
     Limits limits;
+    speech::Delivery delivery;
     speech::Replays text, speech_codes, waveform;
     speech::Plan<speech::Replays, 3> plan;
 
     Batch(Limits options, int slots, const speech::Client& client,
           std::span<const speech::Graph> graphs, speech::Inbox& inbox)
-        : limits(options), text(0, slots, client, graphs, inbox),
+        : limits(options), delivery(inbox.returns, slots), text(0, slots, client, graphs, inbox),
           speech_codes(1, slots, client, graphs, inbox), waveform(2, slots, client, graphs, inbox),
           plan(slots, {&text, &speech_codes, &waveform}) {}
 
@@ -58,6 +59,10 @@ struct Batch {
 
     struct Request {
         const speech::Client& client;
+        speech::Delivery& delivery;
+        std::vector<float> audio_buffer;
+        std::vector<int> tokens;
+        Milestones available;
         int slot;
         cuda::Timer timer;
         Timings times{};
@@ -68,11 +73,11 @@ struct Batch {
         Pipeline<Decode, Render, Request> pipeline;
 
         Request(Batch& b, const speech::Client& c, int s, int budget)
-            : client(c), slot(s), thinker{{b.plan, 0, s, stats[0]},
-                                          timer,
-                                          times.first_text,
-                                          times.text_done,
-                                          times.text_tokens},
+            : client(c), delivery(b.delivery), slot(s), thinker{{b.plan, 0, s, stats[0]},
+                                                                timer,
+                                                                times.first_text,
+                                                                times.text_done,
+                                                                times.text_tokens},
               talker{{b.plan, 1, s, stats[1]}, timer,
                      times.first_code,         times.codes_done,
                      times.speech_codes,       &times.talk_start},
@@ -81,17 +86,42 @@ struct Batch {
                        renderer, *this) {
             if (budget > b.limits.codes) throw std::invalid_argument("Omni speech budget");
             b.waveform.reset(s);
+            tokens.reserve(b.limits.text);
         }
 
-        void text(int token) {
-            if (client.deliver(slot, token, nullptr, 0))
-                throw std::runtime_error("text consumer stopped");
+        // Keep text callbacks off the Thinker's dependency path. Only
+        // token IDs cross the boundary, bounded by the request's limit.
+        void text(int id) {
+            tokens.push_back(id);
+            available.publish(int(tokens.size()));
         }
-        void audio(Window w, std::span<float> pcm) {
-            auto samples = crossfade(w, pcm);
-            if (!times.chunks++) times.first_audio = timer.ms();
-            if (client.deliver(slot, 0, samples.data(), int(samples.size())))
-                throw std::runtime_error("audio consumer stopped");
+        ex::task<void> write_text() {
+            auto stop = co_await ex::read_env(ex::get_stop_token);
+            for (int i = 0;; ++i) {
+                int count = co_await available.after_or_end(i + 1);
+                if (stop.stop_requested() || i >= count) co_return;
+                co_await delivery.send(slot, [this, id = tokens[i]] {
+                    if (client.deliver(slot, id, nullptr, 0))
+                        throw std::runtime_error("text consumer stopped");
+                });
+            }
+        }
+        auto stream() {
+            return ex::when_all(until_finished(available, pipeline.stream()), write_text());
+        }
+        void poll() noexcept {
+            pipeline.poll();
+            available.poll();
+        }
+        auto audio(Window w, std::span<float> pcm) {
+            // The graph can reuse the pinned batch as soon as we yield.
+            audio_buffer.assign(pcm.begin(), pcm.end());
+            return delivery.send(slot, [this, w] {
+                auto samples = crossfade(w, audio_buffer);
+                if (!times.chunks++) times.first_audio = timer.ms();
+                if (client.deliver(slot, 0, samples.data(), int(samples.size())))
+                    throw std::runtime_error("audio consumer stopped");
+            });
         }
         void finish() {
             times.done = timer.ms();

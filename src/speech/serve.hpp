@@ -29,6 +29,7 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
                     }
             }
 
+            resume |= inbox.resume();
             resume |= plan.retire();
             for (; resume; resume &= resume - 1) {
                 int i = std::countr_zero(resume);
@@ -53,6 +54,7 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
 
             if (!live && service.closed()) return;
             plan.dispatch();
+            service.dispatch();
             if (resume) continue;
             inbox.wait(live == 0);
         }
@@ -65,6 +67,8 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
             if (!job) continue;
             job->cancel();
             while (!job->poll()) {
+                service.dispatch();
+                inbox.resume();
             }
         }
         throw;

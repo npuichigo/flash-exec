@@ -1,5 +1,6 @@
 #pragma once
 #include "graph.hpp"
+#include "delivery.hpp"
 #include "serve.hpp"
 #include "../cuda/completion.hpp"
 #include <atomic>
@@ -9,6 +10,7 @@ namespace flash::speech {
 
 struct Inbox {
     cuda::Progress events;
+    Returns returns{events.mutex, events.changed};
     bool notified = false;
 
     void notify() noexcept {
@@ -21,15 +23,15 @@ struct Inbox {
         return std::exchange(notified, false);
     }
     void wait(bool idle) noexcept {
-        if (!events.pending && !idle) return;
         std::unique_lock lock(events.mutex);
-        auto wake = [&] { return notified || events.ready; };
-        if (idle) {
+        auto wake = [&] { return notified || events.ready || returns.ready; };
+        if (idle || !events.pending) {
             events.changed.wait(lock, wake);
         } else {
             events.timeout = !events.changed.wait_for(lock, std::chrono::milliseconds(50), wake);
         }
     }
+    Mask resume() noexcept { return returns.drain(); }
 };
 
 // The submitting threads can wake the progress owner without calling CUDA.
@@ -57,7 +59,7 @@ struct Stats {
     }
 };
 
-// Functions are called only on the progress thread. A positive admission
+// Delivery runs on a worker. Other calls use the tick. A positive admission
 // returns the request budget, zero means temporarily empty and -1 closes
 // intake after all accepted work has drained.
 struct Client {
@@ -171,6 +173,7 @@ template <class Model> struct Service {
     bool closing = false;
     using Job = Active<typename Model::Request>;
 
+    void dispatch() noexcept { model.delivery.dispatch(); }
     bool closed() const { return closing; }
     bool cancelled(int slot) const { return client.cancelled(slot) != 0; }
     std::unique_ptr<Job> admit(int slot) {

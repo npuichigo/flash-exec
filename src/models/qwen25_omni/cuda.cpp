@@ -96,11 +96,13 @@ struct Client {
     void text(int id) {
         if (on_text(id)) throw std::runtime_error("text consumer stopped");
     }
-    void audio(Window w, std::span<float> pcm) {
-        auto samples = crossfade(w, pcm);
-        if (!times.chunks++) times.first_audio = timer.ms();
-        if (on_audio(samples.data(), int(samples.size())))
-            throw std::runtime_error("audio consumer stopped");
+    auto audio(Window w, std::span<float> pcm) {
+        return ex::just() | ex::then([this, w, pcm] {
+                   auto samples = crossfade(w, pcm);
+                   if (!times.chunks++) times.first_audio = timer.ms();
+                   if (on_audio(samples.data(), int(samples.size())))
+                       throw std::runtime_error("audio consumer stopped");
+               });
     }
 };
 

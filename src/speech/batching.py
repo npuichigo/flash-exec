@@ -4,7 +4,7 @@ import ctypes as ct
 from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
-from threading import Lock, Thread, current_thread
+from threading import Lock, Thread, current_thread, local
 
 import numpy as np
 
@@ -95,7 +95,7 @@ class Request:
 
     def result(self, timeout=None):
         """Return per-request timings and batch counters, or raise the request error."""
-        if not self.done() and current_thread() is self._service.thread:
+        if not self.done() and self._service.in_callback():
             raise RuntimeError("cannot wait for a request inside a speech callback")
         return self._future.result(timeout)
 
@@ -120,6 +120,10 @@ class _Service:
         self.lib = _library()
         self.handle = None
         self.thread = Thread(target=self._drive, name="flash-speech")
+        self._worker = local()
+
+    def in_callback(self):
+        return current_thread() is self.thread or getattr(self._worker, "delivering", False)
 
     def start(self):
         with self.lock:
@@ -168,7 +172,7 @@ class _Service:
             return True
 
     def close(self, cancel):
-        if current_thread() is self.thread:
+        if self.in_callback():
             raise RuntimeError("cannot close a speech service inside its callback")
         with self.lock:
             self.closing = True
@@ -233,8 +237,9 @@ class _Service:
 
     def _deliver(self, slot, token, ptr, count):
         request = self.active[slot]
-        if request._stop:
+        if request._stop or request._error is not None:
             return 1
+        self._worker.delivering = True
         try:
             if count:
                 request._audio(np.ctypeslib.as_array(ptr, shape=(count,)).copy())
@@ -244,6 +249,8 @@ class _Service:
         except BaseException as exc:  # noqa: BLE001 - crossing a C callback
             request._error = exc
             return 1
+        finally:
+            self._worker.delivering = False
 
     def _resolve(self, slot, result=None, error=None):
         with self.lock:

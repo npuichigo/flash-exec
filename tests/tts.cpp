@@ -59,6 +59,7 @@ void check(int length, Options options, bool overlap, int delay) {
         assert(expected > 0 && pcm.size() == static_cast<size_t>(expected) * samples_per_frame);
         assert(pcm.front() == frames);
         frames += expected;
+        return flash::ex::just();
     };
     Pipeline pipeline(options, talker, codec, accept);
     pipeline.run(overlap);
@@ -84,6 +85,7 @@ void error(std::string_view expected) {
     auto accept = [&](std::span<float>) {
         ++calls;
         if (expected == "client") throw std::runtime_error("client");
+        return flash::ex::just();
     };
     Pipeline pipeline(options, talker, codec, accept);
     try {

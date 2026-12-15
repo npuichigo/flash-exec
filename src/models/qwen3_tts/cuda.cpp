@@ -77,9 +77,11 @@ extern "C" int flash_tts(const Options* options, const Generator* model, const W
         Talker talker{*model, {progress}, timer, *times};
         Codec codec{windows, {progress}};
         auto deliver = [&](std::span<float> pcm) {
-            if (!times->chunks++) times->first_audio = timer.ms();
-            if (audio(pcm.data(), static_cast<int>(pcm.size())))
-                throw std::runtime_error("TTS audio consumer stopped");
+            return ex::just() | ex::then([&, pcm] {
+                       if (!times->chunks++) times->first_audio = timer.ms();
+                       if (audio(pcm.data(), static_cast<int>(pcm.size())))
+                           throw std::runtime_error("TTS audio consumer stopped");
+                   });
         };
         Pipeline pipeline(*options, talker, codec, deliver);
         timer.start = cuda::Clock::now();

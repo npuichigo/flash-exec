@@ -255,7 +255,13 @@ Padding uses private scratch rows.
 * `result(timeout=None)` returns timings from admission and the slot
   number. For each stage, `batches` reports `steps`, how many were
   `shared`, and the `peak` number of real rows. Measure queueing time
-  at the client. Keep callbacks short. They share the progress thread.
+  at the client.
+* [Delivery](../src/speech/delivery.hpp) runs on up to four CPU workers.
+  The scheduler runs one callback at a time per request. A separate
+  text writer consumes published IDs, so the Thinker can run ahead
+  up to the text limit. Each audio callback owns its chunk.
+  Hand off data promptly. If all workers block, delivery backs up.
+  A callback cannot wait for a pending request or close the service.
 * `cancel()` requests stop. After outstanding work drains, `result()`
   raises `concurrent.futures.CancelledError`. A callback exception
   or a per-request `speech_budget` error reaches that request alone.
