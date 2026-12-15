@@ -468,6 +468,12 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(ids.tolist(), [[6, 51, -1], [51, -1, -1]])
         self.assertEqual(us.tolist(), [[0, 3, 5, -1, 5], [5, 8, -1, -1, 9]])
         self.assertEqual(usage["occupied_fraction"], 0.9)
+        measured = header | {"rows": 8, "prefill_steps": 2, "prefill_rows": 5}
+        self.assertEqual(leases(measured, rows)["mean_prefill_rows"], 2.5)
+        for change in ({"prefill_steps": 0}, {"prefill_rows": 17}, {"prefill_rows": 1},
+                       {"prefill_steps": True}, {"prefill_rows": None}):
+            with self.assertRaises(ValueError):
+                leases(measured | change, rows)
         rows[1]["admit_us"] = 6
         with self.assertRaises(ValueError):
             leases(header, rows)

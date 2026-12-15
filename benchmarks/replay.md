@@ -211,7 +211,17 @@ Each round times both policies, reversing the order each round. The harness warm
 
 Both use [the same coroutine](refill.hpp) and `generate_n<8>`. The main thread waits once per policy. An inline scheduler resumes the coroutine on the thread that finished the group. Request admission still runs on the engine scheduler. A wave barrier waits for replies. Both policies honor outstanding device work before reusing each slot.
 
-Each run adds `decode_steps` and `decode_rows` to the header. Their ratio is the mean number of real decode participants per launch, excluding prompt-only launches and graph padding. One MTP participant can produce more than one token. The reported sender size excludes the coroutine frame, so it cannot measure total storage.
+Each run records the number of launches and real input rows before graph padding.
+
+* Divide `decode_rows` by `decode_steps` for the mean number of decode
+  participants per launch. One MTP participant can produce more than one token.
+* Divide `prefill_rows` by `prefill_steps` for the mean number of prompt
+  tokens per prefill launch. A split prompt contributes to several launches.
+  The grader checks the row total against the tokenized inputs.
+
+A mixed launch counts toward both totals. A separate prompt runner counts
+only toward prefill. The reported sender size excludes the coroutine frame,
+so it cannot measure total storage.
 
 Each answer adds `admit_us`, `release_us` and `slot`. Use the maximum release time for the end of device leases. The reported wall time ends at reply completion. The benchmark waits for all leases before starting another run. Batch shapes can affect BF16 choices. Compare task scores and generated token counts alongside timing.
 

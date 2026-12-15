@@ -30,8 +30,15 @@ def leases(meta, rows):
     count = meta["decode_rows"]
     if not 0 <= steps <= count <= steps * len(last) or max(last) <= 0:
         raise ValueError("invalid decode counters")
-    return dict(released_s=max(last) / 1e6, occupied_fraction=occupied / (max(last) * len(last)),
-                decode_rows=count, decode_steps=steps, mean_rows=count / steps if steps else None)
+    usage = dict(released_s=max(last) / 1e6, occupied_fraction=occupied / (max(last) * len(last)),
+                 decode_rows=count, decode_steps=steps, mean_rows=count / steps if steps else None)
+    if "prefill_steps" in meta or "prefill_rows" in meta:
+        steps, count, capacity = meta.get("prefill_steps"), meta.get("prefill_rows"), meta.get("rows")
+        if (any(type(x) is not int for x in (steps, count, capacity)) or
+                not 1 <= steps <= count <= steps * capacity or count < len(rows)):
+            raise ValueError("invalid prefill counters")
+        usage.update(prefill_steps=steps, prefill_rows=count, mean_prefill_rows=count / steps)
+    return usage
 
 
 def records(stream, n, cap):
@@ -69,6 +76,8 @@ def records(stream, n, cap):
             us[i, 1:1+length] = row["at_us"]
         if meta["output_tokens"] != int((ids >= 0).sum()):
             raise ValueError("incorrect output count")
+        if ("prefill_steps" in meta or "prefill_rows" in meta) and "decode_steps" not in meta:
+            raise ValueError("missing decode counters")
         yield meta, ids, us, leases(meta, rows) if "decode_steps" in meta else None
 
 
@@ -86,6 +95,8 @@ def run(args):
     raw = dict(gold=gold)
     with args.input.open() as f:
         for i, (meta, ids, us, usage) in enumerate(records(f, len(prompts), args.max_tokens)):
+            if usage and usage.get("prefill_rows", report["input_tokens"]) != report["input_tokens"]:
+                raise ValueError("prefill count differs from prompt token count")
             if i == 0:
                 report.update({k: meta[k] for k in CONFIG if k in meta})
                 if "draft_vocab" in meta:

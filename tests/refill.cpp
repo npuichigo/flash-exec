@@ -37,6 +37,8 @@ void compare(bool waves) {
         meter.wait();
         assert(started == count && meter.admitted.size() == count);
         assert(meter.steps == 11 && meter.rows == 11);
+        assert(meter.prefill.rows == count);
+        assert(meter.prefill.steps >= (count + 1) / 2 && meter.prefill.steps <= count);
         std::array<bench::Admissions::Clock::time_point, 2> reusable{};
         for (size_t i = 0; i < count; ++i) {
             auto [at, slot, released] = meter.admitted[i];
@@ -46,9 +48,26 @@ void compare(bool waves) {
         }
     }
 }
+void split_prompt() {
+    struct Split : example::CountUp {
+        example::CountUp prompts;
+        Runner* prompt_runner() noexcept override { return &prompts; }
+    } gpu;
+    bench::Admissions meter(gpu, 1, 1);
+    Engine engine(meter, {1, 8, 2}, 100);
+    for (int n : {3, 1}) {
+        meter.begin(1);
+        auto reply = ex::sync_wait(engine.generate({Tokens(n, 17), 1}));
+        assert(reply && std::get<0>(*reply) == Tokens({18}));
+        meter.wait();
+        assert(meter.steps == 0 && meter.rows == 0);
+        assert(meter.prefill.steps == size_t((n + 1) / 2) && meter.prefill.rows == size_t(n));
+    }
+}
 } // namespace
 
 int main() {
     compare(true);
     compare(false);
+    split_prompt();
 }
