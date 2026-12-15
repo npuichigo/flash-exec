@@ -10,6 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 OVERHEAD = "overhead-20261214"
 HOST = "host-20261215"
+HYBRID = "qwen35-20261215"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
@@ -180,8 +181,36 @@ def lookahead():
                    cores=float(r["cpu_cores"]), gap=float(r["mean_itl_p95_ms"]), **scores(r))
 
 
+def hybrid():
+    flags = {suite: outcomes(folder) for suite, folder in (
+        ("engine", HYBRID), ("schedule", HYBRID + "/schedule"), ("ar", HYBRID + "/ar"))}
+    panels = {"original": "Prompt convolution", "parallel": "Prompt convolution",
+              "recheck": "Prompt graphs", "grouped": "Prompt graphs",
+              "reference": "Decode fusion", "fused": "Decode fusion"}
+    for r in rows(HYBRID):
+        suite, case = r["suite"], r["case"]
+        clients, passes = int(r["clients"]), int(r["passes"])
+        tag = f"qwen3.5-0.8b/scale-{clients}/{case}"
+        results = [flags[suite][f"{tag}.{order}", i] for order in "ab" for i in range(passes // 2)]
+        hits = [s.count("+") for s in results]
+        data = dict(mode="hybrid", clients=clients, passes=passes, flags=results,
+                    low=min(hits), high=max(hits), good=float(r["correct_s"]),
+                    tokens=float(r["output_tokens_s"]), first=float(r["first_p95_ms"]),
+                    gap=float(r["gap_p95_ms"]))
+        if suite == "engine" and (case == "fused" or case not in panels):
+            engine = "flash" if case == "fused" else case.partition("-")[0]
+            label = "Flash Exec · K=1" if engine == "flash" else r["label"]
+            yield dict(**data, panel="Engines", label=label, engine=engine)
+        if suite == "engine" and case not in panels:
+            continue
+        panel = panels[case] if suite == "engine" else (
+            "MTP schedule" if suite == "schedule" else "Decode without MTP")
+        yield dict(**data, panel=panel, label=r["label"], engine="flash")
+
+
 def observations():
     yield from overhead()
+    yield from hybrid()
     yield from host()
     yield from serving()
     yield from lookahead()

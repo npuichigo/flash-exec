@@ -16,7 +16,7 @@ class Trials:
         self.flags = outcomes(root, include_times=True)
         self.files = set((root / "reports").rglob("*.json"))
 
-    def series(self, family, clients, variants, check):
+    def series(self, family, clients, variants, check, *, repeats=3):
         suite = f"{family}/scale-{clients}"
         reports = []
         rows = {}
@@ -30,7 +30,7 @@ class Trials:
                 reports.append((name, doc))
                 require(
                     doc["warmup"] == 2
-                    and doc["repeat"] == 3
+                    and doc["repeat"] == repeats
                     and doc["seed"] == 1493
                     and "arrival_rate" not in doc
                     and "policies" not in doc,
