@@ -1,6 +1,7 @@
 # Reproduce the speech comparison
 
-For multiple clients, use the [continuous batching recipe](load.md#reproduce).
+For multiple clients, use the [continuous batching recipe](load.md#reproduce)
+or [repeat the 64-client study](batches.md#reproduce).
 The commands below measure one request at a time.
 
 Run commands from the repository root. The original comparison used
@@ -13,8 +14,8 @@ benchmark client and adapter are also in the source ZIP.
 
 ## Check the published data
 
-Use Python 3.10 or newer. The scripts read only the saved JSONL files
-and the standard library.
+Use Python 3.10 or newer. The scripts read the saved JSONL and CSV
+files using only the standard library.
 
 ```sh
 study=results/speech-20261215
@@ -23,6 +24,9 @@ python "$study/report.py" --decoder --check
 python "$study/figure.py" --check
 python "$study/placement_report.py" --check
 python "$study/waveform.py" --check
+python "$study/load_report.py" --check
+python "$study/high_load.py" --check
+python "$study/load_figure.py" --check
 python tests/test_speech.py
 ```
 

@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="490" height="928" viewBox="0 0 490 928" role="img" aria-labelledby="title desc">
+<title id="title">Qwen3-TTS under load</title>
+<desc id="desc">One H100. Flash Exec CUDA, vLLM-Omni fused with first audio priority and SGLang-Omni CuTeDSL. Left or top shows generated audio seconds per wall second. Right or bottom shows p95 time to gap-free playback in milliseconds.</desc>
+<rect width="490" height="928" rx="18" fill="#0b1c2a"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif">
+<text x="25" y="46" text-anchor="start" fill="#f1f8fc" font-size="29" font-weight="800">Qwen3-TTS under load</text>
+<text x="25" y="76" text-anchor="start" fill="#b1c8d7" font-size="18" font-weight="600">0.6B  ·  One H100  ·  3 × 192 per point</text>
+<g transform="translate(31 112)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<text x="47" y="119" text-anchor="start" fill="#62f1c5" font-size="18" font-weight="700">Flash Exec</text>
+<text x="47" y="141" text-anchor="start" fill="#62f1c5" font-size="16" font-weight="600">CUDA</text>
+<g transform="translate(171 112)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<text x="187" y="119" text-anchor="start" fill="#83c5ff" font-size="18" font-weight="700">vLLM-Omni</text>
+<text x="187" y="141" text-anchor="start" fill="#83c5ff" font-size="16" font-weight="600">priority</text>
+<g transform="translate(315 112)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<text x="331" y="119" text-anchor="start" fill="#ffd184" font-size="18" font-weight="700">SGLang-Omni</text>
+<text x="331" y="141" text-anchor="start" fill="#ffd184" font-size="16" font-weight="600">CuTeDSL</text>
+<text x="25" y="191" text-anchor="start" fill="#f1f8fc" font-size="22" font-weight="800">Audio seconds / second</text>
+<text x="465" y="191" text-anchor="end" fill="#b1c8d7" font-size="17" font-weight="600">Higher is better</text>
+<text x="57" y="451" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">0</text>
+<path d="M69 445.0H397" fill="none" stroke="#577486" stroke-width="1"/>
+<text x="57" y="394.75" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">140</text>
+<path d="M69 388.75H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="57" y="338.5" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">280</text>
+<path d="M69 332.5H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="57" y="282.25" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">420</text>
+<path d="M69 276.25H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="57" y="226" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">560</text>
+<path d="M69 220.0H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="69" y="472" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">8</text>
+<text x="115.86" y="472" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">16</text>
+<text x="209.57" y="472" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">32</text>
+<text x="303.29" y="472" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">48</text>
+<text x="397" y="472" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">64</text>
+<path d="M69 402.8 L115.86 388.28 L209.57 369.19 L303.29 361.06 L397 353.83" fill="none" stroke="#ffd184" stroke-width="3"/>
+<g transform="translate(69 402.8)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(115.86 388.28)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(209.57 369.19)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(303.29 361.06)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(397 353.83)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<text x="409" y="359.83" text-anchor="start" fill="#ffd184" font-size="19" font-weight="800">226.9</text>
+<path d="M69 387.68 L115.86 347.08 L209.57 298.72 L303.29 268 L397 250.46" fill="none" stroke="#83c5ff" stroke-width="3"/>
+<g transform="translate(69 387.68)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(115.86 347.08)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(209.57 298.72)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(303.29 268)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(397 250.46)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<path d="M401 250.46l10 -13" fill="none" stroke="#83c5ff" stroke-width="1.7"/>
+<text x="415" y="243.46" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">484.2</text>
+<path d="M69 395.21 L115.86 358.46 L209.57 302.49 L303.29 261.84 L397 251.05" fill="none" stroke="#62f1c5" stroke-width="3"/>
+<g transform="translate(69 395.21)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(115.86 358.46)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(209.57 302.49)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(303.29 261.84)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(397 251.05)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<path d="M401 251.05l10 13" fill="none" stroke="#62f1c5" stroke-width="1.7"/>
+<text x="415" y="270.05" text-anchor="start" fill="#62f1c5" font-size="19" font-weight="800">482.7</text>
+<text x="233" y="501" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">Concurrent clients</text>
+<text x="25" y="546" text-anchor="start" fill="#f1f8fc" font-size="22" font-weight="800">Gap-free start · p95 ms</text>
+<text x="465" y="546" text-anchor="end" fill="#b1c8d7" font-size="17" font-weight="600">Lower is better</text>
+<text x="57" y="806" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">0</text>
+<path d="M69 800.0H397" fill="none" stroke="#577486" stroke-width="1"/>
+<text x="57" y="749.75" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">100</text>
+<path d="M69 743.75H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="57" y="693.5" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">200</text>
+<path d="M69 687.5H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="57" y="637.25" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">300</text>
+<path d="M69 631.25H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="57" y="581" text-anchor="end" fill="#b1c8d7" font-size="16" font-weight="600">400</text>
+<path d="M69 575.0H397" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="69" y="827" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">8</text>
+<text x="115.86" y="827" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">16</text>
+<text x="209.57" y="827" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">32</text>
+<text x="303.29" y="827" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">48</text>
+<text x="397" y="827" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">64</text>
+<path d="M69 771.64 L115.86 753.11 L209.57 689.79 L303.29 640.44 L397 592.21" fill="none" stroke="#ffd184" stroke-width="3"/>
+<g transform="translate(69 771.64)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(115.86 753.11)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(209.57 689.79)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(303.29 640.44)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<g transform="translate(397 592.21)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<text x="409" y="598.21" text-anchor="start" fill="#ffd184" font-size="19" font-weight="800">369.4</text>
+<path d="M69 770.71 L115.86 755.69 L209.57 737.33 L303.29 708.08 L397 707.87" fill="none" stroke="#83c5ff" stroke-width="3"/>
+<g transform="translate(69 770.71)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(115.86 755.69)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(209.57 737.33)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(303.29 708.08)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<g transform="translate(397 707.87)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<text x="409" y="713.87" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">163.8</text>
+<path d="M69 791.5 L115.86 790.63 L209.57 789.38 L303.29 787.68 L397 785.42" fill="none" stroke="#62f1c5" stroke-width="3"/>
+<g transform="translate(69 791.5)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(115.86 790.63)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(209.57 789.38)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(303.29 787.68)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<g transform="translate(397 785.42)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<text x="409" y="791.42" text-anchor="start" fill="#62f1c5" font-size="19" font-weight="800">25.9</text>
+<text x="233" y="856" text-anchor="middle" fill="#b1c8d7" font-size="17" font-weight="600">Concurrent clients</text>
+<path d="M25 883H465" fill="none" stroke="#284153" stroke-width="1"/>
+<text x="25" y="911" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Completed out of 2880</text>
+<g transform="translate(239 905)" fill="#62f1c5" stroke="#0b1c2a" stroke-width="1.4"><circle r="5.4"/></g>
+<text x="252" y="911" text-anchor="start" fill="#62f1c5" font-size="18" font-weight="700">2862</text>
+<g transform="translate(323 905)" fill="#83c5ff" stroke="#0b1c2a" stroke-width="1.4"><rect x="-5" y="-5" width="10" height="10" rx="1"/></g>
+<text x="336" y="911" text-anchor="start" fill="#83c5ff" font-size="18" font-weight="700">2880</text>
+<g transform="translate(407 905)" fill="#ffd184" stroke="#0b1c2a" stroke-width="1.4"><path d="M0 -7 7 0 0 7 -7 0Z"/></g>
+<text x="420" y="911" text-anchor="start" fill="#ffd184" font-size="18" font-weight="700">2880</text>
+</g>
+</svg>

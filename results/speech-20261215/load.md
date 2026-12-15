@@ -10,6 +10,10 @@ loopback HTTP connections and submitted prompts independently.
 
 ## Text to speech
 
+The [follow-up study](batches.md) repeats the comparison up to 64
+clients with a newer native CUDA build. The measurements below retain
+the original kernels and shorter workload.
+
 Each point covers 96 attempts with Qwen3-TTS-12Hz-0.6B-CustomVoice.
 Clients start 5 ms apart. Each client submits its next prompt as soon
 as its current request ends. Every level has 32 requests apiece for

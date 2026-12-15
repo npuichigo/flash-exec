@@ -138,6 +138,9 @@ reach B's position.
 Try [staggered clients](../benchmarks/speech/README.md#continuous-arrivals)
 or [read the H100 results](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md#how-many-slots)
 to see how latency changes as the number of clients exceeds the slot count.
+The [64-client study](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/batches.md)
+reports both active batch sizes and when listeners could play each reply
+without running out of audio.
 
 Choose when to start the codec for each request. For example, a file
 writer can wait until the Talker reaches EOS while a listener receives

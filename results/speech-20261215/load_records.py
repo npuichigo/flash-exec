@@ -45,22 +45,24 @@ FIELDS = (
 
 def levels(rows, omni, *, control=False, clients=None, attempts=None):
     """Check coverage, closed-loop ordering and the measured intervals."""
-    expected = clients or (SCHEDULE_LEVELS if control else (OMNI_LEVELS if omni else TTS_LEVELS))
+    expected = clients or (
+        SCHEDULE_LEVELS if control else (OMNI_LEVELS if omni else TTS_LEVELS)
+    )
     measured = []
     size = attempts or (24 if omni else 96)
-    for clients, group in groupby(rows, key=lambda r: r["clients"]):
-        if not expected or expected[0] != clients:
-            raise ValueError(f"unexpected load level {clients}")
+    for count, group in groupby(rows, key=lambda r: r["clients"]):
+        if not expected or expected[0] != count:
+            raise ValueError(f"unexpected load level {count}")
         expected = expected[1:]
         group = list(group)
         if [r["index"] for r in group] != list(range(size)):
-            raise ValueError(f"expected {size} ordered requests at {clients} clients")
-        available = [0] * clients
+            raise ValueError(f"expected {size} ordered requests at {count} clients")
+        available = [0] * count
         for r in group:
             i, client = r["index"], r["client"]
             if (
-                not 0 <= client < clients
-                or (i < clients and client != i)
+                not 0 <= client < count
+                or (i < count and client != i)
                 or not math.isfinite(r["start_ms"])
                 or not math.isfinite(r["wall_ms"])
                 or r["start_ms"] + 0.000002 < available[client]
@@ -82,7 +84,7 @@ def levels(rows, omni, *, control=False, clients=None, attempts=None):
                 raise ValueError(f"unexpected text reply at {r['id']}")
             verify_timing(r)
         measured.extend(group)
-        yield clients, group
+        yield count, group
     if expected:
         raise ValueError(f"missing levels {expected}")
     if errors := reply_errors(measured):
@@ -161,7 +163,7 @@ def write_csv(target, records):
 
 def pack(source, target, omni, vllm, control=None, *, clients=None, attempts=None):
     rows = []
-    plan = dict(control=bool(control), clients=clients, attempts=attempts)
+    plan = {"control": bool(control), "clients": clients, "attempts": attempts}
     for _, group in levels(log_rows(source, omni, vllm, control), omni, **plan):
         for r in group:
             out = {k: r.get(k, "") for k in FIELDS}
@@ -291,8 +293,13 @@ def main():
     if a.attempts is not None and a.attempts < 1:
         p.error("--attempts must be positive")
     groups = pack(
-        a.run / "checked.jsonl", a.target, a.omni, a.vllm, a.control,
-        clients=a.clients, attempts=a.attempts,
+        a.run / "checked.jsonl",
+        a.target,
+        a.omni,
+        a.vllm,
+        a.control,
+        clients=a.clients,
+        attempts=a.attempts,
     )
     if a.server:
         path = a.target.with_name(a.target.stem + "-batches.csv")
