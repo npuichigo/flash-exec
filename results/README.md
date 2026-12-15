@@ -17,6 +17,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [Which thread spends the CPU time?](frames-20261215/threads/README.md) | Qwen3-0.6B with 64 clients, 192 passes | Worker, streaming client and process CPU clocks with 2 and 12 allowed cores |
 | [What does the sender window cost?](frames-20261215/README.md) | Qwen3-0.6B with 64 clients, 576 passes | Two frame windows, sender operations, poll intervals, copy streams and graph replay |
 | [When does splitting a page help?](slices-20261215/README.md) | Qwen3-0.6B and 1.7B at 1–64 clients | Two decode paths, vLLM and SGLang across five shapes, plus natural stops |
 | [When should we plan the next batch?](planning-20261215/README.md) | Three Qwen3 sizes with continuous and timed requests | 427,356 first-token times, frame depth, planning time, worker waits and peer engines |

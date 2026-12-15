@@ -10,7 +10,7 @@ wall time per token by less than 0.6% in all 12 configurations.
 **CPU cost varied more.** With a 50 µs wait, two frames and a copy
 stream, the sender window used 7.79 CPU µs/token versus 6.92 for the FIFO.
 
-[All measurements](summary.csv) · [Paired changes](contrasts.csv) · [Process order and reproduction](reproduce.md) · [Question grades](outcomes.tsv) · [Interactive viewer](../README.md#explore-the-data-offline)
+[Per-thread repeat](threads/README.md) · [All measurements](summary.csv) · [Paired changes](contrasts.csv) · [Process order and reproduction](reproduce.md) · [Question grades](outcomes.tsv) · [Interactive viewer](../README.md#explore-the-data-offline)
 
 ## Two independent uses of senders
 
@@ -89,6 +89,14 @@ These readings include every thread in the local client process.
 They cannot attribute the CPU difference to the frame operations
 alone. The measured cost also includes waking, polling, receiving
 tokens and scheduling the next client requests.
+
+A [second experiment](threads/README.md) repeated the comparison with
+separate worker and client clocks. At 12 cores and 50 µs the sender
+worker used 2.71 CPU µs/token versus 2.59 for FIFO, while the client
+used 4.30 versus 4.57. The total process increase did not repeat.
+With affinity restricted to two cores the worker used 2.57 versus
+2.58. Treat the first experiment’s CPU difference as a finding about
+that run.
 
 ## Scope
 
