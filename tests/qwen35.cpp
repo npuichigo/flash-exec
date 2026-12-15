@@ -71,6 +71,26 @@ void split_prompts(Runner& prompt) {
     }
 }
 
+// Three 26-token prompts would round up to 80 rows. Cap the workspace
+// at 79 and vary the real length under one graph across slot reuse.
+void padded_prompts(const char* path) {
+    Limits limits{3, 64, 79};
+    auto engine = qwen35::load(path, limits);
+    for (int rep = 0; rep < 4; ++rep) {
+        auto question = capital(9338);
+        if (rep % 2) question.insert(question.begin() + 3, 220); // leading space
+        auto batch =
+            ex::when_all(engine.generate({question, 8, eos}), engine.generate({capital(9564), 8, eos}),
+                         engine.generate({capital(32208), 8, eos}));
+        auto result = ex::sync_wait(ex::starts_on(engine.get_scheduler(), std::move(batch)));
+        assert(result);
+        auto& [paris, city, lisbon] = *result;
+        assert(paris == (Tokens{57590, eos}));
+        assert(city == (Tokens{91149, eos}));
+        assert(lisbon == (Tokens{43, 284, 5782, eos}));
+    }
+}
+
 void mixed(const char* path) {
     Limits limits{3, 192, 11};
     // The shortlist contains digits, commas and spaces but excludes EOS.
@@ -116,6 +136,7 @@ void mixed(const char* path) {
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     mixed(argv[1]);
+    padded_prompts(argv[1]);
     Limits limits{3, 64, 96};
     auto model = qwen35::make_runner(argv[1], limits, {.mtp = false});
     split_prompts(*model->prompt_runner());

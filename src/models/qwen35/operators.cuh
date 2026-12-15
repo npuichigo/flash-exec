@@ -137,7 +137,9 @@ __global__ void draft_features(Meta x, Row* draft_rows, const B* all, const B* c
         } else {
             r = x.rows[i];
             bool last = (i + 1 == n || x.rows[i + 1].slot != r.slot);
-            if (!last)
+            if (r.position < 0)
+                next = 0; // A padding row has no slot or next token.
+            else if (!last)
                 next = x.rows[i + 1].token;
             else {
                 Cursor c = x.state[r.slot];
