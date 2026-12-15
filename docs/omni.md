@@ -109,7 +109,7 @@ so the renderer projects speech codes and speaker features once per
 window. Both terms use FP32. The change in summation order can cause
 small differences in the waveform.
 
-**A window is still interruptible.** Token2Wav runs nine diffusion
+**By default a window is interruptible.** Token2Wav runs nine diffusion
 steps per window. Repeatedly launching the same busy graph can hold
 the submitting thread inside the CUDA driver. The renderer awaits
 one step at a time. The Talker can keep producing codes, and an error
@@ -124,6 +124,47 @@ for (int i = 0; i < steps; ++i) {
     if (step.end) sink_.audio(window, samples);
 }
 ```
+
+### Put an entire window in one graph
+
+Keep the same sender pipeline and choose the size of the work that
+`renderer_.step()` submits. Pass `--diffusion` on the command line
+or set `model.capture(inputs, diffusion="conditional")` in Python.
+
+| Mode | CUDA work per window | Where stop takes effect |
+| --- | --- | --- |
+| `step` (default) | Setup, nine step replays, then the vocoder | The coroutine checks between submissions |
+| `window` | One graph with nine copies of the step and the vocoder | After the whole graph finishes |
+| `conditional` | One graph with a loop and a guarded vocoder | The GPU checks after each step |
+
+The default driver build supports `step` and `window`. For
+`conditional`, build with NVCC and CUDA 12.8 or newer. Adjust the
+architecture for your GPU. Here is the H100 build.
+
+```sh
+cmake -S . -B build/voice-loop -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BUILD_QWEN=OFF -DFLASH_EXEC_BUILD_OMNI=ON \
+  -DFLASH_EXEC_BACKEND=cuda -DCMAKE_CUDA_ARCHITECTURES=90
+cmake --build build/voice-loop --target flash_omni -j4
+export PYTHONPATH="$PWD/build/voice-loop"
+python -m qwen25_omni --text 'What is the capital of France?' \
+  --diffusion conditional --output build/loop.wav
+```
+
+When a sibling fails, `when_all` requests stop. A callback registered
+on the renderer's stop token writes a flag in pinned memory even while
+the coroutine is suspended. In the [conditional graph](../src/models/qwen25_omni/conditional.cu),
+the last kernel of each iteration reads the flag with a system-scope
+atomic load. It decides whether to run another RK4 step and whether
+to enable the vocoder and PCM write. A late stop can still arrive
+after the final check. The host awaits completion and checks the token
+again before calling the client. Audio already delivered stays delivered.
+
+Use `session.run(on_text, on_audio, speech_budget=50)` to limit just one
+request to 50 Talker steps including EOS. Exhausting the budget raises
+`RuntimeError` after the streams drain. The next call starts with fresh
+loop conditions and the captured limit unless you pass another budget.
+[Compare all three modes on the same question](https://github.com/npuichigo/flash-exec/tree/main/results/omni-graphs-20261215).
 
 ### Choose where to wait
 
@@ -206,7 +247,10 @@ The [CPU test](../tests/omni.cpp) exercises stage order, partial and
 exact tails, disconnects and failures without CUDA. The optional
 [checkpoint test](../tests/omni_gpu.py) changes image color, feeds
 the spoken answer back through the audio encoder and reuses the
-session after a consumer disconnects.
+session after a consumer disconnects. It also interrupts a window
+and checks the next spoken answer for every compiled diffusion mode.
+For the conditional test use the `build/voice-loop` directory above
+in all three test commands.
 
 This path serves one request at a time per session. It uses greedy
 BF16 text decoding, seeded speech sampling and FP32 Token2Wav.

@@ -4,13 +4,13 @@ import torch
 from transformers import StaticCache
 
 
-def capture(fn, reset=None):
+def capture(fn, reset=None, *, keep=False):
     # Warm up attention, allocators and library workspaces on the replay stream.
     for _ in range(2):
         if reset is not None:
             reset()
         fn()
-    graph = torch.cuda.CUDAGraph()
+    graph = torch.cuda.CUDAGraph(keep_graph=keep)
     with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
         fn()
     return graph

@@ -2,6 +2,7 @@
 
 import torch
 
+from .conditional import Conditional
 from .conditioning import Velocity
 from .decoder import capture
 
@@ -14,16 +15,19 @@ class Waveform:
         dit = token2wav.code2wav_dit_model
         self.vocoder = token2wav.code2wav_bigvgan_model
         self.codes = codes
-        self.host_range = torch.tensor([0, 1], dtype=torch.long, pin_memory=True)
+        # The third word is a mapped stop flag. Never snapshot it with
+        # the range, it may change while diffusion is running.
+        self.control = torch.tensor([0, 1, 0], dtype=torch.long, pin_memory=True)
+        self.host_range = self.control[:2]
         self.span = self.host_range.to(codes.device)
         self.indices = torch.arange(size, device=codes.device)
         self.window = codes.new_zeros((1, size))
         frames = size * dit.repeats
         self.state = torch.zeros((1, frames, dit.mel_dim), device=codes.device)
         noise_shape = (max(size, codes.numel()), dit.repeats, dit.mel_dim)
-        self.noise = torch.randn(
-            noise_shape, generator=torch.Generator().manual_seed(seed)
-        ).to(codes.device)
+        self.noise = torch.randn(noise_shape, generator=torch.Generator().manual_seed(seed)).to(
+            codes.device
+        )
         self.index = codes.new_zeros(1)
         t = torch.linspace(0, 1, self.steps + 1, device=codes.device)
         self.time = t - (torch.cos(torch.pi / 2 * t) - 1 + t)
@@ -67,10 +71,30 @@ class Waveform:
             blocks = range(i * count, (i + 1) * count)
             x = sum(net.resblocks[j](x) for j in blocks) / count
         wave = net.conv_post(net.activation_post(x)).clamp(-1, 1)
-        self.pcm.copy_(wave.view(-1), non_blocking=True)
+        if self.conditional:
+            # The IF branch publishes directly into the mapped PCM buffer.
+            self.device_pcm = wave.view(-1)
+        else:
+            self.pcm.copy_(wave.view(-1), non_blocking=True)
 
-    def capture(self):
+    def render(self):
+        self.begin()
+        for _ in range(self.steps):
+            self.advance()
+        self.finish()
+
+    def capture(self, diffusion):
         self.codes.zero_()
-        self.start = capture(self.begin)
-        self.step = capture(self.advance)
-        self.end = capture(self.finish)
+        self.conditional = diffusion == "conditional"
+        self.start = self.end = None
+        if self.conditional:
+            parts = tuple(
+                capture(fn, keep=True) for fn in (self.begin, self.advance, self.finish)
+            )
+            self.step = Conditional(self, parts)
+        elif diffusion == "window":
+            self.step = capture(self.render)
+        else:
+            self.start = capture(self.begin)
+            self.step = capture(self.advance)
+            self.end = capture(self.finish)

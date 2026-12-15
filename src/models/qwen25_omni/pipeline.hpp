@@ -34,7 +34,7 @@ struct Denoise {
 template <class Decoder, class Renderer, class Sink> class Pipeline {
     Limits limits_;
     FrameQueue<Decoder, int, int> thinker_, talker_;
-    const Renderer& waveform_;
+    Renderer& waveform_;
     FrameQueue<Renderer, Denoise, std::span<float>> renderer_;
     Milestones features_, codes_;
     Sink& sink_;
@@ -79,6 +79,10 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
 
     ex::task<void> render() {
         auto stop = co_await ex::read_env(ex::get_stop_token);
+        // A conditional graph can observe stop while this task is suspended.
+        // Keep the registration alive until the last launch has retired.
+        auto cancel = [this]() noexcept { waveform_.cancel(); };
+        ex::stop_callback_for_t<decltype(stop), decltype(cancel)> forward(stop, cancel);
         int first = 0;
         for (;;) {
             // A short first window gets playback started. Larger subsequent
@@ -94,9 +98,8 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
             if (final) begin = std::max(0, count - width);
             int end = final ? count : begin + width;
             Window window{begin, end, first, final ? end : end - context, final};
-            // Repeatedly submitting a busy graph executable can block the
-            // progress thread inside the driver. Keep one diffusion step
-            // in flight and check for cancellation between steps.
+            // Await one submission at a time. This can be one RK4 step
+            // or a graph that runs the whole window on the device.
             const int steps = waveform_.steps(window);
             for (int i = 0; i < steps; ++i) {
                 Denoise step{window, i == 0, i + 1 == steps};
