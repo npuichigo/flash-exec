@@ -36,6 +36,10 @@ button:hover, select:hover {border-color: var(--mint)}
 button:focus-visible, select:focus-visible, [tabindex]:focus-visible {outline: 2px solid var(--amber); outline-offset: 3px}
 #filters {display: flex; gap: .68rem; flex-wrap: wrap; margin: 1.3rem 0}
 #filters label {flex: 1 1 155px}
+#percentiles:not([hidden]) {display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-bottom: 1.4rem}
+#percentiles label {flex: 1 1 180px; min-width: 0}
+#percentiles input {display: block; margin: .65rem 0; width: 100%; cursor: pointer; accent-color: var(--mint)}
+#percentiles output {color: var(--mint); font-variant-numeric: tabular-nums}
 #filters label:last-child {flex-grow: 1.5; flex-basis: 245px}
 .card {border: 1px solid var(--line); border-radius: 16px; padding: clamp(15px, 2.8vw, 28px); background: var(--panel)}
 .chart-head {padding-bottom: .7rem}
@@ -113,6 +117,12 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
   <p id="intro"></p>
   <div id="filters"></div>
   <div class="card" aria-live="polite">
+    <div id="percentiles" hidden>
+      <label>Request times<select id="population"></select></label>
+      <label>Percentile <output for="percent" id="level"></output>
+        <input id="percent" type="range" min="50" max="100" step=".1" value="95">
+      </label>
+    </div>
     <div class="chart-head"><h2 id="heading"></h2><span class="direction" id="direction"></span></div>
     <div id="plot"></div>
     <p id="key" hidden></p>
@@ -149,6 +159,9 @@ const studies = {
   tuned: ["GSM8K", ["model","panel"], ["good","tokens","first","last"],
     "64 clients stream token IDs. Each pass covers 1,319 questions with greedy decoding and a 512-token cap. Three engine orders ran on each of two cards in one host, one GPU per run.",
     "The pooled rate sums answers and time across runs. Select a single card to see how sensitive the result was to host conditions. The graph settings were selected for each engine and model."],
+  planning: ["First token", ["model","load","wait"], ["point","last","gap","good","tokens","cpu","cores"],
+    "One frame waits for readback. With two frames, Flash Exec can plan immediately or with six layers left. The wait after a missed check changes only Flash Exec. The same peer results appear at each wait.",
+    "Each bar uses the median of six per-pass percentiles."],
   hybrid: ["Qwen3.5", ["panel","clients"], ["good","tokens","first","gap"],
     "Qwen3.5-0.8B on all 1,319 GSM8K questions. Each client takes a new prompt as soon as its previous reply finishes. Both process orders use the same 512-token cap.",
     "Compare configurations within a panel at one load. The schedule and autoregressive controls ran on separate H100s."],
@@ -192,13 +205,14 @@ const studies = {
     "Qwen3-0.6B with a native C++ client. With two frames the GPU can start the next step while the CPU waits for the sampled IDs. Compare one and two frames at the same wait after a missed poll.",
     "Active polling yields between checks. An arrival or stop can end a timed wait early. Mean CPU cores include runtime helpers. The two experiments used different cards. Compare rows within one panel."],
   worker: ["Worker CPU", ["model","clients"], ["cores","good","first","last","tokens"],
-    "This earlier build compares active polling with an interruptible 50 µs wait after a missed poll. Qwen3.5 uses one draft token. For Qwen3 on the current build, choose Lookahead.",
+    "This earlier build compares active polling with an interruptible 50 µs wait after a missed poll. Qwen3.5 uses one draft token. Choose First token for the Qwen3 planning comparison.",
     "Mean cores are total process CPU seconds divided by wall seconds. They include helper threads. The operating system may wake a thread late."],
   joint: ["Qwen + DiT", ["inputs","schedule"], ["total","start","gap"],
     "Generate 128 tokens for each of eight Qwen3-0.6B requests while producing one image with 25 DiT steps. Compare ordinary streams, two full-device green contexts and two fixed SM splits.",
     "A split lists text SMs first. Live cases admit requests through the engine. The static schedules know both output lengths in advance. Device loops require distinct green contexts here."]
 }
 const metrics = {
+  point: ["First token (ms)",2], cpu: ["CPU µs / output token",2],
   good: ["Correct answers/s",2], tokens:["Output tokens/s",0], first:["First token p95 (ms)",2],
   last:["Response p95 (ms)",2], queue:["Before dispatch p95 (ms)",2],
   after:["After dispatch p95 (ms)",2], wall:["ms / 64 tokens",3],
@@ -207,7 +221,7 @@ const metrics = {
   cores:["Mean CPU cores",3], batch:["Batch time (ms)",2], total:["Both done (ms)",2],
   start:["First tokens (ms)",2], gap:["Token gap p95 (ms)",2]
 }
-const fields = {model:"Model", clients:"Clients", shape:"Input × output", rate:"Requests/s",
+const fields = {model:"Model", load:"Load", wait:"Flash Exec wait", clients:"Clients", shape:"Input × output", rate:"Requests/s",
                 device:"H100 runs",metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule", panel:"Comparison"}
 const colors = {flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
                 plain:"#92b7ff", "0":"#cbabff", h48:"#ffbc7a", h56:"#70ffd1"}
@@ -238,14 +252,66 @@ function choose(mode) {
   $("filters").replaceChildren()
   refresh()
 }
+function quantile(sorted, percent) {
+  const offset = (sorted.length-1)*percent/100, index = Math.floor(offset)
+  return sorted[index] + (offset-index)*(sorted[Math.ceil(offset)]-sorted[index])
+}
+function distribution() {
+  const timed = selected[0].dispatch !== null
+  const groups = timed
+    ? {all:"Scheduled to first token", dispatch:"Scheduled to dispatch", service:"Dispatch to first token"}
+    : {all:"All 1,319 requests", initial:"Initial 64 requests", refill:"Remaining 1,255 requests"}
+  const pick = $("population"), slider = $("percent")
+  const previous = pick.value
+  pick.replaceChildren(...Object.entries(groups).map(([k,v]) => new Option(v,k)))
+  if (groups[previous]) pick.value = previous
+  let samples
+  function measure() {
+    const p = Number(slider.value)
+    $("level").value = "p"+p
+    const name = {dispatch:"Dispatch",service:"After dispatch",initial:"Initial",refill:"Refill"}
+    metrics.point[0] = (name[pick.value] || "First token")+" p"+p+" (ms)"
+    samples.forEach((runs,i) => {
+      const times = runs.map(values => quantile(values,p)).sort((a,b) => a-b)
+      selected[i].point = quantile(times,50)/1000
+    })
+  }
+  function collect() {
+    samples = selected.map(row => row.clocks.map((times,pass) => {
+      let values
+      switch (pick.value) {
+        case "initial": values = times.slice(0,64); break
+        case "refill": values = times.slice(64); break
+        case "service": values = times.map((v,i) => v-row.dispatch[pass][i]); break
+        case "dispatch": values = row.dispatch[pass].slice(); break
+        default: values = times.slice()
+      }
+      return values.sort((a,b) => a-b)
+    }))
+    measure()
+  }
+  collect()
+  pick.onchange = () => { collect(); draw(studies.planning[2],true) }
+  slider.oninput = () => { measure(); draw(studies.planning[2],true) }
+  if (active.metric !== "point") {
+    $("caption").textContent = "All outputs and CPU work cover the full pass. Timings use the median of six per-pass percentiles. The first column retains the selected first-token breakdown."
+    return
+  }
+  $("caption").textContent = (timed
+    ? "Scheduled time includes the wait for one of 64 client permits. After dispatch subtracts each request’s own delay."
+    : "The first 64 prompts account for 4.85% of the pass. Move past p95 to see how the initial burst changes the tail.")+
+    " "+studies.planning[4]
+}
 function refresh(changed) {
   const [label, dimensions, measures, about, caption] = studies[active.mode]
   $("intro").textContent = about
   $("caption").textContent = caption
   selected = rows.filter(r => r.mode === active.mode)
+  $("percentiles").hidden = active.mode !== "planning" || active.metric !== "point"
+  metrics.point[0] = "First token distribution"
   $("filters").replaceChildren()
   for (const field of [...dimensions, "metric"]) {
-    const values = field === "metric" ? measures : [...new Set(selected.map(r => r[field]))]
+    const values = field === "metric" ? measures : [...new Set(selected.map(r => r[field]).filter(v => v !== null))]
     if (["clients","rate"].includes(field)) values.sort((a,b) => a-b)
     if (!values.includes(active[field])) active[field] = values[0]
     const options = values.map(v => [v,field === "metric" ? metrics[v][0] : v])
@@ -254,7 +320,7 @@ function refresh(changed) {
       refresh(field)
     })
     select.id = field
-    if (field !== "metric") selected = selected.filter(r => r[field] === active[field])
+    if (field !== "metric") selected = selected.filter(r => r[field] === active[field] || (field === "wait" && r.wait === null))
   }
   if (changed) $(changed).focus({preventScroll:true})
   if (active.mode === "arrivals" && active.panel === "Client limit") {
@@ -299,17 +365,18 @@ function refresh(changed) {
   selected.sort((a,b) => {
     const order = ["flash","vllm","sglang","nano","mini","plain","0","h48","h56"]
     const rank = order.indexOf(a.engine) - order.indexOf(b.engine)
-    if (["activity","hybrid","hybridload"].includes(active.mode)) return rank
+    if (["activity","hybrid","hybridload","planning"].includes(active.mode)) return rank
     if (active.mode === "lookahead") return a.us - b.us || a.depth - b.depth
     return rank || a.label.localeCompare(b.label,"en",{numeric:true})
   })
+  if (active.mode === "planning") distribution()
   draw(measures)
 }
 function format(v, k) {
   const digits = metrics[k][1]
   return v.toLocaleString("en-US", {minimumFractionDigits:digits,maximumFractionDigits:digits})
 }
-function draw(measures) {
+function draw(measures, preserveChoices=false) {
   const k = active.metric
   const data = selected[0]
   const lower = !["good","tokens"].includes(k)
@@ -363,10 +430,12 @@ function draw(measures) {
   }
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
   $("detail").textContent = lines.join(" ")
+  if (preserveChoices) return
   const paths = {host:"host-20261215",fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",
                  lookahead:"async-20261214/lookahead",joint:"async-20261214/diffusion"}
   const study = ["tuned","activity","arrivals"].includes(active.mode) ? "overhead-20261214" : paths[active.mode]
   $("source").textContent = "Source · results/" + (data.source || study || "serving-20261214") + "/summary.csv"
+  if (active.mode === "planning") $("source").textContent += " and outcomes.tsv"
   $("agreement").hidden = !data.flags
   if (data.flags) {
     const options = selected.map((r,i) => [i,r.label])

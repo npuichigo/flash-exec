@@ -1,0 +1,140 @@
+{
+  "engine": "sglang",
+  "model": "Qwen3-1.7B",
+  "dtype": "bfloat16",
+  "slots": 128,
+  "thinking": false,
+  "sampling": {},
+  "seed": 1493,
+  "stream_interval": 1,
+  "clients": 64,
+  "context": 2048,
+  "rows": 8192,
+  "temperature": 0,
+  "prefix_cache": false,
+  "max_tokens": 512,
+  "stop_ids": [
+    151645,
+    151643
+  ],
+  "depth": 2,
+  "warmup": 2,
+  "warmup_questions": 1319,
+  "repeat": 3,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "instruction": "Solve this math word problem. Show your reasoning briefly. End with a line of the form #### <number>, with only your numeric answer after ####.",
+  "workload_sha256": "e0df94ac719c0dc40df6165302fb89210b8fc425d4c4d732857daec40b525704",
+  "input_tokens": 137582,
+  "runs": [
+    {
+      "seconds": 15.827856113,
+      "requests": 1319,
+      "strict_hits": 927,
+      "last_number_hits": 1038,
+      "strict_answers": 1127,
+      "stopped": 1309,
+      "output_tokens": 202830,
+      "output_tokens_s": 12814.748791746235,
+      "questions_s": 83.33409089539656,
+      "correct_s": 58.56762870358803,
+      "itl_p95_ms": 4.033,
+      "latency_p95_ms": 937.4838,
+      "completion_sha256": "7fd580ef3181ae35d6d3cd19fb2535065765f4b03d3a5bac2e315b30a14d18cf",
+      "dispatch_p95_ms": 1.0771,
+      "post_dispatch_ttft_p95_ms": 11.219599999999998,
+      "ttft_p50_ms": 9.553,
+      "ttft_p90_ms": 11.460600000000001,
+      "ttft_p95_ms": 12.187599999999998,
+      "ttft_p99_ms": 30.047759999999997
+    },
+    {
+      "seconds": 15.448469318,
+      "requests": 1319,
+      "strict_hits": 932,
+      "last_number_hits": 1043,
+      "strict_answers": 1131,
+      "stopped": 1309,
+      "output_tokens": 202714,
+      "output_tokens_s": 13121.947283398811,
+      "questions_s": 85.38062722260442,
+      "correct_s": 60.329601646298194,
+      "itl_p95_ms": 4.033,
+      "latency_p95_ms": 950.6249999999999,
+      "completion_sha256": "fe1e179b5dba043521cf2bd6683f05c59f040baa4736f3dc79e8c1b340941400",
+      "dispatch_p95_ms": 1.0741999999999998,
+      "post_dispatch_ttft_p95_ms": 11.1432,
+      "ttft_p50_ms": 9.813,
+      "ttft_p90_ms": 11.4664,
+      "ttft_p95_ms": 11.994699999999998,
+      "ttft_p99_ms": 20.092219999999994
+    },
+    {
+      "seconds": 15.793497743,
+      "requests": 1319,
+      "strict_hits": 927,
+      "last_number_hits": 1040,
+      "strict_answers": 1129,
+      "stopped": 1309,
+      "output_tokens": 202880,
+      "output_tokens_s": 12845.792825716555,
+      "questions_s": 83.51538218217733,
+      "correct_s": 58.69504115457042,
+      "itl_p95_ms": 4.087,
+      "latency_p95_ms": 946.3686999999999,
+      "completion_sha256": "ae6dff9fe12fb79011a37e21122d251623a1160173e8ff99f7b4cfd0fb6836a5",
+      "dispatch_p95_ms": 1.1182999999999996,
+      "post_dispatch_ttft_p95_ms": 11.332199999999998,
+      "ttft_p50_ms": 9.869,
+      "ttft_p90_ms": 11.691600000000001,
+      "ttft_p95_ms": 12.3707,
+      "ttft_p99_ms": 32.62233999999979
+    }
+  ],
+  "graph_options": {
+    "enable_mixed_chunk": true,
+    "cuda_graph_config": {
+      "prefill": {
+        "backend": "full",
+        "full_prefill_max_req": 64
+      }
+    }
+  },
+  "version": "1.0.0",
+  "policies": [
+    "arrivals",
+    "arrivals",
+    "arrivals"
+  ],
+  "arrival_rate": 90,
+  "arrival_sha256": "fae1e07230528fdba662ee77d78247d552232dff8e6889fa9b4eacc04c15ff0c",
+  "warmup_cap": 512,
+  "scheduler": {
+    "disable_overlap_schedule": false
+  },
+  "host_cpu": [
+    {
+      "processes": 4,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 1917,
+      "root_ticks": 312,
+      "span_seconds": 15.829655434
+    },
+    {
+      "processes": 4,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 1946,
+      "root_ticks": 379,
+      "span_seconds": 15.449623378
+    },
+    {
+      "processes": 4,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2023,
+      "root_ticks": 421,
+      "span_seconds": 15.79482
+    }
+  ]
+}

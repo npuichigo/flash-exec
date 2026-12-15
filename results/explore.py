@@ -12,6 +12,7 @@ OVERHEAD = "overhead-20261214"
 HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
 PAIRED = "paired-20261215"
+PLANNING = "planning-20261215"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
@@ -235,8 +236,44 @@ def hybrid():
         yield dict(**data, panel=panel, label=r["label"], engine="flash")
 
 
+def planning():
+    with (ROOT / PLANNING / "outcomes.tsv").open() as f:
+        data = {(r["report"], int(r["pass"])): r for r in csv.DictReader(f, delimiter="\t")}
+    for r in rows(PLANNING):
+        tag = f"{r['model']}/{r['suite']}/{r['case']}"
+        samples = [data.pop((f"{tag}.{order}", i)) for order in "ab" for i in range(3)]
+        flags = [s["strict"] for s in samples]
+        hits = [s.count("+") for s in flags]
+        timed = r["suite"].startswith("arrivals-")
+        wait = r["poll_us"]
+        yield {
+            "mode": "planning",
+            "model": model(r["model"]),
+            "source": PLANNING,
+            "load": r["suite"].split("-")[1] + " requests/s" if timed else "64 continuous clients",
+            "wait": ("Active polling" if wait == "0" else wait + " µs") if wait else None,
+            "engine": r["engine"],
+            "label": r["label"],
+            "passes": len(samples),
+            "flags": flags,
+            "clocks": [list(map(int, s["first_us"].split(","))) for s in samples],
+            "dispatch": [list(map(int, s["dispatch_us"].split(","))) for s in samples] if timed else None,
+            "low": min(hits),
+            "high": max(hits),
+            "good": float(r["correct_s"]),
+            "tokens": float(r["output_tokens_s"]),
+            "last": float(r["latency_p95_ms"]),
+            "gap": float(r["itl_p95_ms"]),
+            "cores": float(r["cpu_cores"]),
+            "cpu": float(r["cpu_us_per_token"]),
+        }
+    if data:
+        raise ValueError("unmatched planning passes")
+
+
 def observations():
     yield from overhead()
+    yield from planning()
     yield from hybrid()
     yield from host()
     yield from serving()
