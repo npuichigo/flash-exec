@@ -1,6 +1,6 @@
 # Open diagnostic on H100
 
-For the separate numerical failure under `racecheck`, see the
+For the separate prefill failure and its correction, see the
 [paged attention test](attention.md).
 
 Compute Sanitizer's `initcheck` reported uninitialized reads in consumers

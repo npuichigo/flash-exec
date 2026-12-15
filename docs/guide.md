@@ -37,13 +37,16 @@ The last command submits two steps before it awaits the first readback.
 Start with a local BF16 Qwen3-0.6B snapshot. Export needs PyTorch, NumPy
 and safetensors. The Hopper build also needs the FlashInfer headers,
 a CUDA toolkit with cuBLAS and a compatible host compiler. We tested
-CUDA 12.8. Use a fresh directory when changing backends.
+CUDA 12.8 and FlashInfer 0.7.7. Rebuild existing Hopper binaries with
+headers containing [FlashInfer #6160](https://github.com/flashinfer-ai/flashinfer/pull/6160).
+Earlier headers can silently produce incorrect attention results.
+Use a fresh directory when changing backends or provider versions.
 
 ```sh
 export QWEN3=/path/to/Qwen3-0.6B
 mkdir -p build
 python3 tools/export.py "$QWEN3" build/qwen.fxq
-python3 -m pip install flashinfer-python==0.7.4
+python3 -m pip install flashinfer-python==0.7.7
 FI=$(python3 -c 'import importlib.util as u, pathlib as p; print(p.Path(u.find_spec("flashinfer").origin).parent / "data")')
 cmake -S . -B build/gpu -DCMAKE_BUILD_TYPE=Release \
   -DFLASH_EXEC_BACKEND=hopper -DCMAKE_CUDA_ARCHITECTURES=90 \
@@ -257,6 +260,10 @@ scores along with speed. On H100 the default BF16 path still produces a
 Compute Sanitizer `initcheck` warning after cuBLAS. The
 [standalone reproducer](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/diagnostics)
 also triggers it with all output values correct. The cause remains open.
+
+For H100 prefill, run the [numerical tests](https://github.com/npuichigo/flash-exec/blob/main/results/async-20261214/diagnostics/attention.md)
+even if Compute Sanitizer reports zero hazards. Older FlashInfer headers
+returned incorrect values with a clean sanitizer summary.
 
 Record the Compute Sanitizer version for Hopper synchronization checks.
 With the same CUDA 12.8 binaries, `synccheck` 2025.1 reported a missing

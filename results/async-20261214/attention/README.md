@@ -11,13 +11,15 @@ as two 128-token spans without copying KV.
 
 ## Build the optional providers
 
-Use a CUDA 12.8 toolkit, an H100 and the data directory from the
-[FlashInfer](https://github.com/flashinfer-ai/flashinfer) 0.7.4 wheel.
+These historical results used FlashInfer 0.7.4, which contains a
+[known prefill error](../diagnostics/attention.md). For a new run, use a
+CUDA 12.8 toolkit, an H100 and the data directory from the
+[FlashInfer](https://github.com/flashinfer-ai/flashinfer) 0.7.7 wheel.
 The FA3 tree and the wheel each use their own CUTLASS headers.
 Both are build inputs. Inference runs in C++.
 
 ```sh
-python -m pip install flashinfer-python==0.7.4
+python -m pip install flashinfer-python==0.7.7
 FI=$(python -c 'import importlib.util as u, pathlib as p; print(p.Path(u.find_spec("flashinfer").origin).parent / "data")')
 git clone https://github.com/Dao-AILab/flash-attention.git .deps/flash-attention
 git -C .deps/flash-attention checkout 0ec99dcc0c12e4f3124f9d7d19931b55a5c8f2b0

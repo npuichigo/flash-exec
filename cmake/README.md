@@ -149,7 +149,11 @@ as `stream.so` and can be disabled with `-DFLASH_EXEC_BUILD_STREAM=OFF`.
 
 For paged Qwen3 on Hopper, use `-DFLASH_EXEC_BACKEND=hopper` and
 `-DFLASH_EXEC_FLASHINFER_ROOT=/path/to/flashinfer/data` from
-`flashinfer-python` 0.7.4. [Hopper.cmake](Hopper.cmake) also supports
+`flashinfer-python` 0.7.7. Rebuild if your previous FlashInfer headers
+predate the [Hopper prefill fix](https://github.com/flashinfer-ai/flashinfer/pull/6160).
+The headers are compiled into the binary. Upgrading the wheel alone
+leaves existing executables unchanged. [Hopper.cmake](Hopper.cmake)
+checks for the known double arrival and also supports
 optional FlashAttention 3 and XQA providers. For native nvexec, use the
 plain CUDA backend, Clang as the CUDA compiler and
 `-DFLASH_EXEC_ENABLE_NVEXEC=ON`. The default CUDA scheduler uses the
