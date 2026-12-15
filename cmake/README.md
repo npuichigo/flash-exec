@@ -176,8 +176,9 @@ target_link_libraries(my_model PUBLIC FlashExec::engine
 
 The current FlashInfer prefill path uses BF16, 128 elements per head
 and 256 tokens per KV page. The [standalone test](../tests/attention.cpp)
-uses two query heads sharing one KV head. It checks page translation
-and causal masking with known inputs. To run it on an H100, point
+uses 16 query heads sharing eight KV heads. It swaps two page mappings
+and checks every output of a prompt and its continuation against the
+causal mean, both eager and in CUDA Graphs. To run it on an H100, point
 `FI` at the `flashinfer/data` directory described above.
 
 ```sh
@@ -187,6 +188,11 @@ cmake -S . -B build/attention -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/attention --target test-attention -j4
 ctest --test-dir build/attention -R '^attention$' --output-on-failure
 ```
+
+Use `test-attention --repeat 128` for a longer run. Add `--eager` to
+disable graph capture. We observed wrong values under `racecheck`
+even when it reported zero hazards. Check the program exit status and
+[the open attention diagnostic](https://github.com/npuichigo/flash-exec/blob/main/results/async-20261214/diagnostics/attention.md).
 
 ## Configure each Qwen3 engine
 

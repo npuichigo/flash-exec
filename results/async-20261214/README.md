@@ -39,5 +39,7 @@ first token.
 * [The diagnostic](diagnostics/README.md) isolates an open BF16
   `initcheck` warning in a standalone cuBLAS test. Its output values
   were correct. The default engine path still produces the warning.
+* [The paged attention test](diagnostics/attention.md) reproduced
+  incorrect values under `racecheck` in both eager and graph execution.
 
 [Browse all studies](../README.md) · [Implementation](../../docs/design.md)

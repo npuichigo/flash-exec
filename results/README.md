@@ -111,6 +111,6 @@ or tokenizer. The large token archives are separate from this checkout.
 A comparison between engines measures all of their differences together.
 For the cost of using stdexec in the same engine, compare the frame
 window at [50 µs](host-20261215/README.md#how-much-does-the-sender-window-cost)
-and with [active polling](async-20261214/window/README.md). For the unresolved
-Compute Sanitizer finding, see the
-[standalone cuBLAS test](async-20261214/diagnostics/README.md).
+and with [active polling](async-20261214/window/README.md). The open Compute
+Sanitizer diagnostics cover [BF16 cuBLAS output](async-20261214/diagnostics/README.md)
+and [paged attention under racecheck](async-20261214/diagnostics/attention.md).
