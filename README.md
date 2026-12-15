@@ -301,10 +301,36 @@ Over six warm runs per schedule, median first audio arrived at
 **664 ms** with full overlap. Starting the Talker early saved about
 60 ms and delayed text completion by 24 ms.
 
-Each `co_await` between diffusion steps also gives the renderer a
-chance to stop. When the speech budget ran out just after rendering
-started, the renderer stopped after one of nine steps in all six trials.
 [See the timeline and replay the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
+
+### What happens when the speech budget runs out?
+
+Suppose the Talker hits its step limit just as Token2Wav starts a
+nine-step diffusion window. **stdexec carries the cancellation across
+stages.** When the Talker reports an error, `when_all` requests stop
+for its siblings. The renderer reads that stop token from its sender
+environment and checks it after each GPU completion.
+
+```cpp
+auto stop = co_await ex::read_env(ex::get_stop_token);
+// Once a window is ready
+for (int i = 0; i < steps; ++i) {
+    Denoise step{window, i == 0, i + 1 == steps};
+    auto samples = co_await renderer_.step(0, step);
+    if (stop.stop_requested()) co_return;
+    if (step.end) sink_.audio(window, samples);
+}
+```
+
+Cancellation is cooperative. The GPU finishes the step already in
+flight. The coroutine skips the remaining work, and the caller receives
+the original error without a partial audio chunk.
+
+With a 50-step speech budget and a 48-code first window on one H100,
+the renderer stopped after **1 of 9 steps** in all six paired trials.
+Median time from submission to the budget error fell from **562 ms to
+294 ms** compared with queueing the entire window up front.
+[Inspect the cancellation experiment](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215#what-does-awaiting-one-diffusion-step-buy).
 
 ## Run with real models
 
