@@ -2,7 +2,6 @@
 // Use the real TTS sender graph, with a host driver for each batched replay.
 #include "../src/models/qwen3_tts/pipeline.hpp"
 #include "../src/speech/serve.hpp"
-#include "../src/speech/stage.hpp"
 #include <cassert>
 #include <iostream>
 
@@ -39,14 +38,14 @@ struct Sim {
     }
     void drain() noexcept { ++drains; }
 };
-using Queue = Stage<Sim>;
+using Slots = Plan<Sim, 2>;
 
 struct Talker {
-    Queue& queue;
+    Slots& plan;
     int slot, length;
-    void launch(int, int i) { queue.enqueue(slot, i != 0, i); }
+    void launch(int, int i) { plan.offer(0, slot, i != 0, i); }
     std::optional<int> poll(int) {
-        auto r = queue.take(slot);
+        auto r = plan.take(0, slot);
         if (!r) return {};
         return r->token == length ? tts::eos : r->token;
     }
@@ -54,11 +53,11 @@ struct Talker {
 };
 
 struct Codec {
-    Queue& queue;
+    Slots& plan;
     int slot;
-    void launch(int, tts::Segment s) { queue.enqueue(slot, s.first != 0, s.first, s.end); }
+    void launch(int, tts::Segment s) { plan.offer(1, slot, s.first != 0, s.first, s.end); }
     std::optional<std::span<float>> poll(int) {
-        auto r = queue.take(slot);
+        auto r = plan.take(1, slot);
         if (!r) return {};
         return r->audio;
     }
@@ -79,14 +78,13 @@ struct Request {
     Codec codec;
     Sink sink;
     tts::Pipeline<Talker, Codec, Sink> pipeline;
-    Request(Queue& t, Queue& c, int slot, int id, int length)
-        : talker{t, slot, length}, codec{c, slot}, sink{id, slot},
+    Request(Slots& plan, int slot, int id, int length)
+        : talker{plan, slot, length}, codec{plan, slot}, sink{id, slot},
           pipeline({128, 1, 4}, talker, codec, sink) {}
 };
 
 struct Simulation {
-    Queue& talker;
-    Queue& codec;
+    Slots& plan;
     int tick = 0, next = 0, current[2]{-1, -1}, complete = 0;
     bool refill = false;
 
@@ -105,7 +103,7 @@ struct Simulation {
         assert(current[slot] == -1);
         current[slot] = id;
         if (id == 4) refill = slot == 1 && current[0] == 0;
-        return std::make_unique<Active<Request>>(talker, codec, slot, id, lengths[id]);
+        return std::make_unique<Active<Request>>(plan, slot, id, lengths[id]);
     }
 
     void finish(int slot, Active<Request>& work) {
@@ -131,11 +129,11 @@ struct Simulation {
 
 void simulate(bool failure) {
     Sim decode, wave(true);
-    Queue talker(decode, 2), codec(wave, 2);
-    Simulation s{talker, codec};
+    Slots plan(2, {&decode, &wave});
+    Simulation s{plan};
     if (failure) decode.fail = 6;
     try {
-        serve(2, s, s, talker, codec);
+        serve(2, s, s, plan);
         assert(!failure);
     } catch (const std::runtime_error& e) {
         assert(failure && std::string_view(e.what()) == "graph launch");
@@ -150,27 +148,62 @@ void simulate(bool failure) {
 
 void ordering() {
     Sim device;
-    Queue q(device, 3);
-    q.enqueue(2, 5, 12);
-    q.enqueue(0, 7, 21);
-    q.enqueue(1, 5, 17);
-    assert(q.dispatch());
-    assert(q.retire());
-    assert(q.take(1)->token == 17);
-    q.enqueue(1, 5, 18);
-    assert(!q.dispatch());
-    auto r = q.take(2);
+    Plan<Sim, 1> plan(64, {&device});
+    plan.offer(0, 63, 5, 12);
+    plan.offer(0, 0, 7, 21);
+    plan.offer(0, 1, 5, 17);
+    plan.dispatch();
+    assert(plan.retire() == (bit(1) | bit(63)));
+    assert(plan.take(0, 1)->token == 17);
+    plan.offer(0, 1, 5, 18);
+    plan.dispatch();
+    assert(device.launches.size() == 1);
+    auto r = plan.take(0, 63);
     assert(r->rows == 2 && r->token == 12);
-    assert(q.dispatch() && q.retire());
-    assert(q.take(0)->token == 21);
-    assert(q.dispatch() && q.retire());
-    assert(q.take(1)->token == 18);
-    assert(!q.dispatch());
+    plan.dispatch();
+    assert(plan.retire() == bit(0));
+    assert(plan.take(0, 0)->token == 21);
+    plan.dispatch();
+    assert(plan.retire() == bit(1));
+    assert(plan.take(0, 1)->token == 18);
+    plan.dispatch();
+    assert(device.launches.size() == 3);
+}
+
+void independent() {
+    Sim a, b, c;
+    Plan<Sim, 3> plan(64, {&a, &b, &c});
+    for (int i = 0; i < 64; ++i) {
+        plan.offer(0, i, 1, i);
+        if (i % 2) plan.offer(1, i, 2, 200 + i);
+        if (i % 3 == 0) plan.offer(2, i, 3, 300 + i);
+    }
+    plan.dispatch();
+    b.delay = 2;
+    c.delay = 3;
+    assert(plan.retire() == ~Mask{});
+    for (int i = 63; i >= 0; --i) {
+        auto row = plan.take(0, i);
+        assert(row->rows == 64 && row->token == i);
+        assert(!plan.take(1, i));
+        plan.offer(0, i, 1, 100 + i);
+    }
+    plan.dispatch();
+    assert(a.launches.size() == 2 && b.launches.size() == 1 && c.launches.size() == 1);
+    assert(plan.retire() == ~Mask{});
+    for (int i = 0; i < 64; ++i) {
+        assert(plan.take(0, i)->token == 100 + i);
+        if (i % 2) assert(plan.take(1, i)->token == 200 + i);
+    }
+    assert(std::popcount(plan.retire()) == 22);
+    for (int i = 63; i >= 0; i -= 3)
+        assert(plan.take(2, i)->token == 300 + i);
 }
 } // namespace
 
 int main() {
     ordering();
+    independent();
     simulate(false);
     simulate(true);
     std::cout << "Speech batching, staggered admission, refill and cancellation passed\n";

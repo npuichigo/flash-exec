@@ -297,8 +297,9 @@ speech stages. [Try all three schedules](docs/omni.md#choose-where-to-wait)
 on the same CUDA Graphs.
 
 For [continuous batching](docs/omni.md#continuous-batching), each
-arrival starts its own sender graph. A single worker batches ready
-Thinker steps, Talker steps and diffusion windows independently.
+arrival starts its own sender graph. A single worker reads
+[one slot table](src/speech/plan.hpp) and batches Thinker steps,
+Talker steps and diffusion windows independently on three CUDA streams.
 Two requests can share a GPU launch at different token positions.
 If one listener disconnects, the other keeps their audio stream.
 

@@ -15,21 +15,21 @@ struct Batch {
     } options;
 
     speech::Replays generator, renderer;
-    speech::Queue talker, codec;
+    speech::Plan<speech::Replays, 2> plan;
     std::span<const speech::Graph> graphs;
 
     Batch(Options opts, int slots, const speech::Client& c, std::span<const speech::Graph> table,
           speech::Inbox& inbox)
         : options(opts), generator(0, slots, c, table, inbox), renderer(1, slots, c, table, inbox),
-          talker(generator, slots), codec(renderer, slots), graphs(table) {}
+          plan(slots, {&generator, &renderer}), graphs(table) {}
 
-    struct Decode : speech::Endpoint {
+    struct Decode : speech::Endpoint<2> {
         cuda::Timer& timer;
         Times& times;
         int step = 0;
         void launch(int, int i) {
             step = i;
-            queue.enqueue(slot, i != 0, i);
+            offer(i != 0, i);
         }
         std::optional<int> poll(int) {
             auto r = take();
@@ -42,7 +42,7 @@ struct Batch {
         }
     };
 
-    struct Render : speech::Endpoint {
+    struct Render : speech::Endpoint<2> {
         Batch& owner;
         int offset = 0, length = 0;
         void launch(int, Segment s) {
@@ -53,7 +53,7 @@ struct Batch {
             if (!width) throw std::invalid_argument("no TTS graph for this window");
             offset = (s.first - begin) * samples_per_frame;
             length = (s.end - s.first) * samples_per_frame;
-            queue.enqueue(slot, width, begin, s.end);
+            offer(width, begin, s.end);
         }
         std::optional<std::span<float>> poll(int) {
             auto r = take();
@@ -74,8 +74,8 @@ struct Batch {
         Render render;
         Pipeline<Decode, Render, Request> pipeline;
         Request(Batch& b, const speech::Client& c, int s, int limit)
-            : client(c), slot(s), decode{{b.talker, s, stats[0]}, timer, times},
-              render{{b.codec, s, stats[1]}, b},
+            : client(c), slot(s), decode{{b.plan, 0, s, stats[0]}, timer, times},
+              render{{b.plan, 1, s, stats[1]}, b},
               pipeline({limit, b.options.generation.first, b.options.generation.chunk}, decode, render,
                        *this) {
             if (limit > b.options.generation.limit) throw std::invalid_argument("TTS frame budget");
@@ -89,7 +89,7 @@ struct Batch {
     };
 
     void run(int slots, speech::Service<Batch>& service, speech::Inbox& inbox) {
-        speech::serve(slots, service, inbox, talker, codec);
+        speech::serve(slots, service, inbox, plan);
     }
 };
 } // namespace

@@ -76,7 +76,7 @@ template <class Talker, class Codec, class Sink> class Pipeline {
         return until_finished(ready_, speak()) | ex::let_value([this] { return play(); });
     }
 
-    // The shared batcher polls all active pipelines before dispatching
+    // The batcher polls pipelines with a completed row before dispatching
     // another batch. A dedicated session drives just this pipeline.
     void poll() noexcept {
         talker_.poll(0);

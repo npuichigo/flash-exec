@@ -28,8 +28,8 @@ struct Denoise {
     bool begin, end;
 };
 
-// Each request has three independent queues. Only counts cross the host
-// boundary between stages. Embeddings and speech codes stay on device.
+// Each branch can await a different GPU completion. Only counts cross
+// the host boundary between stages. Embeddings and codes stay on device.
 template <class Decoder, class Renderer, class Sink> class Pipeline {
     Limits limits_;
     FrameQueue<Decoder, int, int> thinker_, talker_;

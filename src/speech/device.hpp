@@ -77,7 +77,6 @@ class Replays {
     std::uint64_t active_ = 0, cancelled_ = 0;
     int remaining_ = 0;
 
-    static std::uint64_t bit(int slot) noexcept { return std::uint64_t{1} << slot; }
     bool stopped() const noexcept { return (active_ & ~cancelled_) == 0; }
 
     void signal(std::int64_t value) noexcept {
@@ -89,8 +88,7 @@ class Replays {
     void submit() {
         const auto& g = *current_;
         graph::check(cuGraphLaunch(g.replay, g.stream));
-        if (remaining_ > 0 && --remaining_ == 0)
-            graph::check(cuGraphLaunch(g.sequence->end, g.stream));
+        if (remaining_ > 0 && --remaining_ == 0) graph::check(cuGraphLaunch(g.sequence->end, g.stream));
         event_.record(g.stream);
     }
 
@@ -151,16 +149,16 @@ class Replays {
     }
 };
 
-using Queue = Stage<Replays>;
-
-// One endpoint per request per stage. launch only records a row. The
-// scheduler submits the batch after all ready continuations have run.
-struct Endpoint {
-    Queue& queue;
+// A sender offers one row. Its continuation reads the borrowed
+// result on the tick thread before that stream can launch again.
+template <size_t N> struct Endpoint {
+    Plan<Replays, N>& plan;
+    size_t lane;
     int slot;
     Stats& stats;
+    void offer(int key, int begin, int end = 0) { plan.offer(lane, slot, key, begin, end); }
     std::optional<Result> take() {
-        auto result = queue.take(slot);
+        auto result = plan.take(lane, slot);
         if (result) stats.add(result->rows);
         return result;
     }
