@@ -5,9 +5,10 @@ the numbers. Each uses a single H100 80 GB. The text serving tests
 time local clients with tokenized inputs and exclude HTTP. The speech
 studies cover native scheduling and delivery of audio over HTTP.
 
-**Hopper prefill correction.** Earlier Qwen3 measurements used FlashInfer
-0.7.4. Those headers can produce incorrect prefill results. We retain
-the historical data for inspection. Check the study's build revision
+**Hopper prefill correction.** The [planning study](planning-20261215/README.md)
+uses FlashInfer 0.7.7 throughout. Earlier Qwen3 studies used 0.7.4.
+Those headers can produce incorrect prefill results. We retain the
+historical data for inspection. Check the study's build revision
 and the [matched attention tests](async-20261214/diagnostics/attention.md)
 before drawing conclusions about accuracy. Our Qwen3.5 and speech
 implementations do not call that provider.
