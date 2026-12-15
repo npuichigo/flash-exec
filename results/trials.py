@@ -17,7 +17,14 @@ class Trials:
         self.files = set((root / "reports").rglob("*.json"))
 
     def series(self, family, clients, variants, check, *, repeats=3):
-        suite = f"{family}/scale-{clients}"
+        pairs = self.pairs(f"{family}/scale-{clients}", variants, check, repeats=repeats)
+        return {
+            key: aggregate([run for doc, _ in entries for run in doc["runs"]])
+            for key, entries in pairs.items()
+        }
+
+    def pairs(self, suite, variants, check, *, repeats=3, arrival_rate=None):
+        """Return both process orders with each pass's grades and delivery count."""
         reports = []
         rows = {}
         for variant in variants:
@@ -32,11 +39,12 @@ class Trials:
                     doc["warmup"] == 2
                     and doc["repeat"] == repeats
                     and doc["seed"] == 1493
-                    and "arrival_rate" not in doc
-                    and "policies" not in doc,
+                    and doc.get("arrival_rate") == arrival_rate
+                    and doc.get("policies") == (["arrivals"] * repeats if arrival_rate else None),
                     name,
                 )
                 check(variant, doc)
+                outcomes = []
                 for i, run in enumerate(doc["runs"]):
                     flags, stamps = self.flags.pop((name, i))
                     require(
@@ -50,8 +58,9 @@ class Trials:
                         ),
                         (name, i),
                     )
-                    collected.append(run)
-            rows[variant] = aggregate(collected)
+                    outcomes.append((flags, stamps))
+                collected.append((doc, outcomes))
+            rows[variant] = collected
         check_suite(reports)
         return rows
 

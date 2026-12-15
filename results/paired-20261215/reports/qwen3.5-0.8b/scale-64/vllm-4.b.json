@@ -1,0 +1,113 @@
+{
+  "engine": "vllm",
+  "model": "weights",
+  "dtype": "bfloat16",
+  "slots": 64,
+  "thinking": false,
+  "sampling": {},
+  "seed": 1493,
+  "stream_interval": 1,
+  "clients": 64,
+  "context": 1020,
+  "rows": 8192,
+  "temperature": 0,
+  "prefix_cache": false,
+  "max_tokens": 512,
+  "stop_ids": [
+    248046,
+    248044
+  ],
+  "depth": 2,
+  "warmup": 2,
+  "warmup_questions": 64,
+  "repeat": 3,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "instruction": "Solve this math word problem. Show your reasoning briefly. End with a line of the form #### <number>, with only your numeric answer after ####.",
+  "workload_sha256": "6a939af8ddc37da0c4ca0924cb1bb3b6f97e05425b22e892bbd7bae8ba89b657",
+  "input_tokens": 138788,
+  "runs": [
+    {
+      "seconds": 18.440422389,
+      "requests": 1319,
+      "strict_hits": 693,
+      "last_number_hits": 701,
+      "strict_answers": 1176,
+      "stopped": 1245,
+      "output_tokens": 267104,
+      "output_tokens_s": 14484.700749551796,
+      "questions_s": 71.52764574345132,
+      "correct_s": 37.58048407900816,
+      "ttft_p95_ms": 81.1176,
+      "itl_p95_ms": 28.368,
+      "latency_p95_ms": 1976.2520999999997,
+      "completion_sha256": "4740c8a96f79b65f58b62294648846e721c77030ca9c9697389be28fc5dc71c8"
+    },
+    {
+      "seconds": 18.873334361,
+      "requests": 1319,
+      "strict_hits": 698,
+      "last_number_hits": 710,
+      "strict_answers": 1170,
+      "stopped": 1245,
+      "output_tokens": 268615,
+      "output_tokens_s": 14232.514237392415,
+      "questions_s": 69.88696193109318,
+      "correct_s": 36.983396078774106,
+      "ttft_p95_ms": 87.95339999999999,
+      "itl_p95_ms": 28.427,
+      "latency_p95_ms": 1968.0906999999995,
+      "completion_sha256": "2f3ab3359c06b25de7b7be1aa2b43a5fd603af052ce63fe04c7035abe6680b81"
+    },
+    {
+      "seconds": 18.859001997,
+      "requests": 1319,
+      "strict_hits": 683,
+      "last_number_hits": 690,
+      "strict_answers": 1168,
+      "stopped": 1246,
+      "output_tokens": 269660,
+      "output_tokens_s": 14298.741791474238,
+      "questions_s": 69.94007425259407,
+      "correct_s": 36.216126394633626,
+      "ttft_p95_ms": 82.22829999999999,
+      "itl_p95_ms": 28.357,
+      "latency_p95_ms": 1998.2861999999998,
+      "completion_sha256": "315943f87ea8d4c63c640862a9b427b627e0bdb047a5dab3f538459689ffcc3a"
+    }
+  ],
+  "qwen35": true,
+  "draft_tokens": 4,
+  "draft_vocab": 248320,
+  "disable_overlap": false,
+  "version": "0.34.0",
+  "warmup_cap": 64,
+  "scheduler": {
+    "async_scheduling": true
+  },
+  "host_cpu": [
+    {
+      "processes": 3,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2164,
+      "root_ticks": 315,
+      "span_seconds": 18.445042264
+    },
+    {
+      "processes": 3,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2215,
+      "root_ticks": 318,
+      "span_seconds": 18.874646374
+    },
+    {
+      "processes": 3,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2225,
+      "root_ticks": 318,
+      "span_seconds": 18.860177938
+    }
+  ]
+}
