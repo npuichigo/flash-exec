@@ -17,7 +17,8 @@ expression and the same batch planner handles all three schedules.
 
 **You can keep the model in PyTorch.** In our [speech example](#reuse-a-pytorch-model),
 PyTorch records the GPU work for each stage. C++ senders decide when to
-replay it. We can change the schedule without rewriting the model in CUDA.
+replay it. For [Qwen3-TTS](#from-text-to-streaming-speech), the same
+senders can also drive a native CUDA backend without PyTorch.
 
 [Try it on CPU](#run-the-example) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [Text and speech](docs/omni.md) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
 
@@ -303,6 +304,13 @@ Over six warm runs per schedule, median first audio arrived at
 
 [See the timeline and replay the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
 
+In a separate [HTTP comparison](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215#what-changes-with-an-image-and-a-spoken-question),
+both engines spoke the same 5.34-second answer about the blue image.
+Flash Exec delivered the first of six audio chunks at **726 ms** and
+finished at 2,723 ms. The tested vLLM-Omni configuration delivered a
+single audio event at 2,465 ms. Playback could start 1.74 seconds
+earlier with Flash Exec. vLLM-Omni finished generation 257 ms earlier.
+
 ### From text to streaming speech
 
 [Qwen3-TTS](docs/tts.md) takes the Thinker out of the pipeline.
@@ -325,6 +333,29 @@ that loads safetensors directly. It keeps the codec's attention and
 convolution history on the GPU between chunks. The client can switch
 with `Model(backend="cuda")` and run without PyTorch.
 
+**Change just the dependency.** On the same native CUDA session,
+switching from `let_value` to `when_all` moved median time to first
+PCM from **229.4 ms to 7.2 ms** across 30 pairs. Every pair returned
+byte-identical audio. Both schedules use stdexec. The gain comes from
+starting the codec earlier.
+
+**Change the backend.** In separate runs we sent three texts to
+each server over loopback HTTP. The green dot marks when the client
+had the first nonquiet 10 ms block. The last column gives wall time
+per second of generated speech. Smaller is faster.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/speech-small.svg">
+  <img src="docs/speech.svg" alt="Qwen3-TTS on one H100. Median wall milliseconds per second of audio were 42.5 for Flash Exec CUDA and 145.0 for PyTorch, 48.1 for vLLM-Omni fused and 48.7 with first audio priority, 53.6 for SGLang-Omni and 47.2 with CuTeDSL.">
+</picture>
+
+The native path changes the kernels and reuses codec state. The
+two Flash Exec rows share the same sender graph. Leading silence
+also matters. If a player preserves it, SGLang-Omni with CuTeDSL
+reaches the first nonquiet block at an estimated 383 ms, compared
+with 442 ms for Flash Exec CUDA. These are single-request results.
+[Check the transcripts, playback gaps and server settings](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215).
+
 ### What happens when the speech budget runs out?
 
 Suppose the Talker hits its step limit just as Token2Wav starts a
@@ -339,8 +370,12 @@ while the coroutine is suspended.
 
 ```cpp
 auto stop = co_await ex::read_env(ex::get_stop_token);
-auto cancel = [this]() noexcept { waveform_.cancel(); };
-ex::stop_callback_for_t<decltype(stop), decltype(cancel)> forward(stop, cancel);
+auto cancel = [this]() noexcept {
+    waveform_.cancel();
+};
+ex::stop_callback_for_t<
+    decltype(stop), decltype(cancel)
+> forward(stop, cancel);
 ```
 
 The [GPU loop](src/models/qwen25_omni/conditional.cu) reads the flag
@@ -348,14 +383,15 @@ after each step. On stop it skips the remaining steps and the vocoder.
 The coroutine waits for completion and returns the original error
 without sending a partial window.
 
-| Qwen2.5-Omni on one H100 | First audio | Budget error | Steps before stop |
+| Graph | First audio | Budget error | Steps |
 | --- | ---: | ---: | ---: |
 | Await each step | 596 ms | 311 ms | 1 of 9 |
-| One unrolled graph | 596 ms | 546 ms | 9 of 9 |
-| One conditional graph | 596 ms | **310 ms** | **1 of 9** |
+| Unrolled | 596 ms | 546 ms | 9 of 9 |
+| Conditional | 596 ms | **310 ms** | **1 of 9** |
 
-Each row covers 12 full replies and 12 requests with a 50-step speech
-budget. First audio barely changed. The conditional graph also reduced
+On one H100, each row covers 12 full replies and 12 requests with a
+50-step speech budget. The last column counts diffusion steps completed
+before stop. First audio barely changed. The conditional graph also reduced
 median CPU time on the submitting thread from 22.1 to 17.4 ms per full
 reply. [Try the three modes](docs/omni.md#put-an-entire-window-in-one-graph)
 or [inspect the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-graphs-20261215).

@@ -3,10 +3,12 @@
 The studies answer different questions. Pick a workload before comparing
 the numbers. Each uses a single H100 80 GB. The text serving tests
 time local clients with tokenized inputs and exclude HTTP. The speech
-study also measures delivery of audio chunks.
+studies cover native scheduling and delivery of audio over HTTP.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [How soon does speech arrive over HTTP?](speech-20261215/README.md) | Qwen3-TTS and Qwen2.5-Omni | Serial versus overlapped delivery, native CUDA versus PyTorch, vLLM-Omni and SGLang-Omni |
+| [Can one graph stop early?](omni-graphs-20261215/README.md) | Nine diffusion steps and a speech budget | Compute after cancellation, CPU time and delivery in three CUDA Graph layouts |
 | [When can playback begin?](omni-20261215/README.md) | Qwen2.5-Omni-3B with spoken, visual and text inputs | Time to first audio, playback gaps, text latency and cancellation |
 | [What does streaming cost on the CPU?](host-20261215/README.md) | Qwen3-0.6B, 64 clients, all three schedulers enabled | CPU µs per output token, correct answers/s and the effect of each overlap control |
 | [Where does the time go?](overhead-20261214/README.md) | Tuned CUDA Graphs, continuous clients and timed arrivals | Correct answers/s, GPU activity, queueing and first-token latency |

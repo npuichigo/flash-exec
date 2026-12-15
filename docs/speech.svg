@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1104" height="492" viewBox="0 0 1104 492" role="img" aria-labelledby="title desc">
+<title id="title">When does speech arrive?</title>
+<desc id="desc">Median HTTP arrival of the first audio bytes and of the first 10 ms at or above −40 dBFS RMS. Wall times are per second of generated audio.</desc>
+<rect width="1104" height="492" rx="18" fill="#0b1c2a"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif">
+<text x="34" y="42" text-anchor="start" fill="#f1f8fc" font-weight="800" font-size="30">When does speech arrive?</text>
+<text x="1070" y="41" text-anchor="end" fill="#b1c8d7" font-weight="600" font-size="19">Qwen3-TTS 0.6B  ·  H100  ·  30 replies per row</text>
+<circle cx="40" cy="77" r="6" fill="#83c5ff"/>
+<text x="55" y="83" text-anchor="start" fill="#83c5ff" font-weight="600" font-size="18">First PCM</text>
+<circle cx="166" cy="77" r="6" fill="#62f1c5"/>
+<text x="181" y="83" text-anchor="start" fill="#62f1c5" font-weight="600" font-size="18">First nonquiet block</text>
+<text x="1070" y="83" text-anchor="end" fill="#ffd184" font-weight="600" font-size="18">Wall ms / audio s</text>
+<text x="321" y="119" text-anchor="middle" fill="#b1c8d7" font-weight="600" font-size="16">0 ms</text>
+<path d="M321 131V434" stroke="#263e50"/>
+<text x="456.8" y="119" text-anchor="middle" fill="#b1c8d7" font-weight="600" font-size="16">30 ms</text>
+<path d="M456.8 131V434" stroke="#263e50"/>
+<text x="592.5" y="119" text-anchor="middle" fill="#b1c8d7" font-weight="600" font-size="16">60 ms</text>
+<path d="M592.5 131V434" stroke="#263e50"/>
+<text x="728.2" y="119" text-anchor="middle" fill="#b1c8d7" font-weight="600" font-size="16">90 ms</text>
+<path d="M728.2 131V434" stroke="#263e50"/>
+<text x="864" y="119" text-anchor="middle" fill="#b1c8d7" font-weight="600" font-size="16">120 ms</text>
+<path d="M864 131V434" stroke="#263e50"/>
+<text x="34" y="168" text-anchor="start" fill="#f1f8fc" font-weight="700" font-size="20">Flash Exec CUDA</text>
+<text x="1070" y="168" text-anchor="end" fill="#ffd184" font-weight="800" font-size="21">42.5</text>
+<path d="M352.2 161H471" stroke="#42627a" stroke-width="5"/>
+<circle cx="352.2" cy="161" r="6" fill="#83c5ff"/>
+<text x="338.2" y="168" text-anchor="end" fill="#83c5ff" font-weight="800" font-size="19">6.9</text>
+<circle cx="471" cy="161" r="6" fill="#62f1c5"/>
+<text x="485" y="168" text-anchor="start" fill="#62f1c5" font-weight="800" font-size="19">33.1</text>
+<text x="34" y="222" text-anchor="start" fill="#f1f8fc" font-weight="700" font-size="20">Flash Exec PyTorch</text>
+<text x="1070" y="222" text-anchor="end" fill="#ffd184" font-weight="800" font-size="21">145.0</text>
+<path d="M414.3 215H795.3" stroke="#42627a" stroke-width="5"/>
+<circle cx="414.3" cy="215" r="6" fill="#83c5ff"/>
+<text x="400.3" y="222" text-anchor="end" fill="#83c5ff" font-weight="800" font-size="19">20.6</text>
+<circle cx="795.3" cy="215" r="6" fill="#62f1c5"/>
+<text x="809.3" y="222" text-anchor="start" fill="#62f1c5" font-weight="800" font-size="19">104.8</text>
+<text x="34" y="276" text-anchor="start" fill="#f1f8fc" font-weight="700" font-size="20">vLLM-Omni fused</text>
+<text x="1070" y="276" text-anchor="end" fill="#ffd184" font-weight="800" font-size="21">48.1</text>
+<path d="M384 269H786.6" stroke="#42627a" stroke-width="5"/>
+<circle cx="384" cy="269" r="6" fill="#83c5ff"/>
+<text x="370" y="276" text-anchor="end" fill="#83c5ff" font-weight="800" font-size="19">13.9</text>
+<circle cx="786.6" cy="269" r="6" fill="#62f1c5"/>
+<text x="800.6" y="276" text-anchor="start" fill="#62f1c5" font-weight="800" font-size="19">102.9</text>
+<text x="34" y="330" text-anchor="start" fill="#f1f8fc" font-weight="700" font-size="20">vLLM-Omni priority</text>
+<text x="1070" y="330" text-anchor="end" fill="#ffd184" font-weight="800" font-size="21">48.7</text>
+<path d="M378.2 323H800.7" stroke="#42627a" stroke-width="5"/>
+<circle cx="378.2" cy="323" r="6" fill="#83c5ff"/>
+<text x="364.2" y="330" text-anchor="end" fill="#83c5ff" font-weight="800" font-size="19">12.6</text>
+<circle cx="800.7" cy="323" r="6" fill="#62f1c5"/>
+<text x="814.7" y="330" text-anchor="start" fill="#62f1c5" font-weight="800" font-size="19">106.0</text>
+<text x="34" y="384" text-anchor="start" fill="#f1f8fc" font-weight="700" font-size="20">SGLang-Omni</text>
+<text x="1070" y="384" text-anchor="end" fill="#ffd184" font-weight="800" font-size="21">53.6</text>
+<path d="M426.1 377H550.8" stroke="#42627a" stroke-width="5"/>
+<circle cx="426.1" cy="377" r="6" fill="#83c5ff"/>
+<text x="412.1" y="384" text-anchor="end" fill="#83c5ff" font-weight="800" font-size="19">23.2</text>
+<circle cx="550.8" cy="377" r="6" fill="#62f1c5"/>
+<text x="564.8" y="384" text-anchor="start" fill="#62f1c5" font-weight="800" font-size="19">50.8</text>
+<text x="34" y="438" text-anchor="start" fill="#f1f8fc" font-weight="700" font-size="20">SGLang-Omni CuTeDSL</text>
+<text x="1070" y="438" text-anchor="end" fill="#ffd184" font-weight="800" font-size="21">47.2</text>
+<path d="M427.7 431H545.9" stroke="#42627a" stroke-width="5"/>
+<circle cx="427.7" cy="431" r="6" fill="#83c5ff"/>
+<text x="413.7" y="438" text-anchor="end" fill="#83c5ff" font-weight="800" font-size="19">23.6</text>
+<circle cx="545.9" cy="431" r="6" fill="#62f1c5"/>
+<text x="559.9" y="438" text-anchor="start" fill="#62f1c5" font-weight="800" font-size="19">49.7</text>
+<text x="34" y="471" text-anchor="start" fill="#b1c8d7" font-weight="600" font-size="17">Client medians  ·  One request at a time  ·  24 kHz</text>
+</g>
+</svg>

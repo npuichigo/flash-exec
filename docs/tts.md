@@ -142,3 +142,12 @@ This package covers the 0.6B CustomVoice checkpoint, one GPU and a fixed
 prompt capacity. It omits cloning, voice design, dynamic batching and
 network admission. The codec uses a bounded left context, so the waveform
 can differ from decoding the whole utterance in one pass.
+
+## Measure streaming speech
+
+The [loopback benchmark](../benchmarks/speech/README.md) runs the
+same prompt and seed twice on one session. Use `--paired` to change
+only the dependency between Talker and codec, then compare the times
+and audio hashes. The [H100 report](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215)
+also covers both Flash Exec backends, vLLM-Omni and SGLang-Omni,
+including the first nonquiet samples and a transcript check.
