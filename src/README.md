@@ -63,6 +63,12 @@ uses the engine’s frame queues and milestone senders directly. Its
 This keeps speech codes and audio buffers out of the token-ID interface.
 See [streaming text and speech](../docs/omni.md) for the lifetime rules.
 
+[Qwen3-TTS](models/qwen3_tts/pipeline.hpp) uses two coroutines and one
+milestone counter. It shares the [CUDA completion adapter](cuda/completion.hpp)
+with Qwen2.5-Omni. A codec frame is ready once the Talker has written
+all 16 codebooks. The [speech guide](../docs/tts.md) shows how to choose
+the first chunk size independently of the steady-state size.
+
 ## Add capabilities as needed
 
 * A model with compatible BF16 head and page sizes can reuse

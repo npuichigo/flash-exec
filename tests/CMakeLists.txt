@@ -1,4 +1,4 @@
-set(host_tests arrivals continuous engine frames omni readback refill scheduler token_stream verification)
+set(host_tests arrivals continuous engine frames omni readback refill scheduler token_stream tts verification)
 if(TARGET flash_qwen)
   list(APPEND host_tests operators trace)
 endif()
@@ -42,6 +42,17 @@ if(TARGET flash_omni)
     add_test(NAME omni-checkpoint COMMAND "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/omni_gpu.py" "${FLASH_EXEC_TEST_OMNI}")
     set_tests_properties(omni-checkpoint PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
+                         ENVIRONMENT "PYTHONPATH=${PROJECT_BINARY_DIR}")
+  endif()
+endif()
+
+if(TARGET flash_tts)
+  set(FLASH_EXEC_TEST_TTS "" CACHE PATH "Optional local Qwen3-TTS-12Hz-0.6B-CustomVoice snapshot")
+  if(FLASH_EXEC_TEST_TTS)
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME tts-checkpoint COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tts_gpu.py" "${FLASH_EXEC_TEST_TTS}")
+    set_tests_properties(tts-checkpoint PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
                          ENVIRONMENT "PYTHONPATH=${PROJECT_BINARY_DIR}")
   endif()
 endif()
