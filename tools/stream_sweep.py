@@ -54,12 +54,17 @@ def graph_options(args):
 def model_options(args):
     """Model and overlap settings for a single device."""
     if not getattr(args, "qwen35", False):
+        flags = {}
+        if width := getattr(args, "vllm_suffix", None):
+            flags["speculative_config"] = dict(
+                method="suffix", num_speculative_tokens=width,
+                suffix_decoding_max_tree_depth=10, suffix_decoding_corpus_tokens=0)
         if getattr(args, "disable_overlap", False):
             if args.engine == "vllm":
-                return dict(async_scheduling=False)
+                flags["async_scheduling"] = False
             if args.engine == "sglang":
-                return dict(disable_overlap_schedule=True)
-        return {}
+                flags["disable_overlap_schedule"] = True
+        return flags
     draft = args.draft_tokens
     if args.engine == "flash":
         policy = getattr(args, "verification", None)
@@ -150,6 +155,8 @@ def backend(args, *, report=None):
     try:
         if report is not None:
             report["scheduler"] = overlap_settings(engine, args.engine)
+            if getattr(args, "vllm_suffix", None):
+                report["speculative_config"] = model_options(args)["speculative_config"]
         yield generate
     finally:
         engine.shutdown()
@@ -225,7 +232,7 @@ async def run(args):
     else:
         info.update(version=version(args.engine))
     raw = {}
-    with backend(args) as generate:
+    with backend(args, report=info if args.vllm_suffix else None) as generate:
         for shape in args.shapes.split(","):
             inputs, outputs = map(int, shape.split("x"))
             if inputs + outputs > args.context or outputs < 2:
@@ -270,6 +277,8 @@ def parser():
                     help="minimum Flash Exec decode batch size for the prefill delay")
     ap.add_argument("--full-graphs", action="store_true", help="vLLM FULL or SGLang full prefill graphs")
     ap.add_argument("--vllm-capture-sizes", help="increasing comma-separated prefill sizes for --full-graphs")
+    ap.add_argument("--vllm-suffix", type=int, metavar="TOKENS",
+                    help="vLLM Qwen3 suffix drafts, 10-token matching within each request only")
     ap.add_argument("--sglang-prefill-slots", type=int, help="request capacity per full prefill graph")
     ap.add_argument("--sglang-mixed-chunk", action="store_true", help="enable SGLang mixed chunked prefill")
     ap.add_argument("--out", type=Path, required=True)
@@ -278,6 +287,11 @@ def parser():
 
 def parse_options(ap):
     args = ap.parse_args()
+    if args.vllm_suffix is not None:
+        if args.engine != "vllm" or getattr(args, "qwen35", False):
+            ap.error("--vllm-suffix requires the vLLM Qwen3 benchmark")
+        if not 1 <= args.vllm_suffix < args.context:
+            ap.error("--vllm-suffix needs a positive draft length shorter than the context")
     if not 0 <= args.poll_us < 2**31 or (args.poll_us and args.engine != "flash"):
         ap.error("--poll-us needs Flash Exec and a nonnegative 32-bit interval")
     for option in ("prefill_delay_steps", "prefill_delay_min_decode"):

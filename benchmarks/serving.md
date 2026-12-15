@@ -123,7 +123,7 @@ engines. For a same-depth test and a tuning sweep, report both results.
 
 ## Qwen3
 
-For Qwen3, omit `--qwen35` and the draft controls. Point the variables at
+For Qwen3, omit `--qwen35` and the MTP controls. Point the variables at
 the corresponding Qwen3 model and FXQ file. To compare fixed shapes and
 arrival spacing, use [stream_sweep.py](../tools/stream_sweep.py).
 
@@ -132,6 +132,27 @@ python tools/stream_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
   --lib build/stream.so --slots 8 --clients 1,8 --shapes 64x128,1024x128 \
   --out build/stream.json
 ```
+
+### Compare suffix verification
+
+Both streaming sweeps accept `--vllm-suffix 3` for Qwen3. This asks vLLM
+to propose three tokens using a match of up to ten tokens within the
+current request. It disables the [cross-request corpus](https://docs.vllm.ai/en/stable/features/speculative_decoding/suffix/).
+The JSON records the requested `speculative_config` and the resolved
+scheduler setting.
+
+```bash
+args=(--model "$MODEL" --data build/test.jsonl --clients 32 --host-cpu --seed 1493)
+python tools/math_sweep.py vllm "${args[@]}" --out build/vllm-plain.json
+python tools/math_sweep.py vllm "${args[@]}" --vllm-suffix 3 --out build/vllm-suffix.json
+```
+
+Compare each engine to its own baseline. For the corresponding
+[Flash Exec option](../docs/guide.md#try-suffix-verification-on-qwen3),
+use `FLASH_SUFFIX=0` and `FLASH_SUFFIX=1` on the same Hopper build.
+The engines can choose different matches, include different rows in a
+verification step and return different greedy answers. Check strict
+scores alongside correct answers per second.
 
 ### Compare graph coverage and scheduling
 
