@@ -156,7 +156,8 @@ between graph sizes after any step.
 The [CPU reference test](../tests/gated_delta.cu) checks gated outputs
 and reconstructs the accepted state after every step. It covers slot
 reordering, padding, switching kernels, and repeated acceptance,
-rejection and alternating decisions.
+rejection and alternating decisions. The [serving study](../results/recurrent-20261215/README.md)
+compares the two updates at fixed prompt delays and with timed arrivals.
 
 ### Reading the KV cache once for two positions
 
