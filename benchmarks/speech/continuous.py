@@ -53,9 +53,8 @@ def workload(args):
 
         def generate(connection, i, epoch):
             prompt = i % len(TEXTS)
-            stats, pcm = tts(
-                connection, prompt, 42 + i // len(TEXTS), None, args.vllm, epoch=epoch
-            )
+            seed = 42 + i // len(TEXTS) if args.seeded else None
+            stats, pcm = tts(connection, prompt, seed, None, args.vllm, epoch=epoch)
             return {"prompt": prompt, **stats}, pcm
 
         return generate
@@ -162,6 +161,11 @@ def main():
     t = sub.add_parser("tts")
     o = sub.add_parser("omni")
     t.add_argument("--vllm", action="store_true", help="use vLLM-Omni PCM streaming fields")
+    t.add_argument(
+        "--seeded",
+        action="store_true",
+        help="send explicit seeds (some servers isolate these requests from batches)",
+    )
     o.add_argument("--question", type=Path, required=True)
     for command, repeat, delay in ((t, 16, 5), (o, 8, 30)):
         command.add_argument("--port", type=int, required=True)

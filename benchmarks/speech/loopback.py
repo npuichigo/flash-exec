@@ -90,7 +90,11 @@ class Speech(Handler):
             or body["max_new_tokens"] != 256
         ):
             raise ValueError("expected the streaming CustomVoice workload")
-        options = {"voice": body["voice"], "language": body["language"], "seed": body["seed"]}
+        options = {
+            "voice": body["voice"],
+            "language": body["language"],
+            "seed": body.get("seed"),
+        }
         if self.server.service is not None:
             if mode != "overlap":
                 raise ValueError("serial playback needs a dedicated session")

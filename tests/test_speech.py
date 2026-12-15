@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "speech"))
 
 from client import tts_trials
-from continuous import run_level, summarize
+from continuous import run_level, summarize, workload
 from metrics import BLOCK, measure
 
 from workloads import events, tts
@@ -145,6 +145,22 @@ class TimingTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "benchmark adapter"),
         ):
             tts(None, 0, 42, "serial", False)
+
+    def test_load_client_omits_seed_unless_requested(self):
+        for explicit in (False, True):
+            generate = workload(SimpleNamespace(model="tts", vllm=True, seeded=explicit))
+            response = Mock()
+            response.read1.side_effect = [LOUD, b""]
+            with patch("workloads.post", return_value=(0, response)) as post:
+                row, _ = generate(None, 5, 0)
+            body = post.call_args.args[2]
+            self.assertEqual(row["request"], body)
+            self.assertEqual(row["prompt"], 2)
+            self.assertEqual(row["start_ms"], 0)
+            if explicit:
+                self.assertEqual(body["seed"], 43)
+            else:
+                self.assertNotIn("seed", body)
 
 
 if __name__ == "__main__":
