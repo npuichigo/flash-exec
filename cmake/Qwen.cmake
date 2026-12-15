@@ -13,15 +13,7 @@ target_sources(flash_qwen PUBLIC FILE_SET HEADERS BASE_DIRS include FILES
   include/flash/models/qwen3/green.hpp
   include/flash/models/qwen3/model.hpp
   include/flash/models/qwen3/options.hpp
-  include/flash/models/qwen3/recording.hpp
-  include/flash/models/qwen35/model.hpp
-  # Compatibility includes for existing applications.
-  include/flash/green.hpp
-  include/flash/inference.hpp
-  include/flash/qwen.hpp
-  include/flash/qwen35.hpp
-  include/flash/qwen_options.hpp
-  include/flash/recording.hpp)
+  include/flash/models/qwen3/recording.hpp)
 
 if(FLASH_EXEC_BACKEND STREQUAL "cpu")
   target_sources(flash_qwen PRIVATE src/models/qwen3/cpu.cpp)
@@ -45,7 +37,9 @@ else()
   option(FLASH_EXEC_BUILD_QWEN35 "Build the Qwen3.5-0.8B CUDA decoder and MTP head" ON)
   if(FLASH_EXEC_BUILD_QWEN35)
     target_sources(flash_qwen PRIVATE src/models/qwen35/cuda.cu
-                   PUBLIC FILE_SET HEADERS FILES include/flash/models/qwen35.hpp)
+                   PUBLIC FILE_SET HEADERS FILES
+                   include/flash/models/qwen35.hpp
+                   include/flash/models/qwen35/model.hpp)
     target_compile_definitions(flash_qwen PUBLIC FLASH_EXEC_QWEN35=1)
   endif()
   set_target_properties(flash_qwen PROPERTIES CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED YES

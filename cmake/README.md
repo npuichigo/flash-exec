@@ -91,8 +91,6 @@ The default package exports two CMake targets. The core target
 Use [`<flash/models/qwen3.hpp>`](../include/flash/models/qwen3.hpp) or
 [`<flash/models/qwen35.hpp>`](../include/flash/models/qwen35.hpp) for
 the corresponding loader. The latter requires the Qwen3.5 CUDA build.
-[`<flash/inference.hpp>`](../include/flash/inference.hpp) includes
-the enabled Qwen loaders for existing applications.
 The [standalone consumer](../tests/consumer/main.cpp) reads token IDs via
 `co_await` and checks a Qwen3-0.6B completion.
 
@@ -190,7 +188,7 @@ policy and memory budget per instance. For example, these engines use
 different streams and graph policies in a CUDA build with nvexec.
 
 ```cpp
-#include <flash/inference.hpp>
+#include <flash/models/qwen3.hpp>
 
 void compare(const std::string& checkpoint) {
     using namespace flash;

@@ -1,4 +1,7 @@
-#include "flash/inference.hpp"
+#include "flash/models/qwen3.hpp"
+#ifdef FLASH_EXEC_QWEN35
+#include "flash/models/qwen35.hpp"
+#endif
 #include <charconv>
 #include <chrono>
 #include <cstdlib>

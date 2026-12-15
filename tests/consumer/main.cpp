@@ -1,5 +1,5 @@
 // Build this file either in-tree or as a standalone installed-package test.
-#include <flash/inference.hpp>
+#include <flash/models/qwen3.hpp>
 #include <iostream>
 #include <stdexcept>
 

@@ -1,6 +1,9 @@
 // The application thread owns the connected operation states. A single
 // eventfd signals the transition from an empty queue to readable output.
-#include "flash/inference.hpp"
+#include "flash/models/qwen3.hpp"
+#ifdef FLASH_EXEC_QWEN35
+#include "flash/models/qwen35.hpp"
+#endif
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
