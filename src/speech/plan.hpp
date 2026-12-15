@@ -1,0 +1,125 @@
+#pragma once
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <exception>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+namespace flash::speech {
+// Slot addresses persistent state. The row within a replay is temporary.
+// Decoder steps use begin. A waveform consumes the range [begin, end).
+struct Route {
+    std::int64_t begin, end, slot;
+};
+
+struct Result {
+    int token = 0;
+    std::span<float> audio{};
+    int rows = 0;
+};
+
+using Mask = std::uint64_t;
+constexpr Mask bit(int slot) noexcept {
+    return Mask{1} << slot;
+}
+
+// A request can be ready on several streams at once. Each coroutine
+// records its next operation directly in its slot. The tick selects
+// compatible rows, and only a mask survives each launch. There is no
+// handoff, copy of request state or queue of steps between streams.
+template <class Driver, size_t N> class Plan {
+    struct Work {
+        int key, begin, end;
+        std::uint64_t order;
+    };
+    struct Stream {
+        Mask ready = 0; // slot has offered a step
+        Mask rows = 0;  // immutable mapping for this replay
+        Mask busy = 0;  // result not yet consumed
+        bool done = false;
+    };
+    std::vector<std::array<Work, N>> slots_;
+    std::array<Driver*, N> drivers_;
+    std::array<Stream, N> streams_{};
+    std::array<Route, 64> batch_;
+    std::uint64_t order_ = 0;
+    std::exception_ptr failure_;
+
+  public:
+    explicit Plan(int count, std::array<Driver*, N> drivers) : drivers_(drivers) {
+        if (count < 1 || count > 64) throw std::invalid_argument("invalid speech slot count");
+        slots_.resize(count);
+    }
+    Plan(const Plan&) = delete;
+
+    void offer(size_t lane, int slot, int key, int begin, int end = 0) {
+        if (failure_) std::rethrow_exception(failure_);
+        auto& cell = slots_.at(slot).at(lane);
+        auto& stream = streams_[lane];
+        if ((stream.ready | stream.busy) & bit(slot))
+            throw std::logic_error("speech step already pending");
+        cell = {key, begin, end, order_++};
+        stream.ready |= bit(slot);
+    }
+
+    void dispatch() {
+        for (size_t lane = 0; lane < N; ++lane) {
+            auto& s = streams_[lane];
+            if (!s.ready || s.busy) continue;
+            // The oldest offer selects the shape. A busy decode loop
+            // cannot starve a prefill or a different window size.
+            auto* first = &slots_[std::countr_zero(s.ready)][lane];
+            for (Mask m = s.ready & (s.ready - 1); m; m &= m - 1) {
+                auto& next = slots_[std::countr_zero(m)][lane];
+                if (next.order < first->order) first = &next;
+            }
+            s.rows = 0;
+            size_t count = 0;
+            for (Mask m = s.ready; m; m &= m - 1) {
+                int slot = std::countr_zero(m);
+                auto& next = slots_[slot][lane];
+                if (next.key != first->key) continue;
+                s.rows |= bit(slot);
+                batch_[count++] = {next.begin, next.end, slot};
+            }
+            s.ready &= ~s.rows;
+            s.busy = s.rows;
+            s.done = false;
+            drivers_[lane]->launch(first->key, std::span<const Route>(batch_.data(), count));
+        }
+    }
+
+    Mask retire() {
+        Mask changed = 0;
+        for (size_t i = 0; i < N; ++i) {
+            auto& s = streams_[i];
+            if (!s.busy || s.done || !drivers_[i]->ready()) continue;
+            s.done = true;
+            changed |= s.busy;
+        }
+        return changed;
+    }
+
+    std::optional<Result> take(size_t lane, int slot) {
+        if (failure_) std::rethrow_exception(failure_);
+        if (size_t(slot) >= slots_.size()) throw std::out_of_range("invalid speech slot");
+        auto& s = streams_.at(lane);
+        if (!s.done || !(s.busy & bit(slot))) return {};
+        // Rows were packed in increasing slot order. Count lower set
+        // bits to find the output without storing a second result table.
+        auto r = drivers_[lane]->row(std::popcount(s.rows & (bit(slot) - 1)));
+        r.rows = std::popcount(s.rows);
+        s.busy &= ~bit(slot);
+        return r;
+    }
+
+    void shutdown(std::exception_ptr e) noexcept {
+        for (auto* driver : drivers_)
+            driver->drain();
+        failure_ = e;
+    }
+};
+} // namespace flash::speech

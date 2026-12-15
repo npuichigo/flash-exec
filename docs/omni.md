@@ -224,9 +224,11 @@ with model.batcher(max_batch=4, capacity=256) as service:
 ```
 
 Each request owns a [sender pipeline](../src/models/qwen25_omni/pipeline.hpp).
-One [C++ worker](../src/speech/serve.hpp) drives all of them. The
-[three stage queues](../src/models/qwen25_omni/batch.cpp) can have
-different batch sizes at the same instant.
+One [C++ worker](../src/speech/serve.hpp) drives all of them. A
+[single slot table](../src/speech/plan.hpp) records the next operation
+for each request. A bit mask per CUDA stream identifies which slots
+can run. The three streams can have different batch sizes at the same
+instant.
 
 | Stage | What can run together |
 | --- | --- |

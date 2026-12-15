@@ -7,15 +7,15 @@ struct Batch {
     using Options = Limits;
     Limits limits;
     speech::Replays text, speech_codes, waveform;
-    speech::Queue thinker, talker, renderer;
+    speech::Plan<speech::Replays, 3> plan;
 
     Batch(Limits options, int slots, const speech::Client& client,
           std::span<const speech::Graph> graphs, speech::Inbox& inbox)
         : limits(options), text(0, slots, client, graphs, inbox),
           speech_codes(1, slots, client, graphs, inbox), waveform(2, slots, client, graphs, inbox),
-          thinker(text, slots), talker(speech_codes, slots), renderer(waveform, slots) {}
+          plan(slots, {&text, &speech_codes, &waveform}) {}
 
-    struct Decode : speech::Endpoint {
+    struct Decode : speech::Endpoint<3> {
         const cuda::Timer& timer;
         double &first, &end;
         int& count;
@@ -23,7 +23,7 @@ struct Batch {
 
         void launch(int, int step) {
             if (!step && start) *start = timer.ms();
-            queue.enqueue(slot, step != 0, step);
+            offer(step != 0, step);
         }
         std::optional<int> poll(int) {
             auto result = take();
@@ -34,7 +34,7 @@ struct Batch {
         }
     };
 
-    struct Render : speech::Endpoint {
+    struct Render : speech::Endpoint<3> {
         Batch& batch;
         const cuda::Timer& timer;
         Timings& times;
@@ -47,7 +47,7 @@ struct Batch {
             auto w = step.window;
             if (!times.chunks) times.render_start = timer.ms();
             int width = w.first ? batch.limits.window : batch.limits.first_window;
-            queue.enqueue(slot, width, w.begin, w.end);
+            offer(width, w.begin, w.end);
         }
         std::optional<std::span<float>> poll(int) {
             auto result = take();
@@ -68,15 +68,15 @@ struct Batch {
         Pipeline<Decode, Render, Request> pipeline;
 
         Request(Batch& b, const speech::Client& c, int s, int budget)
-            : client(c), slot(s), thinker{{b.thinker, s, stats[0]},
+            : client(c), slot(s), thinker{{b.plan, 0, s, stats[0]},
                                           timer,
                                           times.first_text,
                                           times.text_done,
                                           times.text_tokens},
-              talker{{b.talker, s, stats[1]}, timer,
-                     times.first_code,        times.codes_done,
-                     times.speech_codes,      &times.talk_start},
-              renderer{{b.renderer, s, stats[2]}, b, timer, times},
+              talker{{b.plan, 1, s, stats[1]}, timer,
+                     times.first_code,         times.codes_done,
+                     times.speech_codes,       &times.talk_start},
+              renderer{{b.plan, 2, s, stats[2]}, b, timer, times},
               pipeline({b.limits.text, budget, b.limits.first_window, b.limits.window}, thinker, talker,
                        renderer, *this) {
             if (budget > b.limits.codes) throw std::invalid_argument("Omni speech budget");
@@ -101,7 +101,7 @@ struct Batch {
     };
 
     void run(int slots, speech::Service<Batch>& service, speech::Inbox& inbox) {
-        speech::serve(slots, service, inbox, thinker, talker, renderer);
+        speech::serve(slots, service, inbox, plan);
     }
 };
 } // namespace

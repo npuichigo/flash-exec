@@ -1,5 +1,5 @@
 #pragma once
-#include "stage.hpp"
+#include "plan.hpp"
 #include <cuda.h>
 
 namespace flash::speech {

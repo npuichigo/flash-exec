@@ -107,8 +107,9 @@ sf.write("bob.wav", np.concatenate(bob), 24000)
 
 The [scheduler](../src/speech/serve.hpp) gives each request a slot and
 starts its own [sender graph](../src/models/qwen3_tts/pipeline.hpp).
-The [Talker and codec](../src/models/qwen3_tts/batch.cpp) each batch
-ready rows independently. The oldest row selects a compatible graph
+The [Talker and codec](../src/models/qwen3_tts/batch.cpp) choose
+ready rows independently from [one slot table](../src/speech/plan.hpp).
+The oldest row selects a compatible graph
 and all matching rows join it. Two requests can share a Talker step at
 different frame numbers. Their audio windows can run at different times.
 The scheduler reuses a slot as soon as the last branch retires, even
