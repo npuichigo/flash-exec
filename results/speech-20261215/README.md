@@ -11,7 +11,7 @@ are medians, including tokenization, preparation, HTTP and delivery.
 Model loading, graph capture, WAV storage and transcription are
 outside the clocks.
 
-[All tables](tables.md) · [Request records](data) · [Reproduce](reproduce.md)
+[Original tables](tables.md) · [Native decoder follow-up](#after-fusing-the-predictor) · [Replay a pair](reproduce.md#replay-a-pair) · [Request records](data) · [Reproduce](reproduce.md)
 
 ## What does changing the sender graph buy?
 
@@ -89,6 +89,32 @@ normalized matches on Flash Exec CUDA, with two word edits out of
 punctuation and expand 9 and 2. A recognition error can come from
 either model. These three repeated texts do not measure voice identity,
 prosody or general speech quality.
+
+## After fusing the predictor
+
+The comparison above used [55bb214](https://github.com/npuichigo/flash-exec/commit/55bb214).
+We then [fused the final normalization and embedding work](https://github.com/npuichigo/flash-exec/pull/91)
+in the native residual predictor. A Talker frame now takes 662 kernels,
+down from 692. We kept the two senders and timed another 30 pairs on the
+same H100 at [7cf18f6](https://github.com/npuichigo/flash-exec/commit/7cf18f6).
+
+| Client event | Serial | Overlap |
+| --- | ---: | ---: |
+| First PCM | 220.2 ms | 7.0 ms |
+| First nonquiet block received | 221.9 ms | 31.4 ms |
+| HTTP complete | 238.6 ms | 220.7 ms |
+
+All 30 pairs still had identical PCM within each pair. Compare [one
+recording at a time](reproduce.md#replay-a-pair) to see why the gap
+widens with utterance length. On the 30-word prompt, the first PCM
+arrived at 407.7 ms with serial delivery and 6.9 ms with overlap.
+
+In [30 separate requests](decoder.md#standalone-tts-runs), the client
+measured 39.7 ms per second of speech. Keeping the initial quiet gave
+an estimated onset of 446.7 ms. Whisper matched 28 transcripts and
+found two word edits across 480 words. The FP32 reduction order
+changed between revisions, which affected the sampled codes and
+lengths. The other servers were only measured in the original study.
 
 ## What changes with an image and a spoken question?
 

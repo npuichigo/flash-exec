@@ -354,7 +354,10 @@ two Flash Exec rows share the same sender graph. Leading silence
 also matters. If a player preserves it, SGLang-Omni with CuTeDSL
 reaches the first nonquiet block at an estimated 383 ms, compared
 with 442 ms for Flash Exec CUDA. These are single-request results.
-[Check the transcripts, playback gaps and server settings](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215).
+The comparison uses [55bb214](https://github.com/npuichigo/flash-exec/commit/55bb214).
+We repeated the paired test after fusing the native predictor.
+
+[Check transcripts and settings](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215) · [See the follow-up](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215#after-fusing-the-predictor) · [Replay a pair](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/reproduce.md#replay-a-pair)
 
 ### What happens when the speech budget runs out?
 

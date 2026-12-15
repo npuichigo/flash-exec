@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash Exec · Streaming speech</title>
+<style>
+:root {--bg:#f4f7fa;--ink:#112937;--soft:#506376;--line:#d9e1e8;--serial:#6048bd;--overlap:#00785d}
+* {box-sizing:border-box}
+body {margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main {max-width:1000px;margin:auto;padding:22px}
+header, nav, .row, .controls, #actions, .bar {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header, nav, .row, .bar {justify-content:space-between}
+header {margin-bottom:18px;font-size:14px;color:var(--soft)}
+.brand {display:inline-flex;align-items:center;gap:9px;font-size:18px;letter-spacing:-.04em;color:var(--ink);font-weight:760}
+.hero {background:#102635;color:#fff;border-radius:20px;padding:25px 30px;position:relative;overflow:hidden}
+.hero:after {content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at top right,#34fac41a,transparent 64%)}
+h1,p {margin:0}
+.key.ring:before {width:7px;height:7px;background:white;border:2px solid var(--ink);border-radius:50%;margin-bottom:1px}
+h1 {font-size:clamp(25px,3.2vw,30px);line-height:1.18;letter-spacing:-.043em;font-weight:650}
+.hero p {margin-top:8px;font-size:15px;color:#c3d3e1}
+#results {font-size:clamp(27px,4.1vw,39px);font-weight:690;letter-spacing:-.061em;line-height:1.25}
+#results span:first-child {color:#c8bbff}
+#results span:last-child {color:#6ef5c8}
+#results i {font-style:normal;font-size:.82em;color:#afbfcc;vertical-align:5%}
+.hero small {color:#c3d3e1}
+.panel {padding:24px 30px;background:white;border:1px solid var(--line);border-radius:20px;margin:15px 0}
+small,.note, label {font-size:14px;color:var(--soft)}
+button,select {font:inherit;color:var(--ink);background:white;border:1px solid #c7d3dd;cursor:pointer;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:600}
+button:focus-visible,select:focus-visible {outline:3px solid #2684d9;outline-offset:3px}
+button:hover,select:hover {background:#edf3fa}
+button[aria-pressed=true] {color:white;background:var(--ink);border-color:var(--ink)}
+select {padding:7px;margin-left:5px}
+#quote {font-size:clamp(18px,2.5vw,24px);letter-spacing:-.023em;line-height:1.4;margin:18px 0 6px;font-weight:580}
+#choices {display:flex;gap:6px;flex-wrap:wrap}
+.bar {padding:16px 0 5px;margin-top:16px;border-top:1px solid var(--line)}
+#chart {width:100%;height:200px;display:block}
+#chart text {font-size:12px;fill:var(--soft)}
+.key {font-size:14px;font-weight:640}
+.serial {color:var(--serial)}
+.overlap {color:var(--overlap)}
+.key:before {content:"";width:17px;height:3px;display:inline-block;margin:0 6px 4px 0;background:currentColor}
+.key.serial:before {height:0;border-top:3px dashed currentColor;background:none}
+table {border-collapse:collapse;width:100%;text-align:right}
+th,td {border-top:1px solid var(--line);padding:10px 0}
+th {font-weight:500;color:var(--soft);font-size:14px}
+th:first-child,td:first-child {text-align:left}
+td:first-child {font-weight:650}
+td code {font-weight:450;font-size:14px;display:inline-block;margin-left:6px}
+#actions {padding:16px 0;gap:8px}
+#play0,#play1 {color:white;border-color:transparent}
+#play0 {background:var(--serial)}
+#play1 {background:var(--overlap)}
+#play0:hover,#play1:hover {filter:brightness(.86)}
+#status {margin-left:auto;color:var(--soft);font-size:14px}
+#stop:disabled {cursor:default;color:#647585;background:#f2f5f7}
+#meter {background:#e3eaf0;border-radius:3px;margin-bottom:12px;overflow:hidden}
+#meter div {height:4px;width:0;background:var(--ink)}
+footer {color:var(--soft);font-size:14px;padding:0 6px}
+footer strong {color:var(--ink)}
+footer p+p {margin-top:6px}
+[hidden] {display:none!important}
+@media(max-width:700px) {
+ main {padding:12px}
+ header {font-size:12px;gap:8px}
+ .hero,.panel {padding:18px}
+ #chart {height:180px}
+ #choices button {padding:8px 11px}
+ td code {display:block;margin:0;font-size:12px}
+ th {font-size:12px;padding-left:4px;max-width:54px}
+ td {font-size:14px}
+ .controls {gap:6px}
+ #status {margin:0;width:100%}
+ .note {font-size:13px}
+}
+@media(max-width:430px) {
+ .hero,.panel {padding:14px}
+ main {padding:9px}
+ td {font-size:13px}
+ th {font-size:11px}
+ .key {font-size:13px}
+ #actions button {font-size:13px;padding:8px 10px}
+}
+</style>
+<main>
+<header>
+  <span class="brand"><svg width="32" height="26" viewBox="0 0 32 26" aria-hidden="true">
+    <path d="M2 13h5l4-10 6 20 4-10h9" stroke="#00785d" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="25" cy="5" r="3" fill="#6048bd"/>
+  </svg>Flash Exec</span>
+  <span>Qwen3-TTS &nbsp; / &nbsp; 0.6B &nbsp; / &nbsp; CUDA</span>
+</header>
+<section class="hero row">
+  <div>
+    <h1>Same audio, less waiting</h1>
+    <p id="match"></p>
+  </div>
+  <div>
+    <div id="results"><span id="before"></span> <i>→</i> <span id="after"></span></div>
+    <small>Median first PCM · serial to overlap</small>
+  </div>
+</section>
+<section class="panel">
+  <nav aria-label="Select recording">
+    <div id="choices"></div>
+    <label>Seed <select id="seed"></select></label>
+  </nav>
+  <p id="quote"></p>
+  <p class="note" id="clip"></p>
+  <div class="bar">
+    <strong>Audio received</strong>
+    <div class="controls"><span class="key serial">Serial</span><span class="key overlap">Overlap</span><span class="key ring">Active PCM</span></div>
+  </div>
+  <svg id="chart" role="img" aria-label="Cumulative audio received by the client, from request submission to completion"></svg>
+  <table aria-label="Elapsed milliseconds from the HTTP request">
+    <thead><tr><th>Schedule</th><th>First PCM</th><th>Active PCM</th><th>HTTP done</th><th>Onset</th></tr></thead>
+    <tbody id="values"></tbody>
+  </table>
+  <div id="actions">
+    <button id="replay">↻ Slow replay</button>
+    <button id="play0">▶ Play serial</button>
+    <button id="play1">▶ Play overlap</button>
+    <button id="stop" disabled>Stop</button>
+    <span id="status"></span>
+  </div>
+  <div id="meter"><div></div></div>
+  <p class="note" id="description"></p>
+</section>
+<footer>
+  <p><strong>What changed?</strong> With <code>let_value</code>, the codec waits for every speech code. With <code>when_all</code>, the codec can start after one 80 ms frame. Both schedules use stdexec and the same CUDA Graphs.</p>
+  <p><strong>What do the times mean?</strong> All values are milliseconds from the request. Active PCM marks receipt of the first 10 ms block at or above −40 dBFS RMS. Onset estimates when that block plays with leading quiet preserved and the earliest uninterrupted start. Device and browser latency are extra.</p>
+</footer>
+</main>
+<script>
+"use strict"
+const data = /*DATA*/
+const el = id => document.getElementById(id)
+const ms = value => value.toFixed(1)
+const modes = ["serial", "overlap"]
+const colors = modes.map(mode => getComputedStyle(document.documentElement).getPropertyValue("--" + mode))
+let promptIndex = 0, run, duration, width, cursor, reveal, playback, context, frame, ticket = 0
+el("before").textContent = ms(data.first[0]) + " ms"
+el("after").textContent = ms(data.first[1]) + " ms"
+el("match").textContent = data.runs.length + " matched pairs · identical PCM in each pair"
+const available = !!data.runs[0].pcm
+el("play0").hidden = el("play1").hidden = !available
+el("description").textContent = "Slow replay stretches the delivery timeline to three seconds. " +
+  (available ? "Play uses the recorded delays and full audio at normal speed." :
+   "To listen, build this page with --audio-dir and the matching client recordings.")
+const left = 45
+function svg(tag, attrs, text, root = el("chart")) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag)
+  for (const [k,v] of Object.entries(attrs)) node.setAttribute(k, v)
+  if (text !== undefined) node.textContent = text
+  root.append(node)
+  return node
+}
+function draw() {
+  const chart = el("chart"), top = 11
+  width = chart.clientWidth - left - 10
+  const height = chart.clientHeight - top - 31
+  chart.replaceChildren()
+  const ticks = width < 490 ? 3 : 6
+  const scale = Math.ceil(Math.max(...run.timings.map(t => t.wall_ms)) / (ticks * 5)) * 5
+  duration = scale * ticks
+  const x = t => left + width * t / duration
+  for (let i = 0; i <= 2; i++) {
+    const y = top + height * i / 2
+    svg("line", {x1:left, x2:x(duration), y1:y, y2:y, stroke:"#d8e2ea"})
+    svg("text", {x:left-8, y:y+4, "text-anchor":"end"}, (100 - 50*i) + "%")
+  }
+  for (let i = 0; i <= ticks; i++) {
+    const t = i * scale
+    svg("text", {x:x(t), y:top+height+22, "text-anchor":i === ticks ? "end" : "middle"},
+        t + (i === ticks ? " ms" : ""))
+  }
+  const clip = svg("clipPath", {id:"elapsed"})
+  reveal = svg("rect", {height:chart.clientHeight, width:chart.clientWidth}, undefined, clip)
+  const lines = svg("g", {"clip-path":"url(#elapsed)"})
+  for (const i of [1,0]) {
+    const t = run.timings[i]
+    const total = t.arrivals.reduce((n, a) => n+a[1], 0)
+    let path = "M" + left + " " + (top+height), bytes = 0, activeY
+    for (const [arrival, size] of t.arrivals) {
+      bytes += size
+      const y = top + height * (1 - bytes/total)
+      path += "H" + x(arrival) + "V" + y
+      if (arrival === t.active_ms) activeY = y
+    }
+    path += "H" + x(duration)
+    svg("path", {d:path+"V"+(top+height)+"H"+left+"Z", fill:colors[i], opacity:.065}, undefined, lines)
+    svg("path", {d:path, fill:"none", stroke:colors[i], "stroke-width":2.6,
+                 "stroke-dasharray":i ? "none" : "6 3", "stroke-linejoin":"round"}, undefined, lines)
+    svg("circle", {cx:x(t.first_ms), cy:top+height, r:4, fill:colors[i]}, undefined, lines)
+    svg("circle", {cx:x(t.active_ms), cy:activeY, r:4, fill:"white", stroke:colors[i],
+                   "stroke-width":2}, undefined, lines)
+  }
+  cursor = svg("line", {x1:0, x2:0, y1:top-5, y2:top+height+4, stroke:"#172b3a",
+                        "stroke-width":2, visibility:"hidden"})
+}
+function stop() {
+  ticket++
+  cancelAnimationFrame(frame)
+  if (playback) {
+    playback.stop()
+    playback.disconnect()
+    playback = null
+  }
+  el("stop").disabled = true
+  el("status").textContent = ""
+  el("meter").firstElementChild.style.width = "0"
+  if (cursor) cursor.setAttribute("visibility", "hidden")
+  if (reveal) reveal.setAttribute("width", el("chart").clientWidth)
+}
+function animate(clock, total, label) {
+  el("stop").disabled = false
+  function tick() {
+    const time = Math.max(0, clock())
+    if (time >= total) {
+      stop()
+      el("status").textContent = label + " complete"
+      return
+    }
+    cursor.setAttribute("visibility", time <= duration ? "visible" : "hidden")
+    const x = left + width * time / duration
+    cursor.setAttribute("transform", "translate(" + x + " 0)")
+    reveal.setAttribute("width", x)
+    el("meter").firstElementChild.style.width = (100*time/total)+"%"
+    el("status").textContent = label + " · " + Math.floor(time) + " ms"
+    frame = requestAnimationFrame(tick)
+  }
+  tick()
+}
+async function play(index) {
+  stop()
+  const id = ticket
+  try {
+    context ??= new AudioContext()
+    await context.resume()
+    if (id !== ticket) return
+    const raw = atob(run.pcm)
+    const pcm = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer)
+    const audio = context.createBuffer(1, raw.length/2, data.rate)
+    const channel = audio.getChannelData(0)
+    for (let i = 0; i < channel.length; i++) channel[i] = pcm.getInt16(i*2, true) / 32768
+    playback = context.createBufferSource()
+    playback.buffer = audio
+    playback.connect(context.destination)
+    const delay = run.timings[index].continuous_ms
+    const start = context.currentTime + .04
+    playback.start(start + delay/1000)
+    animate(() => 1000*(context.currentTime-start), delay+1000*audio.duration, index ? "Overlap" : "Serial")
+  } catch {
+    if (id !== ticket) return
+    stop()
+    el("status").textContent = "Audio playback unavailable"
+  }
+}
+function select() {
+  stop()
+  run = data.runs.find(r => r.prompt === promptIndex && r.seed === Number(el("seed").value))
+  Array.from(el("choices").children).forEach((b,i) => b.setAttribute("aria-pressed", i === promptIndex))
+  el("quote").textContent = run.text
+  el("clip").textContent = "Ryan · " + run.seconds.toFixed(2) + " s · " + run.lead + " ms of leading quiet"
+  el("values").replaceChildren()
+  run.timings.forEach((t,i) => {
+    const row = el("values").insertRow()
+    const name = row.insertCell(), code = document.createElement("code")
+    name.className = modes[i]
+    name.textContent = i ? "Overlap" : "Serial"
+    code.textContent = i ? "when_all" : "let_value"
+    name.append(code)
+    for (const v of [t.first_ms, t.active_ms, t.wall_ms, t.continuous_ms+run.lead])
+      row.insertCell().textContent = ms(v)
+  })
+  draw()
+}
+data.prompts.forEach((name,i) => {
+  const button = document.createElement("button")
+  button.textContent = name
+  button.onclick = () => { promptIndex = i; select() }
+  el("choices").append(button)
+})
+for (const seed of new Set(data.runs.map(r => r.seed))) el("seed").add(new Option(seed, seed))
+el("seed").onchange = select
+el("replay").onclick = () => {
+  stop()
+  const start = performance.now(), end = Math.max(...run.timings.map(t => t.wall_ms))
+  animate(() => (performance.now()-start)*end/3000, end, "Replay")
+}
+el("stop").onclick = stop
+el("play0").onclick = () => play(0)
+el("play1").onclick = () => play(1)
+window.addEventListener("pagehide", stop)
+select()
+new ResizeObserver(draw).observe(el("chart"))
+</script>
+</html>
