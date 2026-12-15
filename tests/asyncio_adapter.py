@@ -14,12 +14,13 @@ async def main(library, weights):
     france = [785, 6722, 315, 9625, 374]
     germany = [785, 6722, 315, 9856, 374]
     for invalid in (-1, 2**31, 1.5):
-        try:
-            FlashStream(library, weights, 2, poll_us=invalid)
-        except (ValueError, TypeError):
-            pass
-        else:
-            raise AssertionError("invalid polling interval")
+        for field in ("poll_us", "prefill_delay_steps"):
+            try:
+                FlashStream(library, weights, 2, **{field: invalid})
+            except (ValueError, TypeError):
+                pass
+            else:
+                raise AssertionError(f"invalid {field}")
 
     lib = configure(library)
     fd = ct.c_int(-1)
@@ -31,7 +32,8 @@ async def main(library, weights):
         if session or fd.value != -1 or reason not in error.value:
             raise AssertionError((size, error.value))
 
-    with FlashStream(library, weights, 2, context=32, rows=16, stream_interval=2, poll_us=50) as engine:
+    with FlashStream(library, weights, 2, context=32, rows=16, stream_interval=2,
+                     poll_us=50, prefill_delay_steps=2) as engine:
         async def collect(prompt, stops=()):
             return [part async for part in engine.generate(prompt, 2, stop_ids=stops)]
 

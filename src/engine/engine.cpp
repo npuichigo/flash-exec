@@ -122,6 +122,7 @@ struct Engine::Worker {
     std::variant<Window, Verified> decode_window;
 #endif
     std::optional<Window> prefill;
+    int deferred_steps = 0;
 
     Worker(Inbox& e, Runner& r)
         : engine(e), runner(r), pack(r.pack_prompts()), slots(e.limits_.slots),
@@ -258,6 +259,7 @@ struct Engine::Worker {
         f.rows.clear();
         f.select.clear();
         int prefills = 0;
+        bool partial = false;
         for (int i = 0; i < engine.limits_.slots; ++i) {
             auto& slot = slots[i];
             auto& j = slot.job;
@@ -266,6 +268,7 @@ struct Engine::Worker {
                 if (!slot.outstanding) std::exchange(j, nullptr)->cancel();
             } else if (!j->issued) {
                 ++prefills;
+                partial |= j->position != 0;
             } else if (j->issued < j->request.max_new && (!prefill || !j->output.empty())) {
                 // With separate streams the first read of shared KV and
                 // feedback must follow the prompt's completion event.
@@ -275,7 +278,16 @@ struct Engine::Worker {
                 ++slot.outstanding;
             }
         }
-        if (!prefills || (prefill && prefill->full())) return;
+        if (prefill && prefill->full()) return;
+        // A nonempty decode batch will launch on this turn. Count launches
+        // only, so a busy device or an idle engine cannot spend the budget.
+        if (prefills && !partial && !f.rows.empty() &&
+            deferred_steps < engine.limits_.prefill_delay_steps) {
+            ++deferred_steps;
+            return;
+        }
+        deferred_steps = 0;
+        if (!prefills) return;
         auto& destination = prefill ? prompt : f;
         for (int i = 0; i < engine.limits_.slots; ++i) {
             auto& slot = slots[i];
@@ -283,7 +295,12 @@ struct Engine::Worker {
             if (!j || j->issued || j->stopped()) continue;
             const auto& input = j->request.prompt;
             int available = engine.limits_.rows - int(destination.rows.size());
-            if (!available) break;
+            if (!available) {
+                // A packed batch can end exactly between prompts. The
+                // next one has already waited with this group.
+                deferred_steps = engine.limits_.prefill_delay_steps;
+                break;
+            }
             int quota = pack ? available : available / prefills--;
             int end = std::min(int(input.size()), j->position + quota);
             for (; j->position < end; ++j->position)

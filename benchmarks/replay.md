@@ -85,6 +85,28 @@ scoped operations. Use a separate report for the refill comparison.
 `--compare-refill` also honors `--clients`, including the wave width.
 Independent arrivals have no client cap.
 
+## Group prompts that arrive on different steps
+
+Set `--prefill-delay-steps N` before the model arguments to allow up to
+N decode launches while new prompts accumulate. The default is zero.
+This is most useful when a new prompt requires a separate forward pass.
+The worker launches immediately if there is no decode work. Compare the
+time to the first token and to the last token as well as throughput.
+
+```sh
+for delay in 0 2 4; do
+  build/bench-replay --limits 64 1020 8192 --clients 64 --repeat 3 \
+    --prefill-delay-steps "$delay" --qwen35 qwen35.fxq questions.ids 512 \
+    > "group-$delay.jsonl"
+done
+```
+
+The streaming harnesses `tools/math_sweep.py` and `tools/stream_sweep.py`
+accept the same option for Flash Exec. The reports record
+`prefill_delay_steps`. To measure the effect on continuing requests,
+use variable output lengths and replace completed requests immediately
+or replay timed arrivals.
+
 ## Trade CPU time for a longer interval between device polls
 
 The default worker yields between polls while frames are in flight.

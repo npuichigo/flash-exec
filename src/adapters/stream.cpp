@@ -6,7 +6,9 @@
 #endif
 #include <cerrno>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <span>
 #include <sys/eventfd.h>
 #include <system_error>
@@ -146,16 +148,25 @@ struct Config {
     float temperature = 0, top_p = 1;
     unsigned seed = 0;
     int qwen35 = 0, draft_vocab = 0, graphs = 1, early_readback = 1, check_before_launch = 1;
+    int prefill_delay_steps = 0;
 };
 } // namespace
 
 extern "C" void* flash_stream_open_config(const char* model, const Config* config, size_t size, int* fd,
                                           char* error, size_t bytes) noexcept {
     try {
-        if (!model || !fd || !config || size != sizeof(Config))
+        constexpr size_t original = offsetof(Config, prefill_delay_steps);
+        if (!model || !fd || !config || (size != original && size != sizeof(Config)))
             throw std::invalid_argument("invalid stream configuration or library version");
-        const auto& c = *config;
-        Limits limits{c.slots, c.context, c.rows, c.depth, {c.temperature, c.top_p, c.seed}, c.poll_us};
+        Config c{};
+        std::memcpy(&c, config, size);
+        Limits limits{c.slots,
+                      c.context,
+                      c.rows,
+                      c.depth,
+                      {c.temperature, c.top_p, c.seed},
+                      c.poll_us,
+                      c.prefill_delay_steps};
         limits.validate();
         if (c.slots > 1024 || c.context > 40960 || c.rows > 16384)
             throw std::invalid_argument("invalid stream limits");

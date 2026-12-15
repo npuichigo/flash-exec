@@ -142,6 +142,96 @@ void independent_phases() {
     assert(broken.drained && broken.prompts.drained);
 }
 
+void deferred_prefill() {
+    // Start two sends on different token completions. One live request
+    // keeps decoding while both new arrivals wait for the same prompt pass.
+    struct Split : Mock {
+        struct Prompts : Mock {
+            Split* owner{};
+            std::vector<int> after;
+            void launch(int id, Batch b) override {
+                after.push_back(owner->launches);
+                Mock::launch(id, b);
+                for (int i : b.select)
+                    owner->feedback[b.rows[i].slot] = feedback[b.rows[i].slot];
+            }
+        } prompts;
+        Split() { prompts.owner = this; }
+        Runner* prompt_runner() noexcept override { return &prompts; }
+    };
+    for (int steps : {0, 2, 50}) {
+        Split device;
+        Limits l{.slots = 3, .context = 16, .rows = 6, .depth = 1, .prefill_delay_steps = steps};
+        {
+            Engine e(device, l, 100);
+            Task b(e, {{20, 21}, 1}), c(e, {{30}, 1});
+            Task a(e, {{10}, 5, -1, {}, [&](int token) {
+                           if (token == 11) b.start();
+                           if (token == 12) c.start();
+                       }});
+            a.start();
+            assert(a.get() == Tokens({11, 12, 13, 14, 15}));
+            assert(b.get() == Tokens({22}));
+            assert(c.get() == Tokens({31}));
+        }
+        if (steps == 0)
+            assert(device.prompts.after == std::vector<int>({0, 0, 1}));
+        else {
+            assert(device.prompts.after == std::vector<int>({0, std::min(steps, 4)}));
+            assert(device.prompts.trace[1].size() == 3);
+        }
+    }
+
+    // A partial prompt resumes on the very next step. A later arrival
+    // can still stop while its first prefill is deferred.
+    Mock device;
+    Limits limits{.slots = 3, .context = 16, .rows = 3, .depth = 1, .prefill_delay_steps = 2};
+    {
+        Engine e(device, limits, 100);
+        std::stop_source stop;
+        Task b(e, {{20, 21, 22, 23}, 1}), c(e, {{30}, 1, -1, stop.get_token()});
+        Task a(e, {{10}, 8, -1, {}, [&](int token) {
+                       if (token == 11) b.start();
+                       if (token == 15) c.start();
+                       if (token == 16) stop.request_stop();
+                   }});
+        a.start();
+        assert(a.get().size() == 8);
+        assert(b.get() == Tokens({24}));
+        assert(c.get().empty());
+    }
+    assert(device.trace.size() == 8);
+    for (int i = 0; i < 8; ++i)
+        assert(device.trace[i].size() == (i == 3 || i == 4 ? 3 : 1));
+
+    // The first arrival fills the remaining rows exactly. The next one
+    // already waited with that group and must not pay the delay twice.
+    struct Packed : Mock {
+        bool pack_prompts() const noexcept override { return true; }
+    } packed;
+    {
+        Engine e(packed, limits, 100);
+        Task b(e, {{20, 21}, 1}), c(e, {{30}, 1});
+        Task a(e, {{10}, 8, -1, {}, [&](int token) {
+                       if (token == 11) b.start();
+                       if (token == 12) c.start();
+                   }});
+        a.start();
+        assert(a.get().size() == 8);
+        assert(b.get() == Tokens({22}));
+        assert(c.get() == Tokens({31}));
+    }
+    assert(packed.trace[3].size() == 3);
+    assert(packed.trace[4].size() == 2 && packed.trace[4].back().token == 30);
+
+    limits.prefill_delay_steps = -1;
+    try {
+        limits.validate();
+        assert(false);
+    } catch (const std::invalid_argument&) {
+    }
+}
+
 void cancellation() {
     Mock m;
     m.gate = true;
@@ -585,6 +675,7 @@ int main() {
     token_stops();
     batching();
     independent_phases();
+    deferred_prefill();
     cancellation();
     cancel_while_occupied();
     cancel_without_progress();

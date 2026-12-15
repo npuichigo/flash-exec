@@ -75,7 +75,8 @@ def summarize(report):
         hits = [r["strict_hits"] for r in group]
         seconds = sum(r["seconds"] for r in group)
         tokens = sum(r["output_tokens"] for r in group)
-        extra = dict(poll_us=report.get("poll_us", ""), cpu_cores="")
+        extra = dict(poll_us=report.get("poll_us", ""),
+                     prefill_delay_steps=report.get("prefill_delay_steps", ""), cpu_cores="")
         if cpu is not None and (report["engine"] == "native" or "host_cpu" in report):
             elapsed_cpu = sum(t for t, p in zip(cpu, policies) if p == policy)
             extra["cpu_cores"] = elapsed_cpu / seconds
