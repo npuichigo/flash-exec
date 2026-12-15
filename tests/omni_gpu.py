@@ -3,9 +3,40 @@
 import sys
 
 import numpy as np
+import torch
 from PIL import Image
 from qwen25_omni import Model
 from scipy.signal import resample_poly
+
+
+@torch.inference_mode()
+def check_conditioning(session):
+    """Check the split input projection and RK4 table against the checkpoint."""
+    dit = session.model.token2wav.code2wav_dit_model
+    speaker = session.model.speaker_map["Chelsie"]
+    for width, window in session.windows.items():
+        x = window.noise[:width].reshape_as(window.state)
+        codes = window.indices[None]
+        window.velocity.begin(codes)
+        for i, j in ((0, 1), (window.steps - 1, 3)):
+            a, b = window.time[i : i + 1], window.time[i + 1 : i + 2]
+            expected = dit(
+                hidden_states=x,
+                condition_vector=speaker["ref_mel"].to(x),
+                speaker_embedding=speaker["cond"]
+                .to(x)
+                .unsqueeze(1)
+                .expand(1, x.size(1), -1),
+                quantized_code=codes,
+                time_step=a + (b - a) * (j / 3),
+                apply_cfg=True,
+            )
+            cond, plain = expected.chunk(2)
+            reference = cond + 0.5 * (cond - plain)
+            actual = window.velocity(window.index.new_tensor([i * 4 + j]), x)
+            relative = (actual - reference).norm() / reference.norm()
+            assert relative.item() < 0.01, relative.item()
+    torch.cuda.synchronize(session.device)
 
 
 def main():
@@ -19,6 +50,7 @@ def main():
 
     red = picture("red")
     session = model.capture(red, capacity=384)
+    check_conditioning(session)
     blue = picture("blue")
 
     class Disconnected(Exception):
@@ -48,7 +80,12 @@ def main():
         assert len(pcm) == times["speech_codes"] * 480
         assert np.isfinite(pcm).all() and 0.001 < np.abs(pcm).max() <= 1
         assert times["first_text"] <= times["talk_start"] <= times["first_code"]
-        assert times["first_code"] <= times["render_start"] <= times["first_audio"] <= times["done"]
+        assert (
+            times["first_code"]
+            <= times["render_start"]
+            <= times["first_audio"]
+            <= times["done"]
+        )
         if schedule == "overlap" and len(ids) > 1:
             assert times["talk_start"] <= times["text_done"]
         else:

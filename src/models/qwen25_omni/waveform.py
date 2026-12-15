@@ -2,6 +2,7 @@
 
 import torch
 
+from .conditioning import Velocity
 from .decoder import capture
 
 
@@ -10,24 +11,23 @@ class Waveform:
     steps = 9
 
     def __init__(self, token2wav, codes, speaker, size, seed):
-        self.dit = token2wav.code2wav_dit_model
+        dit = token2wav.code2wav_dit_model
         self.vocoder = token2wav.code2wav_bigvgan_model
         self.codes = codes
         self.host_range = torch.tensor([0, 1], dtype=torch.long, pin_memory=True)
         self.span = self.host_range.to(codes.device)
         self.indices = torch.arange(size, device=codes.device)
         self.window = codes.new_zeros((1, size))
-        frames = size * self.dit.repeats
-        self.state = torch.zeros((1, frames, self.dit.mel_dim), device=codes.device)
-        noise_shape = (max(size, codes.numel()), self.dit.repeats, self.dit.mel_dim)
-        self.noise = torch.randn(noise_shape, generator=torch.Generator().manual_seed(seed)).to(
-            codes.device
-        )
-        self.condition = speaker["cond"].to(self.state).unsqueeze(1).expand(1, frames, -1)
-        self.reference = speaker["ref_mel"].to(self.state)
+        frames = size * dit.repeats
+        self.state = torch.zeros((1, frames, dit.mel_dim), device=codes.device)
+        noise_shape = (max(size, codes.numel()), dit.repeats, dit.mel_dim)
+        self.noise = torch.randn(
+            noise_shape, generator=torch.Generator().manual_seed(seed)
+        ).to(codes.device)
         self.index = codes.new_zeros(1)
         t = torch.linspace(0, 1, self.steps + 1, device=codes.device)
         self.time = t - (torch.cos(torch.pi / 2 * t) - 1 + t)
+        self.velocity = Velocity(dit, self.time, speaker, self.state)
         self.pcm = torch.empty(size * 480, dtype=torch.float32, pin_memory=True)
 
     def begin(self):
@@ -39,28 +39,18 @@ class Waveform:
         valid = torch.minimum(offsets, self.span[1] - 1)
         self.window.copy_(self.codes.index_select(0, valid))
         self.state.copy_(self.noise.index_select(0, offsets).view_as(self.state))
-
-    def velocity(self, t, x):
-        pair = self.dit(
-            hidden_states=x,
-            condition_vector=self.reference,
-            speaker_embedding=self.condition,
-            quantized_code=self.window,
-            time_step=t,
-            apply_cfg=True,
-        )
-        conditioned, plain = pair.chunk(2)
-        return conditioned + 0.5 * (conditioned - plain)
+        self.velocity.begin(self.window)
 
     def advance(self):
         t = self.time.index_select(0, self.index)
+        row = self.index * 4
         self.index.add_(1)
         end = self.time.index_select(0, self.index)
         x, dt = self.state, end - t
-        k1 = self.velocity(t, x)
-        k2 = self.velocity(t + dt / 3, x + dt * k1 / 3)
-        k3 = self.velocity(t + dt * (2 / 3), x + dt * (k2 - k1 / 3))
-        k4 = self.velocity(end, x + dt * (k1 - k2 + k3))
+        k1 = self.velocity(row, x)
+        k2 = self.velocity(row + 1, x + dt * k1 / 3)
+        k3 = self.velocity(row + 2, x + dt * (k2 - k1 / 3))
+        k4 = self.velocity(row + 3, x + dt * (k1 - k2 + k3))
         self.state.add_((k1 + 3 * (k2 + k3) + k4) * dt / 8)
 
     def finish(self):
