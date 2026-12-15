@@ -1,5 +1,8 @@
 # Open diagnostic on H100
 
+For the separate numerical failure under `racecheck`, see the
+[paged attention test](attention.md).
+
 Compute Sanitizer's `initcheck` reported uninitialized reads in consumers
 of BF16 cuBLAS output during Qwen3 and Qwen3.5 checks. The default model
 path still has this warning. The [pipeline](../pipeline/README.md)
