@@ -98,25 +98,32 @@ def continuous(model, red, blue, heard, diffusion):
     # the unrolled whole-window graph small enough for the checkpoint test.
     streams = {"step": 3, "window": 1, "conditional": 2}[diffusion]
     if diffusion == "step":
-        for invalid in (95, 192.5):
+        for options, error in (
+            ({"waveform_batch_budget": 95}, "waveform_batch_budget"),
+            ({"waveform_batch_budget": 192.5}, "waveform_batch_budget"),
+            ({"wider_windows": [192], "waveform_batch_budget": 128}, "waveform_batch_budget"),
+            ({"wider_windows": [96]}, "wider_windows"),
+            ({"wider_windows": [192, 144]}, "wider_windows"),
+        ):
             try:
-                with model.batcher(4, waveform_batch_budget=invalid):
-                    raise AssertionError("invalid waveform budget accepted")
+                with model.batcher(4, **options):
+                    raise AssertionError("invalid waveform options accepted")
             except ValueError as exc:
-                assert "waveform_batch_budget" in str(exc)
+                assert error in str(exc)
     with model.batcher(
         4,
         replay_streams=streams,
         capacity=384,
         window=96 if diffusion == "step" else 48,
         waveform_batch_budget=192 if diffusion == "step" else None,
+        wider_windows=(144, 192) if diffusion == "step" else (),
         diffusion=diffusion,
         trace=observe,
     ) as service:
         assert len({g.stream for g in service._service.backend.graphs}) == streams
         if diffusion == "step":
             waves = {(g.key, g.lanes) for g in service._service.backend.graphs if g.stage == 2}
-            assert waves == {(48, 1), (48, 2), (48, 4), (96, 1), (96, 2)}
+            assert waves == {(48, 1), (48, 2), (48, 4), (96, 1), (96, 2), (144, 1), (192, 1)}
         altered = red.copy()
         del altered["pixel_values"]
         try:
@@ -175,6 +182,22 @@ def continuous(model, red, blue, heard, diffusion):
         if diffusion == "step":
             blocked_input(service, red, blue)
             mixed_schedules(service, red, blue)
+            # After EOS the serial policy has the entire answer available.
+            # A wide replay must use real codes and preserve the sample count.
+            start = len(trace)
+            question = model.prompt("What is the capital of France?")
+            words, audio = [], []
+            reply = service.submit(question, words.append, audio.append, schedule="serial")
+            result = reply.result(60)
+            assert "paris" in model.decode(words).lower()
+            assert sum(map(len, audio)) == result["speech_codes"] * 480
+            widths = []
+            for stage, key, rows, _ in trace[start:]:
+                if stage == "waveform":
+                    widths.append(key)
+                    if key > 96:
+                        assert all(end - begin == key for _, begin, end in rows)
+            assert widths[0] == 48 and max(widths) > 96
             assert all(
                 key * lanes <= 192 for stage, key, _, lanes in trace if stage == "waveform"
             )

@@ -20,7 +20,7 @@ struct Limits {
 // Decode [begin,end) with context, publish [first,last) once. All offsets
 // count speech codes. The final window can slide left to avoid right padding.
 struct Window {
-    int begin, end, first, last;
+    int begin, end, first, last, width;
     bool final;
 };
 
@@ -33,6 +33,8 @@ struct Denoise {
 // the host boundary between stages. Embeddings and codes stay on device.
 template <class Decoder, class Renderer, class Sink> class Pipeline {
     Limits limits_;
+    std::span<const int> wider_;
+    bool talker_done_ = false;
     FrameQueue<Decoder, int, int> thinker_, talker_;
     Renderer& waveform_;
     FrameQueue<Renderer, Denoise, std::span<float>> renderer_;
@@ -69,12 +71,26 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
             if (stop.stop_requested()) co_return;
             if (id == 8292 || id == 8294) {
                 if (!i) throw std::runtime_error("empty Talker reply");
+                talker_done_ = true;
                 co_return;
             }
             if (id < 0 || id >= 8193) throw std::runtime_error("invalid Talker speech code");
             codes_.publish(i + 1);
         }
         throw std::runtime_error("Talker reached the speech limit before EOS");
+    }
+
+    // Use a wider graph only when all its codes are ready. Before EOS
+    // it also needs one code of lookahead. At EOS we can slide left.
+    int next_width(int begin, int count) const noexcept {
+        const int available = count - begin;
+        int width = limits_.window;
+        for (int candidate : wider_) {
+            if (available <= width || candidate > count) break;
+            if (!talker_done_ && available <= candidate) break;
+            width = candidate;
+        }
+        return width;
     }
 
     ex::task<void> render() {
@@ -87,17 +103,18 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
         for (;;) {
             // A short first window gets playback started. Larger subsequent
             // windows amortize the diffusion work over more new samples.
-            const int width = first ? limits_.window : limits_.first_window;
-            const int context = width / 4;
+            const int minimum = first ? limits_.window : limits_.first_window;
+            const int context = minimum / 4;
             int begin = std::max(0, first - context);
             // One extra code distinguishes an exact final window from a
             // nonterminal one. Otherwise the tail would need a second render.
-            int count = co_await codes_.after_or_end(begin + width + 1);
+            int count = co_await codes_.after_or_end(begin + minimum + 1);
             if (stop.stop_requested()) co_return;
+            const int width = first ? next_width(begin, count) : minimum;
             bool final = count <= begin + width;
             if (final) begin = std::max(0, count - width);
             int end = final ? count : begin + width;
-            Window window{begin, end, first, final ? end : end - context, final};
+            Window window{begin, end, first, final ? end : end - context, width, final};
             // Await one submission at a time. This can be one RK4 step
             // or a graph that runs the whole window on the device.
             const int steps = waveform_.steps(window);
@@ -113,9 +130,10 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
     }
 
   public:
-    Pipeline(Limits limits, Decoder& thinker, Decoder& talker, Renderer& renderer, Sink& sink)
-        : limits_(limits), thinker_(thinker), talker_(talker), waveform_(renderer), renderer_(renderer),
-          sink_(sink) {
+    Pipeline(Limits limits, Decoder& thinker, Decoder& talker, Renderer& renderer, Sink& sink,
+             std::span<const int> wider = {})
+        : limits_(limits), wider_(wider), thinker_(thinker), talker_(talker), waveform_(renderer),
+          renderer_(renderer), sink_(sink) {
         limits_.validate();
     }
 

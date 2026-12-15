@@ -302,6 +302,36 @@ graphs up to the full slot count. A smaller budget can save memory and
 reduce padding, but may require more launches. It does not change the
 number of codes allowed in an utterance.
 
+**Combine pending speech codes.** A busy renderer can fall
+behind the Talker. Ask the batcher to capture additional widths to
+reduce repeated diffusion over the same context.
+
+```python
+tokens, pcm = [], []
+with model.batcher(
+    max_batch=16,
+    wider_windows=(192, 288),
+    waveform_batch_budget=384,
+) as service:
+    reply = service.submit(city, tokens.append, pcm.append)
+    print(reply.result()["batches"])
+```
+
+The [renderer](../src/models/qwen25_omni/pipeline.hpp) still starts
+with 48 codes. For each subsequent delivery, it awaits the usual
+96-code window and one code of lookahead, or EOS. The sender returns
+the **current** count. If enough codes are already available, the
+renderer can use a larger graph immediately. It keeps 24 codes of
+context on each interior side. Near EOS it can slide the final window
+left. A wider graph never requires extra padding on the right.
+
+Pass increasing widths above `window` and size the budget to fit the
+largest. With the settings above, 192-code replays fit two requests
+and 288-code replays fit one. Larger windows can reduce total work
+but may delay another request's first chunk. They also cost capture
+time and memory and can change the generated waveform. The default
+`wider_windows=()` uses the two original sizes.
+
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.
   Slot storage, the captured widths and prompt capacity all cost memory.
   Use one speaker, seed and diffusion mode per batcher.
