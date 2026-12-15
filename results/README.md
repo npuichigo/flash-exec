@@ -63,6 +63,12 @@ for performance comparisons.
 
 ## Recheck a claim
 
+The [README figure](../README.md#h100-results) uses the pooled Qwen3
+rows and the full-vocabulary Qwen3.5 draft sweep at 64 clients. The
+[renderer](qwen_figure.py) checks both CSV summaries against the original
+reports before drawing the bars. Run `python3 results/qwen_figure.py --check`
+to verify both SVGs, or omit `--check` to regenerate them.
+
 Start with the study's instructions, version information and raw reports.
 The [serving grader](serving-20261214/reproduce.md) can recount every
 answer from the saved outcomes without model weights. Regenerating
