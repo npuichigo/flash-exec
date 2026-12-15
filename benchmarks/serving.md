@@ -231,6 +231,27 @@ the entire trace with the same output cap. A sibling `.us` file contains
 the offsets in the format used by [bench-replay](replay.md#independent-arrivals).
 The report includes its digest. The comparison rejects different traces.
 
+For bursts, replace `--arrival-rate 24` with `--arrival-trace requests.us`.
+Supply one unsigned integer per prompt in dataset order. Each line is an
+absolute offset from the start of the pass, in microseconds. Start at
+zero and keep offsets nondecreasing. Repeated offsets are simultaneous
+arrivals. For example, this trace offers two prompts immediately and
+two more after a 100 ms pause.
+
+```sh
+printf '0\n0\n100000\n100000\n' > build/requests.us
+python tools/math_sweep.py flash "${common[@]}" --weights "$WEIGHTS" \
+  --lib build/stream.so --limit 4 --arrival-trace build/requests.us \
+  --out build/burst.json
+```
+
+The report records `arrival_source` as `trace` and the mean offered
+rate over the first-to-last interval. A simultaneous batch has no
+such interval, so its rate is `null`. Keep the sibling `.us` file with
+the JSON and NPZ. Regrading reads those offsets and verifies the
+digest. The recorded clocks must fit in signed 32-bit microseconds,
+including the last completion.
+
 The Python driver limits concurrent submissions to `--clients`. Late
 requests wait in arrival order. Their deadlines stay fixed even when
 earlier requests are still running. The p95 dispatch delay covers both
