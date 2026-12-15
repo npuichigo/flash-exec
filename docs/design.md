@@ -123,8 +123,16 @@ unused feed-forward workspace.
 
 The recurrent kernel then commits the last four raw rows to the ring.
 It advances the FP32 state in token order, sharing each value row across
-eight lanes in prefill and a warp in decode. The stream orders the two
-kernels. No host wait or extra allocation is needed between them.
+eight lanes. The stream orders the two kernels without a host wait
+or an extra allocation.
+
+For decode, one block owns a whole head. It keeps the convolution
+results in shared memory and advances the same FP32 recurrence as
+prefill. The first token commits immediately. The second token leaves
+a rank-one update that the next step applies only if verification
+accepted it. The output gate uses the new values before the block
+exits. The [CPU reference test](../tests/gated_delta.cu) checks committed
+state and gated outputs across both decisions and slot reordering.
 
 The graph cache is bounded. One-off prompt lengths can fill it before
 the next decode batch needs a new graph. With graphs enabled, complete
