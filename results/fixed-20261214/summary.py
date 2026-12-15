@@ -7,37 +7,14 @@ from pathlib import Path
 from statistics import mean
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from stream_times import CLOCKS, check_times, require
+
 ROOT = Path(__file__).resolve().parent / "reports"
 MODELS = {"0.6": "qwen3_0_6b", "1.7": "Qwen3-1.7B", "4": "Qwen3-4B"}
 SHAPES = ((64, 32), (64, 128), (1024, 128), (64, 512), (1024, 512))
 CLIENTS = (1, 8, 64)
 ENGINES = ("flash", "vllm", "sglang")
-CLOCKS = ("ttft", "itl", "tpot", "latency")
-
-
-def require(ok, label):
-    if not ok:
-        raise ValueError(f"inconsistent stream measurement in {label}")
-
-
-def check_times(path, results):
-    import numpy as np
-
-    with np.load(path, allow_pickle=False) as saved:
-        require(len(saved.files) == 3 * len(results), path)
-        for label, obs in results.items():
-            for i, run in enumerate(obs["runs"]):
-                ms = saved[f"{label}-{i}"]
-                require(ms.shape == (run["requests"], obs["outputs"] + 2)
-                        and np.isfinite(ms).all() and ms.min() >= 0
-                        and ms.max() <= run["seconds"] * 1000
-                        and (np.diff(ms, axis=1) >= 0).all(), (path, label, i))
-                gaps = np.diff(ms[:, 1:-1], axis=1)
-                times = (ms[:, 1] - ms[:, 0], gaps, gaps.mean(axis=1), ms[:, -1] - ms[:, 0])
-                for key, vals in zip(CLOCKS, times, strict=True):
-                    for q in (50, 95, 99):
-                        require(isclose(run[f"{key}_p{q}_ms"], float(np.percentile(vals, q)),
-                                        abs_tol=1.e-8), (path, label, i, key, q))
 
 
 def checked(size, engine, order, workloads, versions, timings):
