@@ -1,11 +1,11 @@
-"""Single-request streaming speech with Qwen3-TTS CustomVoice."""
+"""Streaming speech with Qwen3-TTS CustomVoice."""
 
 import json
 from pathlib import Path
 
 from tokenizers import Regex, Tokenizer, models, normalizers, pre_tokenizers
 
-from .runtime import Session
+from .runtime import Batcher, Session
 
 CHECKPOINT = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
 REVISION = "85e237c12c027371202489a0ec509ded67b5e4b5"
@@ -91,5 +91,9 @@ class Model:
         """Capture a reusable session for one request at a time."""
         return Session(self, capacity, limit, first, chunk, sample)
 
+    def batcher(self, max_batch=8, *, max_pending=128, trace=None, **settings):
+        """Capture a reusable service. Enter it before submitting online requests."""
+        return Batcher(self, max_batch, max_pending, trace, **settings)
 
-__all__ = ["CHECKPOINT", "REVISION", "Model", "Session"]
+
+__all__ = ["CHECKPOINT", "REVISION", "Batcher", "Model", "Session"]

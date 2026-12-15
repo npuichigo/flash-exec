@@ -1,5 +1,6 @@
 #pragma once
 #include "linear.cuh"
+#include "../../../speech/graph.hpp"
 #include <math_constants.h>
 
 namespace flash::qwen3_tts::native {
@@ -7,7 +8,15 @@ struct Position {
     const int* length; // Set for a main Talker decode
     const int* frame;
     int offset;
-    __device__ int row() const { return length ? *length + *frame : offset; }
+    const speech::Route* routes = nullptr;
+    int stride = 0, input_stride = 0;
+
+    // The predictor cache lives only for the current frame. The main cache
+    // follows the request even when it moves between lanes at each step.
+    __device__ int slot() const { return routes ? int(routes[blockIdx.z].slot) : blockIdx.z; }
+    __device__ int row() const {
+        return length ? length[slot() * input_stride] + frame[slot()] : offset;
+    }
 };
 
 // QK normalization, rotary transform and KV writes share a pass. The
@@ -15,6 +24,9 @@ struct Position {
 __global__ void prepare_heads(BF* qkv, BF* keys, BF* values, const BF* qw, const BF* kw, const BF* trig,
                               Position pos) {
     int i = threadIdx.x, h = blockIdx.x, r = blockIdx.y;
+    qkv += blockIdx.z * gridDim.y * 4096;
+    keys += pos.slot() * pos.stride;
+    values += pos.slot() * pos.stride;
     int at = pos.row() + r;
     BF* x = qkv + r * 4096 + h * 128;
     if (h >= 24) {
@@ -62,6 +74,10 @@ __device__ inline float maximum(float x) {
 __global__ void attention(const BF* qkv, const BF* keys, const BF* values, BF* out, Position pos) {
     extern __shared__ float shared[];
     int head = blockIdx.x, r = blockIdx.y, i = threadIdx.x;
+    qkv += blockIdx.z * gridDim.y * 4096;
+    out += blockIdx.z * gridDim.y * 2048;
+    keys += pos.slot() * pos.stride;
+    values += pos.slot() * pos.stride;
     int n = pos.row() + r + 1;
     int lane = i % 16, group = i / 16;
     int offset = (head / 2) * 16 + lane;
@@ -119,6 +135,10 @@ __global__ void attention(const BF* qkv, const BF* keys, const BF* values, BF* o
 __global__ void predictor_attention(const BF* qkv, const BF* keys, const BF* values, BF* out,
                                     int count) {
     int h = blockIdx.x, r = blockIdx.y, i = threadIdx.x;
+    qkv += blockIdx.z * gridDim.y * 4096;
+    out += blockIdx.z * gridDim.y * 2048;
+    keys += blockIdx.z * 16 * 1024;
+    values += blockIdx.z * 16 * 1024;
     int n = count + r;
     int t = i / 8, lane = i % 8;
     int offset = (h / 2) * 128;

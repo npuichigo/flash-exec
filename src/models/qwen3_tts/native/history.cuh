@@ -4,9 +4,14 @@
 namespace flash::qwen3_tts::native {
 // A ring also reserves space for the entire new chunk. The last query
 // cannot overwrite keys still needed by the first query in the same graph.
-__global__ void codec_keys(BF* qkv, BF* keys, BF* values, const BF* trig, const I64* span, int stride) {
+__global__ void codec_keys(BF* qkv, BF* keys, BF* values, const BF* trig, const speech::Route* routes,
+                           int stride) {
     int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
-    int pos = int(span[0]) + t;
+    const auto r = routes[blockIdx.z];
+    qkv += blockIdx.z * gridDim.y * 3072;
+    keys += r.slot * stride * 1024;
+    values += r.slot * stride * 1024;
+    int pos = int(r.begin) + t;
     BF* q = qkv + t * 3072 + h * 64;
     int dst = (pos % stride) * 1024 + h * 64 + i;
     float c = f32(trig[pos * 64 + i % 32]), s = f32(trig[pos * 64 + i % 32 + 32]);
@@ -22,9 +27,14 @@ __global__ void codec_keys(BF* qkv, BF* keys, BF* values, const BF* trig, const 
 }
 
 __global__ void codec_attention(const BF* qkv, const BF* keys, const BF* values, BF* out,
-                                const I64* span, int stride) {
+                                const speech::Route* routes, int stride) {
     int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
-    int pos = int(span[0]) + t;
+    const auto r = routes[blockIdx.z];
+    qkv += blockIdx.z * gridDim.y * 3072;
+    keys += r.slot * stride * 1024;
+    values += r.slot * stride * 1024;
+    int pos = int(r.begin) + t;
+    out += blockIdx.z * gridDim.y * 1024;
     int count = min(pos + 1, 72);
     const BF* q = qkv + t * 3072 + h * 64;
     __shared__ float scores[72];
@@ -51,30 +61,42 @@ __global__ void codec_attention(const BF* qkv, const BF* keys, const BF* values,
 
 // Store exactly the input rows needed by the next convolution. One thread
 // owns a channel. Forward iteration also works for chunks shorter than depth.
-__global__ void remember(BF* history, const BF* x, const I64* span, int rows, int cols, int depth) {
+__global__ void remember(BF* history, const BF* x, const speech::Route* routes, int rows, int cols,
+                         int depth) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= cols) return;
+    auto route = routes[blockIdx.y];
+    history += route.slot * depth * cols;
+    x += size_t(blockIdx.y) * rows * cols;
     for (int j = 0; j < depth; ++j) {
         int r = rows + j - depth;
         history[j * cols + i] =
-            r >= 0 ? x[r * cols + i] : (span[0] ? history[(j + rows) * cols + i] : bf(0));
+            r >= 0 ? x[r * cols + i] : (route.begin ? history[(j + rows) * cols + i] : bf(0));
     }
 }
 
-__global__ void patches(const BF* x, const BF* history, BF* out, const I64* span, int count, int cols,
-                        int width, int dilation) {
+__global__ void patches(const BF* x, const BF* history, BF* out, const speech::Route* routes, int count,
+                        int cols, int width, int dilation) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
+    auto route = routes[blockIdx.y];
+    x += size_t(blockIdx.y) * (count / width);
+    out += size_t(blockIdx.y) * count;
+    history += route.slot * (width - 1) * dilation * cols;
     int row = i / cols / width;
     int t = row - (width - 1 - i / cols % width) * dilation;
     if (t >= 0)
         out[i] = x[t * cols + i % cols];
     else
-        out[i] = span[0] ? history[(t + (width - 1) * dilation) * cols + i % cols] : bf(0);
+        out[i] = route.begin ? history[(t + (width - 1) * dilation) * cols + i % cols] : bf(0);
 }
 
 __global__ void depthwise(const BF* x, const BF* hist, const BF* weight, const BF* bias, BF* out,
-                          const I64* span) {
+                          const speech::Route* routes) {
+    auto route = routes[blockIdx.y];
+    hist += route.slot * 6 * 1024;
+    x += blockIdx.y * gridDim.x * 1024;
+    out += blockIdx.y * gridDim.x * 1024;
     int t = blockIdx.x;
     float y[4];
 #pragma unroll
@@ -84,7 +106,8 @@ __global__ void depthwise(const BF* x, const BF* hist, const BF* weight, const B
 #pragma unroll
         for (int k = 0; k < 7; ++k) {
             int r = t + k - 6;
-            float v = r >= 0 ? f32(x[r * 1024 + i]) : (span[0] ? f32(hist[(r + 6) * 1024 + i]) : 0.f);
+            float v =
+                r >= 0 ? f32(x[r * 1024 + i]) : (route.begin ? f32(hist[(r + 6) * 1024 + i]) : 0.f);
             s = fmaf(v, f32(weight[i * 7 + k]), s);
         }
         y[j] = f32(bf(s));
@@ -116,18 +139,30 @@ __global__ void gelu(BF* x, const BF* bias) {
 // A stride-s transpose convolution contributes one block for the current
 // time step and (for width 2s) a second block for the next one.
 __global__ void overlap_add(const BF* projected, const BF* hist, const BF* bias, BF* out,
-                            const I64* span, int n, int cols, int step) {
+                            const speech::Route* routes, int n, int cols, int step) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     int width = cols * step;
+    auto route = routes[blockIdx.y];
+    projected += size_t(blockIdx.y) * 2 * n;
+    out += size_t(blockIdx.y) * n;
+    hist += route.slot * width;
     int at = i / width;
     int p = at * width + i;
     float val = f32(projected[p]);
     if (at)
         val += f32(projected[p - width]);
-    else if (span[0])
+    else if (route.begin)
         val += f32(hist[i]);
     out[i] = bf(val + f32(bias[i % cols]));
+}
+
+// All reads of the old tail must finish before a new tail replaces it.
+__global__ void save_tail(const BF* projected, BF* hist, const speech::Route* routes, int n,
+                          int width) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= width) return;
+    hist[routes[blockIdx.y].slot * width + i] = projected[size_t(blockIdx.y + 1) * 2 * n - width + i];
 }
 
 __global__ void snake(const BF* in, BF* out, Snake weights, const BF* bias, int count, int cols) {

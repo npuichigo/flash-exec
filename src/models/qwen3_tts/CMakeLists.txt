@@ -1,6 +1,7 @@
 flash_graph_package(flash_tts qwen3_tts
                     __init__.py __main__.py talk.py torch_backend.py runtime.py
-                    cuda_backend.py weights.py)
+                    cuda_backend.py weights.py ../../speech/batching.py ../../speech/torch_graph.py)
+target_sources(flash_tts PRIVATE batch.cpp)
 
 if(FLASH_EXEC_BACKEND MATCHES "^(cuda|hopper)$")
   target_sources(flash_tts PRIVATE native/backend.cu)

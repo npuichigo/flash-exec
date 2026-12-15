@@ -3,8 +3,10 @@
 import torch
 from qwen_tts import Qwen3TTSModel
 
+from .batching import Graph, widths
 from .runtime import Generator, Wave
 from .talk import Talker, capture
+from .torch_graph import Replay
 
 
 class TorchModel:
@@ -25,21 +27,35 @@ class TorchModel:
         with torch.cuda.device(self.device):
             return Graphs(self, capacity, limit, first, chunk, sample)
 
+    @torch.inference_mode()
+    def capture_batch(self, slots, *, capacity, limit, first, chunk, sample):
+        with torch.cuda.device(self.device):
+            return BatchGraphs(self, slots, capacity, limit, first, chunk, sample)
+
+
+def _windows(first, chunk, limit):
+    maximum = min(limit, 72 + chunk)
+    return sorted(
+        {
+            maximum,
+            min(first, limit),
+            *(i for i in (4, 8, 16, 32, 64) if first < i < maximum),
+        }
+    )
+
 
 class Window:
     """Decode the available prefix. Static right padding never reads a future code."""
 
     def __init__(self, decoder, codes, width):
         self.span = torch.tensor([0, 1], dtype=torch.long, pin_memory=True)
-        span = self.span.to(codes.device)
-        indices = torch.arange(width, device=codes.device)
-        self.pcm = torch.empty(
-            width * 1920, device="cpu", pin_memory=True, dtype=torch.float32
-        )
+        self.device_span = self.span.to(codes.device)
+        self.indices = torch.arange(width, device=codes.device)
+        self.pcm = torch.empty(width * 1920, device="cpu", pin_memory=True, dtype=torch.float32)
 
         def render():
-            span.copy_(self.span, non_blocking=True)
-            rows = torch.minimum(indices + span[0], span[1] - 1)
+            span = self.device_span.copy_(self.span, non_blocking=True)
+            rows = torch.minimum(self.indices + span[0], span[1] - 1)
             features = codes.index_select(0, rows).T[None]
             self.pcm.copy_(decoder(features).float().flatten(), non_blocking=True)
 
@@ -72,22 +88,49 @@ class Graphs:
         self.speech.synchronize()
         with torch.cuda.stream(self.audio):
             decoder = model.module.speech_tokenizer.model.decoder
-            maximum = min(limit, 72 + chunk)
-            widths = sorted(
-                {
-                    maximum,
-                    min(first, limit),
-                    *(i for i in (4, 8, 16, 32, 64) if first < i < maximum),
-                }
-            )
-            self.windows = [Window(decoder, self.stage.codes, w) for w in widths]
-            self.waves = (Wave * len(widths))(*(w.handle for w in self.windows))
+            self.windows = [
+                Window(decoder, self.stage.codes[0], w) for w in _windows(first, chunk, limit)
+            ]
+            self.waves = (Wave * len(self.windows))(*(w.handle for w in self.windows))
         self.audio.synchronize()
 
     def activate(self):
         return torch.cuda.device(self.model.device)
 
     @torch.inference_mode()
-    def prepare(self, words, codes, draws):
+    def prepare(self, words, codes, draws, *, slot=0):
         with torch.cuda.stream(self.speech):
-            self.stage.prepare(words, codes, draws)
+            self.stage.prepare(words, codes, draws, slot)
+
+
+class BatchGraphs(Graphs):
+    history = 72
+
+    def __init__(self, model, slots, capacity, limit, first, chunk, sample):
+        self.model = model
+        self.speech = torch.cuda.Stream()
+        self.audio = torch.cuda.Stream()
+        self.captures = []
+        with torch.cuda.stream(self.speech):
+            self.stage = Talker(model.module.talker, capacity, limit, sample, slots * 2)
+            for n in widths(slots):
+                self.captures.append(Replay(0, 0, n, self.stage.prompt))
+                self.captures.append(Replay(0, 1, n, self.stage.frame, position=1))
+            self.stage.codes.zero_()
+        self.speech.synchronize()
+        with torch.cuda.stream(self.audio):
+            decoder = model.module.speech_tokenizer.model.decoder
+            self.indices = {
+                w: torch.arange(w, device=model.device) for w in _windows(first, chunk, limit)
+            }
+            for w, indices in self.indices.items():
+
+                def render(begin, end, slots, indices=indices):
+                    rows = torch.minimum(begin[:, None] + indices, end[:, None] - 1)
+                    features = self.stage.codes[slots[:, None], rows].transpose(1, 2)
+                    return decoder(features).float()
+
+                for n in widths(slots):
+                    self.captures.append(Replay(1, w, n, render, samples=w * 1920))
+        self.audio.synchronize()
+        self.graphs = (Graph * len(self.captures))(*(g.handle for g in self.captures))

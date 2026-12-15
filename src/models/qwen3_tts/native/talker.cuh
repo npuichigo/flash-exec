@@ -60,7 +60,7 @@ struct Cache {
 
 class Talker {
     const SpeechWeights& w;
-    int capacity, limit;
+    int capacity, limit, slots;
     bool sample;
     Storage pool;
     Cache main, sub;
@@ -69,6 +69,10 @@ class Talker {
     int* inputs;
     int* host;
     float* draws;
+    BF* saved;
+    speech::Route* routes = nullptr;
+    speech::Route* control = nullptr;
+    std::vector<std::unique_ptr<Graph>> graphs;
 
   public:
     Math math;
@@ -76,76 +80,132 @@ class Talker {
     Graph begin, next;
     I64* token;
 
-    Talker(const SpeechWeights& weights, int n, int frames, bool sampling)
-        : w(weights), capacity(n), limit(frames), sample(sampling), main(pool, 28, n + frames),
-          sub(pool, 5, 16), math(pool) {
-        inputs = pool.alloc<int>(2 * n + 1);
-        host = pool.alloc<int>(2 * n + 1, true);
-        std::fill_n(host, 2 * n + 1, 0);
-        draws = pool.alloc<float>((frames + 1) * 16, true);
+    Talker(const SpeechWeights& weights, int n, int frames, bool sampling, int batch = 0)
+        : w(weights), capacity(n), limit(frames), slots(std::max(batch, 1)), sample(sampling),
+          main(pool, 28, (n + frames) * slots), sub(pool, 5, 16 * slots), math(pool) {
+        int words = slots * (2 * n + 1);
+        inputs = pool.alloc<int>(words);
+        host = pool.alloc<int>(words, true);
+        std::fill_n(host, words, 0);
+        if (batch) {
+            routes = pool.alloc<speech::Route>(slots);
+            control = pool.alloc<speech::Route>(slots, true);
+        }
+        int random = slots * (frames + 1) * 16;
+        draws = pool.alloc<float>(random, true);
         seq = {inputs,
-               pool.alloc<int>(1),
+               pool.alloc<int>(slots),
                inputs + 1,
                inputs + n + 1,
-               pool.alloc<int>(frames * 16),
-               pool.alloc<I64>(1),
-               pool.alloc<float>((frames + 1) * 16),
-               pool.alloc<unsigned char>(3072)};
-        x = pool.alloc<BF>(n * 1024);
-        tmp = pool.alloc<BF>(n * 6144);
-        norm = pool.alloc<BF>(n * 1024);
-        qkv = pool.alloc<BF>(n * 4096);
-        attn = pool.alloc<BF>(n * 2048);
-        mlp = pool.alloc<BF>(n * 3072);
-        hidden = pool.alloc<BF>(1024);
-        logits = pool.alloc<BF>(3072);
-        pad = pool.alloc<BF>(1024);
-        accum = pool.alloc<float>(1024);
-        token = pool.alloc<I64>(1, true);
+               pool.alloc<int>(slots * frames * 16),
+               pool.alloc<I64>(slots),
+               pool.alloc<float>(random),
+               pool.alloc<unsigned char>(slots * 3072),
+               n,
+               frames,
+               routes,
+               batch ? pool.alloc<I64>(slots) : nullptr};
+        int total = slots * n;
+        x = pool.alloc<BF>(total * 1024);
+        tmp = pool.alloc<BF>(total * 6144);
+        norm = pool.alloc<BF>(total * 1024);
+        qkv = pool.alloc<BF>(total * 4096);
+        attn = pool.alloc<BF>(total * 2048);
+        mlp = pool.alloc<BF>(total * 3072);
+        hidden = pool.alloc<BF>(slots * 1024);
+        saved = batch ? pool.alloc<BF>(slots * 1024) : hidden;
+        logits = pool.alloc<BF>(slots * 3072);
+        pad = pool.alloc<BF>(slots * 1024);
+        accum = pool.alloc<float>(slots * 1024);
+        token = pool.alloc<I64>(slots, true);
         int rows = std::max(n + frames, 16);
         trig = pool.alloc<BF>(rows * 128);
         frequencies<<<(rows + 3) / 4, 256, 0, math.stream>>>(trig, rows, 128, 1.e6f);
         math.stream.sync();
-        begin.capture(math.stream, [this] { prefill(); });
-        next.capture(math.stream, [this] { step(); });
+        if (!batch) {
+            begin.capture(math.stream, [this] {
+                upload(0);
+                prefill(1);
+            });
+            next.capture(math.stream, [this] { step(1); });
+        }
     }
 
-    void prepare(const int* words, const int* control, int n, const float* random) {
-        if (!words || !control || !random || n < 4 || n > capacity)
+    speech::Graph capture(int lanes, bool decode) {
+        auto& graph = *graphs.emplace_back(std::make_unique<Graph>());
+        auto stream = cudaStream_t(math.stream);
+        graph.capture(stream, [&] {
+            check(cudaMemcpyAsync(routes, control, sizeof(speech::Route) * lanes,
+                                  cudaMemcpyHostToDevice, stream));
+            if (decode)
+                step(lanes);
+            else
+                prefill(lanes);
+        });
+        return {stream, graph, control, token, 0, int(decode), lanes, 0};
+    }
+
+    void prepare(const int* words, const int* control, int n, const float* random, int slot = 0) {
+        if (!words || !control || !random || n < 4 || n > capacity || slot < 0 || slot >= slots)
             throw std::invalid_argument("invalid speech inputs");
-        host[0] = n;
+        auto* prompt = host + slot * (2 * capacity + 1);
+        prompt[0] = n;
         for (int i = 0; i < n; ++i) {
             if (words[i] < 0 || words[i] >= 151936) throw std::invalid_argument("invalid text token");
-            host[1 + i] = words[i];
+            prompt[1 + i] = words[i];
         }
         for (int i = 0; i < n - 3; ++i) {
             if (control[i] < 0 || control[i] >= 3072)
                 throw std::invalid_argument("invalid voice control");
-            host[1 + capacity + i] = control[i];
+            prompt[1 + capacity + i] = control[i];
         }
-        if (sample) std::copy_n(random, (limit + 1) * 16, draws);
+        int count = (limit + 1) * 16;
+        if (sample) std::copy_n(random, count, draws + slot * count);
+        // Only write this slot's inputs. The same stream orders the
+        // transfer before its next prefill, alongside live decodes.
+        if (routes) upload(slot);
     }
 
   private:
-    void forward(const Stack& stack, const Cache& kv, int rows, Position pos, bool predictor) {
+    void upload(int slot) {
+        auto stream = cudaStream_t(math.stream);
+        int words = 2 * capacity + 1, count = (limit + 1) * 16;
+        auto row = seq.at(slot);
+        check(cudaMemcpyAsync(row.length, host + slot * words, words * sizeof(int),
+                              cudaMemcpyHostToDevice, stream));
+        if (sample)
+            check(cudaMemcpyAsync(row.draws, draws + slot * count, count * sizeof(float),
+                                  cudaMemcpyHostToDevice, stream));
+        check(cudaMemsetAsync(row.frame, 0, sizeof(int), stream));
+        check(cudaMemsetAsync(row.seen, 0, 3072, stream));
+    }
+
+    void forward(const Stack& stack, const Cache& kv, int lanes, int width, Position pos,
+                 bool predictor) {
+        int rows = lanes * width;
+        pos.stride = kv.stride / slots;
+        pos.routes = predictor ? nullptr : routes;
+        pos.input_stride = 2 * capacity + 1;
         auto stream = cudaStream_t(math.stream);
         int layer = 0;
         for (auto& block : stack.layers) {
-            auto keys = kv.keys + layer * kv.stride, values = kv.values + layer * kv.stride;
+            auto keys = kv.keys + size_t(layer) * kv.stride,
+                 values = kv.values + size_t(layer) * kv.stride;
             if (rows == 1)
                 fused_input<false><<<1024, 128, 0, stream>>>(x, block.input, block.qkv, qkv, 4096);
             else {
                 rms<1024><<<rows, 256, 0, stream>>>(x, block.input, norm, 1.e-6f);
                 project<1024>(math, norm, block.qkv, qkv, rows, 4096);
             }
-            prepare_heads<<<dim3(32, rows), 128, 0, stream>>>(qkv, keys, values, block.qn, block.kn,
-                                                              trig, pos);
+            prepare_heads<<<dim3(32, width, lanes), 128, 0, stream>>>(qkv, keys, values, block.qn,
+                                                                      block.kn, trig, pos);
             if (predictor)
-                predictor_attention<<<dim3(16, rows), 128, 0, stream>>>(qkv, keys, values, attn,
-                                                                        pos.offset + 1);
+                predictor_attention<<<dim3(16, width, lanes), 128, 0, stream>>>(qkv, keys, values, attn,
+                                                                                pos.offset + 1);
             else {
-                int shared = std::max(2048, rows == 1 ? capacity + limit : rows) * sizeof(float);
-                attention<<<dim3(16, rows), 256, shared, stream>>>(qkv, keys, values, attn, pos);
+                int shared = std::max(2048, width == 1 ? capacity + limit : width) * sizeof(float);
+                attention<<<dim3(16, width, lanes), 256, shared, stream>>>(qkv, keys, values, attn,
+                                                                           pos);
             }
             project<2048, Act::residual>(math, attn, block.out, x, rows, 1024, tmp);
             if (rows == 1)
@@ -157,62 +217,66 @@ class Talker {
             project<3072, Act::residual>(math, mlp, block.down, x, rows, 1024, tmp);
             ++layer;
         }
-        if (!predictor)
-            rms<1024><<<1, 256, 0, stream>>>(x, stack.norm, hidden, 1.e-6f,
-                                             rows == capacity ? seq.length : nullptr);
+        if (!predictor) {
+            const int* lengths = width == capacity ? seq.length : nullptr;
+            if (routes)
+                rms<1024, true><<<lanes, 256, 0, stream>>>(x, stack.norm, hidden, 1.e-6f, lengths,
+                                                           routes, width, saved);
+            else
+                rms<1024><<<1, 256, 0, stream>>>(x, stack.norm, hidden, 1.e-6f, lengths);
+        }
     }
 
-    template <bool Residual> void choose(int column, bool advance, Feedback feedback) {
+    template <bool Residual> void choose(int lanes, int column, bool advance, Feedback feedback) {
         if (sample)
             select_code<true, Residual>
-                <<<1, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
+                <<<lanes, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
         else
             select_code<false, Residual>
-                <<<1, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
+                <<<lanes, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
     }
 
-    void main_code(bool advance) {
-        project<1024>(math, hidden, w.head[0], logits, 1, 2151);
-        choose<false>(0, advance, {});
-        check(cudaMemcpyAsync(token, seq.token, sizeof(I64), cudaMemcpyDeviceToHost, math.stream));
+    void main_code(int lanes, bool advance) {
+        project<1024>(math, hidden, w.head[0], logits, lanes, 2151);
+        choose<false>(lanes, 0, advance, {});
+        check(cudaMemcpyAsync(token, routes ? seq.results : seq.token, lanes * sizeof(I64),
+                              cudaMemcpyDeviceToHost, math.stream));
     }
 
-    void residual_code(int column) {
-        // Only the predictor consumes this normalized row, so fold
-        // the final RMSNorm into the head projection. Its first pass
-        // has two input rows and predicts from the second one.
-        auto* row = x + (column == 1 ? 1024 : 0);
-        fused_input<false><<<512, 128, 0, math.stream>>>(row, w.sub.norm, w.head[column], logits, 2048);
-        choose<true>(column, false, {w.embedding[column], x, accum, pad});
-    }
-
-    void prefill() {
-        auto stream = cudaStream_t(math.stream);
-        check(cudaMemcpyAsync(inputs, host, (2 * capacity + 1) * sizeof(int), cudaMemcpyHostToDevice,
-                              stream));
-        if (sample)
-            check(cudaMemcpyAsync(seq.draws, draws, (limit + 1) * 16 * sizeof(float),
-                                  cudaMemcpyHostToDevice, stream));
-        check(cudaMemsetAsync(seq.frame, 0, sizeof(int), stream));
-        check(cudaMemsetAsync(seq.seen, 0, 3072, stream));
-        text_features<<<capacity, 256, 0, stream>>>(w.text, seq, attn);
-        math.linear(attn, w.projection, tmp, capacity, 2048, 2048);
-        text_act<<<capacity, 256, 0, stream>>>(tmp, w.up_bias);
-        math.linear(tmp, w.resize, x, capacity, 2048, 1024);
-        prompt<<<capacity, 256, 0, stream>>>(seq, w.embedding[0], x, pad, w.down_bias);
-        forward(w.main, main, capacity, {}, false);
-        main_code(false);
-    }
-
-    void step() {
-        auto stream = cudaStream_t(math.stream);
-        start_frame<<<1, 256, 0, stream>>>(seq, hidden, w.embedding[0], x, accum);
-        for (int j = 1; j < 16; ++j) {
-            forward(w.sub, sub, j == 1 ? 2 : 1, {nullptr, nullptr, j == 1 ? 0 : j}, true);
-            residual_code(j);
+    void residual_code(int lanes, int column) {
+        if (lanes == 1) {
+            auto* row = x + (column == 1 ? 1024 : 0);
+            fused_input<false>
+                <<<512, 128, 0, math.stream>>>(row, w.sub.norm, w.head[column], logits, 2048);
+        } else {
+            rms<1024, true><<<lanes, 256, 0, math.stream>>>(x, w.sub.norm, norm, 1.e-6f, nullptr,
+                                                            routes, column == 1 ? 2 : 1);
+            project<1024>(math, norm, w.head[column], logits, lanes, 2048);
         }
-        forward(w.main, main, 1, {seq.length, seq.frame, 0}, false);
-        main_code(true);
+        choose<true>(lanes, column, false, {w.embedding[column], x, accum, pad});
+    }
+
+    void prefill(int lanes) {
+        auto stream = cudaStream_t(math.stream);
+        int rows = capacity * lanes;
+        text_features<<<dim3(capacity, lanes), 256, 0, stream>>>(w.text, seq, attn);
+        math.linear(attn, w.projection, tmp, rows, 2048, 2048);
+        text_act<<<rows, 256, 0, stream>>>(tmp, w.up_bias);
+        math.linear(tmp, w.resize, x, rows, 2048, 1024);
+        prompt<<<dim3(capacity, lanes), 256, 0, stream>>>(seq, w.embedding[0], x, pad, w.down_bias);
+        forward(w.main, main, lanes, capacity, {}, false);
+        main_code(lanes, false);
+    }
+
+    void step(int lanes) {
+        auto stream = cudaStream_t(math.stream);
+        start_frame<<<lanes, 256, 0, stream>>>(seq, saved, w.embedding[0], x, accum);
+        for (int j = 1; j < 16; ++j) {
+            forward(w.sub, sub, lanes, j == 1 ? 2 : 1, {nullptr, nullptr, j == 1 ? 0 : j}, true);
+            residual_code(lanes, j);
+        }
+        forward(w.main, main, lanes, 1, {seq.length, seq.frame, 0}, false);
+        main_code(lanes, true);
     }
 };
 } // namespace flash::qwen3_tts::native

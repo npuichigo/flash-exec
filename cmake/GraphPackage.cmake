@@ -10,10 +10,11 @@ function(flash_graph_package target name)
                         LIBRARY_OUTPUT_DIRECTORY "${package}")
   set(package_files)
   foreach(module IN LISTS ARGN)
-    configure_file("${module}" "${package}/${module}" COPYONLY)
+    get_filename_component(filename "${module}" NAME)
+    configure_file("${module}" "${package}/${filename}" COPYONLY)
     # Source archives have fixed timestamps. Install the tested build copies
     # so CMake sees the new modification times when upgrading the package.
-    list(APPEND package_files "${package}/${module}")
+    list(APPEND package_files "${package}/${filename}")
   endforeach()
   if(FLASH_EXEC_INSTALL)
     set(destination "${CMAKE_INSTALL_LIBDIR}/flash-exec/${name}")
