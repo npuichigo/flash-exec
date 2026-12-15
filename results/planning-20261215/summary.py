@@ -15,7 +15,7 @@ from compare_serving import host_seconds
 from trials import Trials, aggregate, require, write_or_check
 
 ROOT = Path(__file__).resolve().parent
-LIBRARY = "83b9c2f20b9474cde2b718b951e1c1182dfe7731a8d89eb78553d2f06b961541"
+LIBRARY = "8892643bbe122f570c6f871058ab3016e7e51b0d61f3000b2422728f67e61891"
 MODELS = {
     "qwen3-0.6b": (
         "qwen3_0_6b",

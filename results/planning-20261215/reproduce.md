@@ -1,9 +1,11 @@
 # Reproduce the Qwen3 planning comparison
 
 Use the [same models, export, test set and engine environments](../serving-20261214/reproduce.md#models-and-environment).
-Build [this revision](https://github.com/npuichigo/flash-exec/tree/27bea3d)
+Build [this revision](https://github.com/npuichigo/flash-exec/tree/868b20d)
 in Release mode for the [Hopper backend](../../cmake/README.md#cuda-and-real-model-checks)
-with CUDA 12.8 and SM 90. Use the same tokenizer and BF16 checkpoint
+with CUDA 12.8, SM 90 and the FlashInfer 0.7.7 headers. Rebuild after
+changing headers. See the [prefill check](../async-20261214/diagnostics/attention.md)
+for the reason. Use the same tokenizer and BF16 checkpoint
 within each series. For Flash Exec, `LIB` names the built `stream.so` and
 `WEIGHTS` its matching FXQ export. The reports identify the exact library
 by SHA-256. Rebuilding it may change the hash.
@@ -14,7 +16,9 @@ Select an idle H100 80 GB HBM3, use 12 physical cores on its socket
 and keep that assignment through both orders. Other cards on the host
 were active. Set `MODEL` to the local model directory and `data` to the
 GSM8K test JSONL. Use the selected engine's Python environment.
-Start without any `FLASH_*` overrides.
+Start without any `FLASH_*` overrides. For the SGLang 1.0.0 environment
+set `CUDA13` to a CUDA 13.0 toolkit. We used its compiler for JIT kernels
+and disabled DeepGEMM precompilation.
 
 ```bash
 size=0.6
@@ -37,6 +41,8 @@ case "$case_name" in
   sglang)
     engine=sglang
     export OMP_NUM_THREADS=2
+    export CUDA_HOME="$CUDA13" CC=gcc CXX=g++ SGLANG_JIT_DEEPGEMM_PRECOMPILE=0
+    export PATH="$CUDA_HOME/bin:$PATH" LD_LIBRARY_PATH="$CUDA_HOME/lib"
     opts=(--sglang-mixed-chunk)
     if [[ $size != 4 ]]; then opts+=(--full-graphs --sglang-prefill-slots 64); fi
     ;;
