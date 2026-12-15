@@ -99,7 +99,8 @@ def backend(args, *, report=None):
     if args.engine == "flash":
         engine = FlashStream(args.lib, args.weights, args.slots, args.context, args.rows, args.depth,
                              stream_interval=interval, seed=getattr(args, "seed", 0),
-                             poll_us=args.poll_us, **extra, **sampling)
+                             poll_us=args.poll_us, prefill_delay_steps=args.prefill_delay_steps,
+                             **extra, **sampling)
         try:
             yield engine.generate
         finally:
@@ -217,7 +218,8 @@ async def run(args):
         info["graph_options"] = args.graph_options
     if args.engine == "flash":
         info.update(version=hashlib.sha256(args.lib.read_bytes()).hexdigest(), depth=args.depth,
-                    poll_us=args.poll_us, settings=flash_settings())
+                    poll_us=args.poll_us, prefill_delay_steps=args.prefill_delay_steps,
+                    settings=flash_settings())
     else:
         info.update(version=version(args.engine))
     raw = {}
@@ -260,6 +262,8 @@ def parser():
     ap.add_argument("--warmup", type=int, default=2)
     ap.add_argument("--depth", type=int, choices=(1, 2), default=2)
     ap.add_argument("--poll-us", type=int, default=0, help="Flash Exec wait between missed device polls")
+    ap.add_argument("--prefill-delay-steps", type=int, default=0,
+                    help="Flash Exec decode steps to allow while grouping fresh prompts")
     ap.add_argument("--full-graphs", action="store_true", help="vLLM FULL or SGLang full prefill graphs")
     ap.add_argument("--vllm-capture-sizes", help="increasing comma-separated prefill sizes for --full-graphs")
     ap.add_argument("--sglang-prefill-slots", type=int, help="request capacity per full prefill graph")
@@ -272,6 +276,8 @@ def parse_options(ap):
     args = ap.parse_args()
     if not 0 <= args.poll_us < 2**31 or (args.poll_us and args.engine != "flash"):
         ap.error("--poll-us needs Flash Exec and a nonnegative 32-bit interval")
+    if not 0 <= args.prefill_delay_steps < 2**31 or (args.prefill_delay_steps and args.engine != "flash"):
+        ap.error("--prefill-delay-steps needs Flash Exec and a nonnegative 32-bit count")
     try:
         args.graph_options = graph_options(args)
     except ValueError as error:

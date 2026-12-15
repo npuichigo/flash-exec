@@ -312,7 +312,7 @@ async def run(args):
             report["verification"] = args.verification or "mtp"
     if args.engine == "flash":
         report.update(version=sha256(args.lib.read_bytes()).hexdigest(), poll_us=args.poll_us,
-                      settings=flash_settings())
+                      prefill_delay_steps=args.prefill_delay_steps, settings=flash_settings())
     else:
         report.update(version=version(args.engine))
     raw = dict(gold=gold)

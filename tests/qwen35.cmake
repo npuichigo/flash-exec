@@ -38,7 +38,7 @@ if(FLASH_EXEC_TEST_QWEN35)
       "${FLASH_EXEC_TEST_QWEN35}" "${PROJECT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
     add_test(NAME refill-qwen35 COMMAND bench-replay --compare-refill 2 --qwen35
       "${FLASH_EXEC_TEST_QWEN35}" "${PROJECT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
-    add_test(NAME runtime-clients-qwen35 COMMAND bench-replay --clients 3 --poll-us 50
+    add_test(NAME runtime-clients-qwen35 COMMAND bench-replay --clients 3 --poll-us 50 --prefill-delay-steps 2
       --limits 5 1020 1024 --repeat 2 --qwen35 "${FLASH_EXEC_TEST_QWEN35}"
       "${PROJECT_SOURCE_DIR}/benchmarks/qwen35.ids" 12)
     set_tests_properties(bench-verify replay-qwen35 arrivals-qwen35 refill-qwen35 runtime-clients-qwen35

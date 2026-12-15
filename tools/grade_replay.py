@@ -10,7 +10,8 @@ import numpy as np
 from math_sweep import DATA_SHA256, grade, metrics, pack, prepare
 
 CONFIG = ("slots", "clients", "dynamic_clients", "context", "rows", "draft_vocab",
-          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us", "depth")
+          "warmup", "warmup_questions", "warmup_cap", "repeat", "poll_us", "depth",
+          "prefill_delay_steps")
 
 
 def leases(meta, rows):
@@ -44,6 +45,9 @@ def records(stream, n, cap):
             raise ValueError("invalid replay frame depth")
         if type(meta.get("poll_us", 0)) is not int or meta.get("poll_us", 0) < 0:
             raise ValueError("invalid poll interval")
+        delay = meta.get("prefill_delay_steps", 0)
+        if type(delay) is not int or not 0 <= delay < 2**31:
+            raise ValueError("invalid prefill delay")
         if "cpu_seconds" in meta:
             cpu = meta["cpu_seconds"]
             if type(cpu) not in (float, int) or not 0 <= cpu < math.inf:
