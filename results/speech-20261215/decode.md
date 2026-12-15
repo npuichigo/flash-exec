@@ -12,6 +12,7 @@ used the same direct KV attention kernel.
 </picture>
 
 [All loads and individual passes](decode/README.md) ·
+[Server comparison](servers.md) ·
 [Same experiment with PyTorch attention](streams.md) ·
 [Using the decoder](../../docs/omni.md#continuous-batching)
 
