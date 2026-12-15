@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1104" height="426" viewBox="0 0 1104 426" role="img" aria-labelledby="title desc">
+<title id="title">Host CPU work and throughput with overlap enabled</title>
+<desc id="desc">Qwen3-0.6B on GSM8K, 64 clients and one H100 per run. Flash Exec (50 µs wait) used 7.7 CPU µs per output token and delivered 129.4 correct answers/s. Flash Exec (Active polling) used 36.9 CPU µs per output token and delivered 129.9 correct answers/s. vLLM (0.34.0) used 61.1 CPU µs per output token and delivered 93.5 correct answers/s. SGLang (1.0.0) used 60.5 CPU µs per output token and delivered 91.8 correct answers/s.</desc>
+<rect width="1104" height="426" rx="16" fill="#0a1926"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif" font-weight="600">
+<text x="30" y="37" font-size="24" font-weight="800" text-anchor="start" fill="#f4fbff">Qwen3-0.6B</text>
+<text x="30" y="64" font-size="18" font-weight="600" text-anchor="start" fill="#b9cdd9">One H100  ·  64 clients</text>
+<path d="M30.00 85.00 L1074.00 85.00" stroke="#344958" stroke-width="1"/>
+<text x="250" y="37" font-size="24" font-weight="800" text-anchor="start" fill="#f4fbff">Host CPU work ↓</text>
+<text x="250" y="64" font-size="18" font-weight="600" text-anchor="start" fill="#b9cdd9">µs per output token</text>
+<path d="M250.00 104.00 L250.00 330.00" stroke="#688291" stroke-width="1"/>
+<text x="250" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">0</text>
+<path d="M325.25 104.00 L325.25 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="325.25" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">20</text>
+<path d="M400.50 104.00 L400.50 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="400.5" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">40</text>
+<path d="M475.75 104.00 L475.75 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="475.75" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">60</text>
+<path d="M551.00 104.00 L551.00 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="551" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">80</text>
+<text x="30" y="121" font-size="21" font-weight="800" text-anchor="start" fill="#f4fbff">Flash Exec</text>
+<text x="30" y="143" font-size="17" font-weight="600" text-anchor="start" fill="#b9cdd9">50 µs wait</text>
+<rect x="250" y="113.5" width="28.88" height="21" rx="3" fill="#70ffd1"/>
+<path d="M273.45 124.00 L284.77 124.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M273.45 119.00 L273.45 129.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M284.77 119.00 L284.77 129.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M273.45 124.00 L284.77 124.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M273.45 119.00 L273.45 129.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M284.77 119.00 L284.77 129.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="637" y="130" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">7.7</text>
+<text x="30" y="183" font-size="21" font-weight="800" text-anchor="start" fill="#f4fbff">Flash Exec</text>
+<text x="30" y="205" font-size="17" font-weight="600" text-anchor="start" fill="#b9cdd9">Active polling</text>
+<rect x="250" y="175.5" width="138.69" height="21" rx="3" fill="#39bea9"/>
+<path d="M385.50 186.00 L393.18 186.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M385.50 181.00 L385.50 191.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M393.18 181.00 L393.18 191.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M385.50 186.00 L393.18 186.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M385.50 181.00 L385.50 191.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M393.18 181.00 L393.18 191.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="637" y="192" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">36.9</text>
+<text x="30" y="245" font-size="21" font-weight="800" text-anchor="start" fill="#f4fbff">vLLM</text>
+<text x="30" y="267" font-size="17" font-weight="600" text-anchor="start" fill="#b9cdd9">0.34.0</text>
+<rect x="250" y="237.5" width="229.76" height="21" rx="3" fill="#ffbc7a"/>
+<path d="M456.48 248.00 L498.47 248.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M456.48 243.00 L456.48 253.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M498.47 243.00 L498.47 253.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M456.48 248.00 L498.47 248.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M456.48 243.00 L456.48 253.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M498.47 243.00 L498.47 253.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="637" y="254" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">61.1</text>
+<text x="30" y="307" font-size="21" font-weight="800" text-anchor="start" fill="#f4fbff">SGLang</text>
+<text x="30" y="329" font-size="17" font-weight="600" text-anchor="start" fill="#b9cdd9">1.0.0</text>
+<rect x="250" y="299.5" width="227.52" height="21" rx="3" fill="#92b7ff"/>
+<path d="M466.80 310.00 L487.41 310.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M466.80 305.00 L466.80 315.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M487.41 305.00 L487.41 315.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M466.80 310.00 L487.41 310.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M466.80 305.00 L466.80 315.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M487.41 305.00 L487.41 315.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="637" y="316" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">60.5</text>
+<text x="685" y="37" font-size="24" font-weight="800" text-anchor="start" fill="#f4fbff">Throughput ↑</text>
+<text x="685" y="64" font-size="18" font-weight="600" text-anchor="start" fill="#b9cdd9">correct answers per second</text>
+<path d="M685.00 104.00 L685.00 330.00" stroke="#688291" stroke-width="1"/>
+<text x="685" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">0</text>
+<path d="M760.25 104.00 L760.25 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="760.25" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">35</text>
+<path d="M835.50 104.00 L835.50 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="835.5" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">70</text>
+<path d="M910.75 104.00 L910.75 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="910.75" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">105</text>
+<path d="M986.00 104.00 L986.00 330.00" stroke="#293e4c" stroke-width="1"/>
+<text x="986" y="350" font-size="16" font-weight="600" text-anchor="middle" fill="#b9cdd9">140</text>
+<rect x="685" y="113.5" width="278.30" height="21" rx="3" fill="#70ffd1"/>
+<path d="M960.96 124.00 L965.53 124.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M960.96 119.00 L960.96 129.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M965.53 119.00 L965.53 129.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M960.96 124.00 L965.53 124.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M960.96 119.00 L960.96 129.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M965.53 119.00 L965.53 129.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="1072" y="130" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">129.4</text>
+<rect x="685" y="175.5" width="279.28" height="21" rx="3" fill="#39bea9"/>
+<path d="M963.48 186.00 L965.37 186.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M963.48 181.00 L963.48 191.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M965.37 181.00 L965.37 191.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M963.48 186.00 L965.37 186.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M963.48 181.00 L963.48 191.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M965.37 181.00 L965.37 191.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="1072" y="192" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">129.9</text>
+<rect x="685" y="237.5" width="201.03" height="21" rx="3" fill="#ffbc7a"/>
+<path d="M875.36 248.00 L902.20 248.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M875.36 243.00 L875.36 253.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M902.20 243.00 L902.20 253.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M875.36 248.00 L902.20 248.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M875.36 243.00 L875.36 253.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M902.20 243.00 L902.20 253.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="1072" y="254" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">93.5</text>
+<rect x="685" y="299.5" width="197.45" height="21" rx="3" fill="#92b7ff"/>
+<path d="M877.94 310.00 L886.09 310.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M877.94 305.00 L877.94 315.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M886.09 305.00 L886.09 315.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M877.94 310.00 L886.09 310.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M877.94 305.00 L877.94 315.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M886.09 305.00 L886.09 315.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="1072" y="316" font-size="22" font-weight="800" text-anchor="end" fill="#f4fbff">91.8</text>
+<path d="M30.00 369.00 L1074.00 369.00" stroke="#344958" stroke-width="1"/>
+<text x="30" y="402" font-size="18" font-weight="600" text-anchor="start" fill="#b9cdd9">Bars pool 32 GSM8K passes with overlap enabled.</text>
+<path d="M644.00 396.00 L676.00 396.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M644.00 391.00 L644.00 401.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M676.00 391.00 L676.00 401.00" stroke="#0a1926" stroke-width="4"/>
+<path d="M644.00 396.00 L676.00 396.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M644.00 391.00 L644.00 401.00" stroke="#f4fbff" stroke-width="2"/>
+<path d="M676.00 391.00 L676.00 401.00" stroke="#f4fbff" stroke-width="2"/>
+<text x="689" y="402" font-size="18" font-weight="600" text-anchor="start" fill="#b9cdd9">Range across eight launches per row</text>
+</g>
+</svg>

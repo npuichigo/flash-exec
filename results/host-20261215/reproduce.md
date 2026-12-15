@@ -15,7 +15,14 @@ python3 "$r/summary.py" | diff -u "$r/summary.csv" -
 python3 "$r/summary.py" --processes | diff -u "$r/processes.csv" -
 python3 "$r/summary.py" --sensitivity
 python3 "$r/contrasts.py" | diff -u "$r/contrasts.csv" -
+python3 "$r/figure.py" --out build/figures
+cmp docs/host.svg build/figures/host.svg
+cmp docs/host-small.svg build/figures/host-small.svg
 ```
+
+The [figure generator](figure.py) reads the launch reports directly.
+Bars show pooled rates, with whiskers at the smallest and largest
+four-pass launch values. Each launch used one GPU.
 
 Each row of [outcomes.tsv](outcomes.tsv) identifies a launch and a
 zero-based pass. The 1,319 symbols in `strict` follow test-file order.

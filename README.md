@@ -9,15 +9,75 @@ It’s a C++20 inference engine for Qwen3 and Qwen3.5, built with CUDA and
 
 [Run on CPU](#build) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [H100 results](#h100-results) · [Engine design](docs/design.md) · [Apache 2.0](LICENSE)
 
-Qwen3-0.6B solved **129.65 GSM8K problems/s** with Flash Exec,
-**90.84** with vLLM and **81.50** with SGLang. Each engine ran 24 passes
-with 64 local clients and one H100 per run.
-[See where the gap closes.](#h100-results)
+On Qwen3-0.6B, Flash Exec delivered **38% more correct GSM8K answers/s
+than vLLM** and **41% more than SGLang**. It used **87% less host CPU
+time per output token** than either. All three engines had scheduling
+overlap enabled. Flash Exec used a 50 µs wait after a missed readback check.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/host-small.svg">
+  <img src="docs/host.svg" alt="CPU µs per output token and correct answers/s. Flash Exec with a 50 µs wait 7.7 and 129.4, active polling 36.9 and 129.9, vLLM 61.1 and 93.5, SGLang 60.5 and 91.8.">
+</picture>
+
+Each pass served all 1,319 questions on one H100 with greedy BF16
+and local token streaming, without HTTP. [CPU time](https://github.com/npuichigo/flash-exec/tree/main/results/host-20261215) includes
+the 64 Python clients and all engine workers.
+
+Compared with active polling, a 50 µs wait cut Flash Exec’s CPU work
+per token by **79%**. Throughput fell **0.35%** and the average p95 time
+to first token rose from **8.91 to 9.43 ms**.
+[How much came from scheduling?](#how-much-came-from-scheduling)
 
 ## Async scheduling and async readback
 
-**Start both steps before the first `co_await`.** Here’s the body of
-the [two-token coroutine](examples/await_readback.hpp). `ex` stands for `stdexec`.
+**Start the next step before checking the current result.** Each
+[frame](include/flash/frames.hpp#L57-L115) holds one batch and its readback.
+The engine uses `stdexec` (aliased as `ex`) to describe what happens
+when the sampled IDs reach the CPU.
+
+```cpp
+auto ready = frames.step(id, batch)
+           | ex::then(retire);
+return ex::connect(std::move(ready),
+                   Finish{window});
+```
+
+`then(retire)` attaches a callback to the readback. `connect` builds
+the operation in reusable storage. [Submitting a frame](include/flash/frames.hpp#L101-L109)
+calls `ex::start`. The overlap comes from **starting two operations
+before polling the oldest one**. Here is that ordering in the
+[two-token example](examples/async_decode.cpp#L24-L32).
+
+```cpp
+Frames::Window frames(runner, 2, retire);
+frames.submit(current);
+frames.submit(next);
+while (!frames.empty()) {
+    if (!frames.poll())
+        std::this_thread::yield();
+}
+```
+
+1. **GPU compute.** The next step reads the previous token directly
+   from GPU memory. It can begin as soon as that token is ready.
+2. **Async readback.** A [second CUDA stream](src/cuda.cu#L862-L876)
+   copies the same token to pinned host memory. When the CUDA event
+   is ready, `poll()` completes the sender and runs `retire`.
+
+The [live worker](src/engine.cpp#L343-L372) keeps refilling the two
+slots. [Retiring a frame](src/engine.cpp#L172-L210) appends each token
+to its reply, calls `on_token` for streaming and checks stop conditions.
+If the first token ends a request, the worker can finish the reply
+immediately. It discards the extra result and holds the slot and KV
+pages until the GPU is done.
+
+<details>
+<summary>How would the same overlap look with <code>co_await</code>?</summary>
+
+The [coroutine version](examples/await_readback.hpp) knows it needs two
+tokens. Each `spawn_future` starts a step immediately and returns a
+sender for its result. The coroutine can deliver the first result
+while the second step is running.
 
 ```cpp
 auto first = ex::spawn_future(
@@ -31,42 +91,20 @@ deliver(co_await std::move(first));
 deliver(co_await std::move(second));
 ```
 
-1. **Schedule both steps.** A sender describes work that can start later.
-   `spawn_future` starts it now and returns a sender for the result. The
-   next step reads the previous token directly from GPU memory.
-2. **Await each readback.** A [second CUDA stream](src/cuda.cu#L862-L876)
-   copies the sampled IDs to pinned host memory. The progress loop checks
-   a CUDA event and resumes the coroutine when the IDs are ready.
+`deliver` is the [caller's callback](examples/async_decode.cpp#L47-L55).
+It prints the sampled ID. Moving the first await above the second
+launch would put a CPU round trip back between the two steps.
 
-Moving the first await above the second launch adds a CPU round trip
-between steps. The [example](examples/async_decode.cpp) knows it needs
-two tokens. A live engine also has to handle early stops.
-
-### What if the first token ends the request?
-
-The [engine worker](src/engine.cpp#L343-L372) fills a two-frame window
-before checking the oldest result. Each frame holds a connected operation
-in reusable storage. The [actual readback path](include/flash/frames.hpp)
-attaches a handler with `then`.
-
-```cpp
-auto ready = frames.step(id, batch)
-           | ex::then(retire);
-return ex::connect(std::move(ready),
-                   Finish{window});
-```
-
-When the worker sees EOS, it can finish the reply immediately. It
-discards the extra result and keeps the request slot and its KV pages
-reserved until the GPU finishes with them. One worker handles admission,
-readback and cancellation. It needs no waiting thread or future per token.
+</details>
 
 ### How much time does that buy?
 
 On Qwen3-0.6B, the worker had queued the next readback before it saw
 the current result in **16,248 of 16,248** two-frame transitions.
+With a 50 µs wait, the GPU actually started the next step before
+the worker saw the current result **93.3%** of the time.
 [Replay the H100 traces](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/timeline)
-to see when the GPU actually started the next step.
+to compare submission, GPU execution and readback.
 
 | Median gap between GPU steps | Active polling | 50 µs wait | 500 µs wait |
 | --- | ---: | ---: | ---: |
@@ -119,12 +157,14 @@ decides which requests fit in the next batch. For [staggered arrivals](https://g
 composing each timer and generation saved **one allocation per request**
 compared with starting a separate operation in a callback.
 
-**What does the abstraction cost?** We replaced just the connected frame
-window with a [hand-written FIFO](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/window).
-With the same kernels and overlap, the sender window delivered 29,433
-tokens/s and the FIFO delivered 29,440. The 32 paired GSM8K passes
-couldn’t resolve a speed difference. The benefit is that the same
-completion protocol works for GPU readback, streaming and cancellation.
+**What does the sender window cost?** We replaced it with a
+[hand-written FIFO](https://github.com/npuichigo/flash-exec/tree/main/results/host-20261215#how-much-does-the-sender-window-cost).
+Both builds kept the same GPU code, operator senders, two frames and
+50 µs wait. Over 32 passes per build, the sender changed wall time
+per output token by **+0.13% [−0.20%, +0.42%]**. The paired 95% interval spans zero.
+At one frame we measured a small cost of **+0.40%**. The reason
+to use senders here is that readback, streaming and cancellation
+share one completion protocol.
 
 ### Publish now, reuse later
 
@@ -168,7 +208,46 @@ build/cpu/first-token
 
 ## H100 results
 
-**Correct answers per second** on all 1,319 GSM8K test questions.
+### How much came from scheduling?
+
+We changed one scheduling setting at a time in the opening comparison.
+Flash Exec kept asynchronous readback and changed from one frame to two.
+vLLM and SGLang switched their own overlap schedulers off and on.
+Each cell pools 32 passes on Qwen3-0.6B, with 16 physical CPU cores
+available. The same 64 clients requested every output token.
+
+| Correct answers/s | One frame or off | Two frames or on | Change |
+| --- | ---: | ---: | ---: |
+| Flash Exec · active | 127.28 | 129.90 | +2.1% |
+| Flash Exec · 50 µs | 123.71 | 129.44 | +4.6% |
+| Flash Exec · 500 µs | 108.48 | 129.00 | +18.9% |
+| vLLM | 54.22 | 93.50 | +72.4% |
+| SGLang | 59.59 | 91.83 | +54.1% |
+
+Both baselines gained more from enabling their schedulers. With
+one frame, Flash Exec already delivered 123.71 correct/s at 50 µs.
+
+**The wait saves CPU time. The second frame protects throughput.**
+Raising [`Limits::poll_us`](docs/guide.md#choose-runtime-limits)
+from 0 (active polling, the default) to 500 reduced correct answers/s by
+**14.8% with one frame** and **0.7% with two**. Queuing the next step
+gives the GPU useful work while the worker waits for a result.
+
+The engines also differ in kernels and batching. With
+overlap enabled, [GPU counters](https://github.com/npuichigo/flash-exec/tree/main/results/host-20261215#where-did-the-elapsed-time-go)
+put **75% of the time gap to vLLM and 89% of the gap to SGLang**
+in periods with GPU activity. The CPU and GPU can work simultaneously.
+[See score ranges, latency and paired comparisons](https://github.com/npuichigo/flash-exec/tree/main/results/host-20261215).
+
+In an [earlier eight-pass comparison](https://github.com/npuichigo/flash-exec/tree/main/results/overhead-20261214#which-flash-exec-changes-helped),
+reusing CUDA Graphs across mixed prompt lengths raised Flash Exec
+from **112.82 to 125.68 correct/s** on Qwen3-0.6B. Running prompt and
+decode attention on parallel branches raised it to **128.54**.
+
+### What changes as the model grows?
+
+A separate study measured **correct answers per second** on all 1,319
+GSM8K questions with Flash Exec’s default active polling.
 We tuned graph settings for each engine and rotated the process order.
 Each cell pools 12 passes on each of two H100 80 GB cards in one host.
 Each run used one GPU. The same local Python client kept 64 requests
