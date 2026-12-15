@@ -284,6 +284,11 @@ preparation has its own stream, and CPU callback placement is unchanged.
 One long graph can delay other work on a shared stream. Multiple
 streams permit overlap when the dependencies and GPU resources allow it.
 
+The [concurrent scheduling study](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/streams.md)
+varies both settings on one H100. Even with one replay stream, letting
+the renderer consume a partial reply reduced median time to first
+audio at 16 clients. It also increased the number of windows rendered.
+
 ## Continuous batching
 
 Submit one prompt at a time. The first request can already be speaking
