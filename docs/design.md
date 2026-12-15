@@ -112,6 +112,20 @@ The [verification experiment](https://github.com/npuichigo/flash-exec/tree/main/
 separates earlier delivery, skipped work, and the cost of expressing the
 join with `when_all`. These affect different clocks.
 
+### Prompt chunks and recurrent state
+
+Qwen3.5 mixes full attention with [Gated DeltaNet](../src/models/qwen35/delta.cuh).
+When one new prompt joins a busy batch, a single long convolution can
+delay every active decoder. The CUDA backend splits that convolution
+along time. Each tile reads up to three preceding raw rows from the
+prompt or the slot's ring buffer. It writes the filtered rows into the
+unused feed-forward workspace.
+
+The recurrent kernel then commits the last four raw rows to the ring.
+It advances the FP32 state in token order, sharing each value row across
+eight lanes in prefill and a warp in decode. The stream orders the two
+kernels. No host wait or extra allocation is needed between them.
+
 ## What goes into a graph?
 
 **Model definition.** The default [Qwen3 forward](../include/flash/models/qwen3/model.hpp)
