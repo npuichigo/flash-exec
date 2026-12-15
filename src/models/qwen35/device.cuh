@@ -1,6 +1,7 @@
 #pragma once
 #include "model.cuh"
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <vector>
@@ -11,7 +12,7 @@ namespace flash::qwen35 {
 struct Frame {
     Row* rows{};
     Segment* segments{};
-    int* selected{};
+    Selection* selection{};
     int* device{};
     int* host{};
     int count = 0;
@@ -20,7 +21,7 @@ struct Frame {
     void initialize(int slots, int n) {
         check(cudaMallocHost(&rows, n * sizeof(Row)));
         check(cudaMallocHost(&segments, slots * sizeof(Segment)));
-        check(cudaMallocHost(&selected, slots * sizeof(int)));
+        check(cudaMallocHost(&selection, sizeof(Selection)));
         check(cudaMallocHost(&host, slots * 3 * sizeof(int)));
         check(cudaMalloc(&device, slots * 3 * sizeof(int)));
         check(cudaEventCreateWithFlags(&verified, cudaEventDisableTiming));
@@ -30,7 +31,7 @@ struct Frame {
     ~Frame() {
         if (rows) cudaFreeHost(rows);
         if (segments) cudaFreeHost(segments);
-        if (selected) cudaFreeHost(selected);
+        if (selection) cudaFreeHost(selection);
         if (host) cudaFreeHost(host);
         if (device) cudaFree(device);
         if (verified) cudaEventDestroy(verified);
@@ -39,13 +40,16 @@ struct Frame {
     }
 };
 
+enum class Pass { prompt, decode, draft_prompt, draft_chunk, draft_decode };
+
 struct Execution {
     cudaStream_t stream{}, copy{};
     cublasHandle_t blas{};
     std::vector<void*> owned;
     Frame frame[max_frames + 1]{};
-    using Shape = std::tuple<int, int, int, int, int>;
+    using Shape = std::tuple<Pass, int, int, int>;
     std::map<Shape, cudaGraphExec_t> graphs;
+    int prompt_keys = 0;
     bool use_graphs;
     int device = 0;
     Execution(const Execution&) = delete;
@@ -118,7 +122,14 @@ struct Execution {
         }
         auto it = graphs.find(key);
         if (it == graphs.end()) {
-            if (graphs.size() < 64) graphs.emplace(key, nullptr);
+            // Decode has at most 27 widths per pass. Keep its entries
+            // independent of the order in which prompt shapes arrive.
+            auto pass = std::get<0>(key);
+            bool decode = pass == Pass::decode || pass == Pass::draft_decode;
+            if (decode || prompt_keys < 64) {
+                graphs.emplace(key, nullptr);
+                if (!decode) ++prompt_keys;
+            }
             body(); // Warm cuBLAS and the GPU kernels with a real request.
             return;
         }
@@ -148,6 +159,12 @@ struct Execution {
     }
     template <class T> void upload(T* dst, const T* src, size_t n) {
         check(cudaMemcpyAsync(dst, src, n * sizeof(T), cudaMemcpyHostToDevice, stream));
+    }
+    void select(Selection* dst, Frame& f) {
+        f.selection->output = f.device;
+        f.selection->count = f.count;
+        size_t bytes = offsetof(Selection, indices) + f.count * sizeof(int);
+        check(cudaMemcpyAsync(dst, f.selection, bytes, cudaMemcpyHostToDevice, stream));
     }
     void readback(Frame& f) {
         check(cudaEventRecord(f.verified, stream));

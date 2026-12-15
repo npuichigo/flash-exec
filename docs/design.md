@@ -136,10 +136,28 @@ accepted it. The output gate uses the new values before the block
 exits. The [CPU reference test](../tests/gated_delta.cu) checks committed
 state and gated outputs across both decisions and slot reordering.
 
-The graph cache is bounded. One-off prompt lengths can fill it before
-the next decode batch needs a new graph. With graphs enabled, complete
-Qwen3.5 prompt batches up to 1,024 rows round their total row count up
-in steps of one eighth of the next power of two, capped by the workspace.
+**Sharing a graph across readback frames.** The worker can launch two
+target passes before retiring the first one. Each frame owns a different
+output buffer. The [selection](../src/models/qwen35/model.cuh) copied
+on the compute stream carries the live count, indices and destination
+pointer. The verifier writes the live IDs followed immediately by their
+acceptance counts. A copy can still be reading the first buffer while
+the second replay writes the other one. The [frame test](../tests/qwen35.cpp)
+submits different widths, waits for both and checks the buffers in reverse.
+
+Decode graphs use widths 1, 2, 4 and 8, then multiples of eight up to
+64 and four widths per doubling up to 1,024. The last width clips to
+the slot capacity. A batch of 11 and a batch of 15 can replay the same
+graph at width 16. The extra rows have no slot. They skip recurrent
+updates and KV writes and produce no output for a client. The
+[cache](../src/models/qwen35/device.cuh) holds at most 27 target and
+27 draft decode graphs. At 64 slots those bounds are 11 each.
+
+Prompt passes have a separate allowance of 64 keys. Many different
+prompt lengths can no longer prevent capture of a decode width.
+With graphs enabled, complete Qwen3.5 prompt batches of up to 1,024
+rows round up in steps of one eighth of the next power of two, capped
+by the workspace.
 For example, 93 and 96 rows both use a width of 96. Only the dense
 projections see extra rows. Attention skips them, the recurrence uses
 the original segments and sampling keeps the original indices. Chunked

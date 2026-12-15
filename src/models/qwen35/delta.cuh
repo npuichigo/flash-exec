@@ -231,6 +231,12 @@ __global__ __launch_bounds__(StateRow::decode_threads) void decode_delta(const B
     static_assert(width == 1 || width == 2);
     int t = threadIdx.x, head = blockIdx.x % groups;
     Segment seg = segments[blockIdx.x / groups];
+    if (seg.slot < 0) {
+        if (t < d)
+            for (int i = 0; i < width; ++i)
+                output[(seg.first + i) * values + head * d + t] = B(0.f);
+        return;
+    }
     int slothead = seg.slot * groups + head;
     const B* proj = input + seg.first * gd_width;
     __shared__ __align__(16) float qkv[3][width][d];

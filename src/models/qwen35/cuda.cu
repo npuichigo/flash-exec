@@ -7,6 +7,14 @@
 #include <bit>
 
 namespace flash::qwen35 {
+// Between eight and 64 slots use steps of eight. Above that keep
+// four widths per doubling. A clipped final bucket fits the allocation.
+constexpr int decode_width(int live, int slots) {
+    int power = int(std::bit_ceil(unsigned(live)));
+    int step = std::max(8, power / 8);
+    return std::min(slots, live <= 8 ? power : (live + step - 1) / step * step);
+}
+
 __global__ void invalidate_partial(Meta meta, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
@@ -29,7 +37,7 @@ class Gpu final : public Runner, public Verification {
     Meta meta;
     Recurrent linear[gd_layers];
     Cache kv[full_layers + 1];
-    int stride, row_capacity;
+    int stride, row_capacity, slot_capacity;
     B *residual, *delta, *x, *projected, *activation, *gate_up, *logits, *selected, *carry, *features;
     Coeff* factors;
     Row* draft_rows;
@@ -83,9 +91,9 @@ class Gpu final : public Runner, public Verification {
 
     // W=0 consumes literal prompt segments. W=1 takes one ordinary
     // decode input per slot. W=2 verifies a prediction and a bonus token.
-    template <int W> void target(int n, int batch, int count, Frame& frame) {
+    template <int W> void target(int n, int batch, int count) {
         if constexpr (W)
-            decode_inputs<W><<<(batch + 127) / 128, 128, 0, gpu.stream>>>(meta, meta.select, batch);
+            decode_inputs<W><<<(batch + 127) / 128, 128, 0, gpu.stream>>>(meta, batch);
         else if (batch != count)
             invalidate_partial<<<(batch + 127) / 128, 128, 0, gpu.stream>>>(meta, batch);
         embedding<<<n, hidden / 8, 0, gpu.stream>>>(model.embed, meta.rows, residual);
@@ -97,9 +105,9 @@ class Gpu final : public Runner, public Verification {
         }
         normalize<true><<<n, hidden / 8, 0, gpu.stream>>>(residual, delta, model.norm, x);
         if (count) {
-            sample(W ? n : count, vocab, target_ids, W ? nullptr : meta.select);
-            verify_tokens<W><<<(count + 127) / 128, 128, 0, gpu.stream>>>(
-                meta, target_ids, frame.device, count, draft_select);
+            sample(W ? n : count, vocab, target_ids, W ? nullptr : meta.selection->indices);
+            verify_tokens<W>
+                <<<(count + 127) / 128, 128, 0, gpu.stream>>>(meta, target_ids, count, draft_select);
         }
         check(cudaGetLastError());
     }
@@ -117,26 +125,26 @@ class Gpu final : public Runner, public Verification {
             normalize<true>
                 <<<length, hidden / 8, 0, gpu.stream>>>(residual, delta, model.draft_norm, x);
             sample(count, options.draft_vocab, draft_ids, draft_select);
-            publish_draft<<<(count + 127) / 128, 128, 0, gpu.stream>>>(meta, draft_ids, draft_select,
-                                                                       count);
+            publish_draft<<<(count + 127) / 128, 128, 0, gpu.stream>>>(meta, draft_ids, draft_select);
         }
         check(cudaGetLastError());
     }
 
-    template <int W> void forward(int frame_id, int n, int batch, int count, bool extra) {
-        Frame& f = gpu.frame[frame_id];
-        f.count = count;
+    template <int W> void forward(Frame& f, int n, int batch, bool extra = false) {
         f.width = W ? W : 1;
-        // Each replay captures a fixed output pointer. The draft graph
-        // reads device cursors and needs no per-frame output address.
-        gpu.run({frame_id, n, batch, count, 0}, [&] { target<W>(n, batch, count, f); });
+        if (f.count) gpu.select(meta.selection, f);
+        // Decode captures the dense width. Verification writes only live
+        // samples, followed immediately by their acceptance counts.
+        int count = W ? batch : f.count;
+        gpu.run({W ? Pass::decode : Pass::prompt, n, batch, count},
+                [&] { target<W>(n, batch, count); });
         bool early = options.early_readback && options.mtp && W == 2;
         if (early) gpu.readback(f);
         if (options.mtp)
-            gpu.run({-1, n, batch, count,
-                     W       ? 1
-                     : extra ? 2
-                             : 3},
+            gpu.run({W       ? Pass::draft_decode
+                     : extra ? Pass::draft_chunk
+                             : Pass::draft_prompt,
+                     n, batch, count},
                     [&] { draft<W == 0>(n, batch, count, extra); });
         if (options.mtp && W == 2) check(cudaEventRecord(f.updated, gpu.stream));
         if (!early) gpu.readback(f);
@@ -146,6 +154,7 @@ class Gpu final : public Runner, public Verification {
     Gpu(const std::string& path, Limits limits, Options opts)
         : options(opts), gpu(opts.graphs), model(gpu.load(path)) {
         const int slots = limits.slots;
+        slot_capacity = slots;
         row_capacity = limits.rows;
         gpu.setup(slots, limits.rows);
         // Up to two outstanding width-two blocks can extend beyond
@@ -163,7 +172,7 @@ class Gpu final : public Runner, public Verification {
             s.v = gpu.allocate<B>(size_t(slots) * kvheads * stride * dim);
         }
         int n = limits.rows + (options.mtp ? slots : 0);
-        meta = {gpu.allocate<Segment>(slots), gpu.allocate<Row>(n), gpu.allocate<int>(slots),
+        meta = {gpu.allocate<Segment>(slots), gpu.allocate<Row>(n), gpu.allocate<Selection>(1),
                 gpu.allocate<Cursor>(slots)};
         residual = gpu.allocate<B>(n * hidden);
         delta = gpu.allocate<B>(n * hidden);
@@ -206,7 +215,7 @@ class Gpu final : public Runner, public Verification {
             bool final = count < int(input.select.size()) && input.select[count] == end - 1;
             f.segments[batch++] = {r.slot, i, end - i, r.position, final ? count : -1};
             extra |= r.position > 0;
-            if (final) f.selected[count++] = end - 1;
+            if (final) f.selection->indices[count++] = end - 1;
             i = end;
         }
         if (count != int(input.select.size())) throw std::logic_error("nonterminal prefill selection");
@@ -221,20 +230,20 @@ class Gpu final : public Runner, public Verification {
         }
         gpu.upload(meta.rows, f.rows, n);
         gpu.upload(meta.segments, f.segments, batch);
-        if (count) gpu.upload(meta.select, f.selected, count);
-        forward<0>(max_frames, n, batch, count, extra);
+        f.count = count;
+        forward<0>(f, n, batch, extra);
     }
     void launch(int id, Batch input) override {
         gpu.activate();
         Frame& f = gpu.frame[id];
-        int batch = int(input.select.size());
-        for (int i = 0; i < batch; ++i)
-            f.selected[i] = input.rows[input.select[i]].slot;
-        gpu.upload(meta.select, f.selected, batch);
+        f.count = int(input.select.size());
+        for (int i = 0; i < f.count; ++i)
+            f.selection->indices[i] = input.rows[input.select[i]].slot;
+        int batch = gpu.use_graphs ? decode_width(f.count, slot_capacity) : f.count;
         if (options.mtp)
-            forward<2>(id, batch * 2, batch, batch, false);
+            forward<2>(f, batch * 2, batch);
         else
-            forward<1>(id, batch, batch, batch, false);
+            forward<1>(f, batch, batch);
     }
     std::optional<Samples> poll(int id) override {
         Frame& f = gpu.frame[id];
@@ -262,7 +271,7 @@ std::unique_ptr<Runner> make_runner(const std::string& path, Limits limits, Opti
     limits.validate();
     if (limits.sampling.temperature != 0)
         throw std::invalid_argument("Qwen3.5 supports greedy decoding only");
-    if (limits.context > 8188 || limits.rows > 16384 || limits.slots > 1024)
+    if (limits.context > 8188 || limits.rows > 16384 || limits.slots > max_slots)
         throw std::invalid_argument(
             "Qwen3.5 requires context <= 8188, rows <= 16384 and slots <= 1024");
     if (options.draft_vocab < 8 || options.draft_vocab > vocab || options.draft_vocab % 8)

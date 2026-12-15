@@ -2,12 +2,18 @@
 #include "model.cuh"
 
 namespace flash::qwen35 {
-template <int width> __global__ void decode_inputs(Meta x, const int* slots, int batch) {
+template <int width> __global__ void decode_inputs(Meta x, int batch) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= batch) return;
-    int slot = slots[i];
-    Cursor c = x.state[slot];
     int j = i * width;
+    if (i >= x.selection->count) {
+        x.segments[i] = {-1, j, width, -1, -1};
+        for (int k = 0; k < width; ++k)
+            x.rows[j + k] = {-1, -1, 0};
+        return;
+    }
+    int slot = x.selection->indices[i];
+    Cursor c = x.state[slot];
     x.segments[i] = {slot, j, width, c.position, i};
     x.rows[j] = {slot, c.position, c.token};
     if constexpr (width == 2) x.rows[j + 1] = {slot, c.position + 1, c.draft};
@@ -92,10 +98,16 @@ __global__ void argmax(const B* logits, Best* partial, int* ids, int n, int part
 // The target decides every committed token. Invalid tail predictions are
 // available to GPU kernels but never part of the accepted span on the host.
 template <int width>
-__global__ void verify_tokens(Meta meta, const int* ids, int* output, int batch, int* draft_select) {
+__global__ void verify_tokens(Meta meta, const int* ids, int batch, int* draft_select) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= batch) return;
-    int first = width == 0 ? meta.select[i] : i * width;
+    int first = width == 0 ? meta.selection->indices[i] : i * width;
+    if (i >= meta.selection->count) {
+        // The draft projection gathers a full bucket, including padding.
+        draft_select[i] = first;
+        return;
+    }
+    int* output = meta.selection->output;
     Row r = meta.rows[first];
     int id = width == 2 ? 2 * i : i;
     int n = 1;
@@ -107,14 +119,14 @@ __global__ void verify_tokens(Meta meta, const int* ids, int* output, int batch,
         output[id + 1] = ids[id + 1];
     }
     output[id] = ids[id];
-    output[batch * (width == 2 ? 2 : 1) + i] = n;
+    output[meta.selection->count * (width == 2 ? 2 : 1) + i] = n;
     meta.state[r.slot] = {r.position + n, ids[id + n - 1], -1, n, phase};
     draft_select[i] = first + n - 1;
 }
 
-__global__ void publish_draft(Meta meta, const int* ids, const int* select, int batch) {
+__global__ void publish_draft(Meta meta, const int* ids, const int* select) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < batch) meta.state[meta.rows[select[i]].slot].draft = ids[i];
+    if (i < meta.selection->count) meta.state[meta.rows[select[i]].slot].draft = ids[i];
 }
 
 // Pair hidden[t] with the embedding of token[t+1]. Each additional row
