@@ -16,7 +16,7 @@ from client import tts_trials
 from continuous import run_level, summarize, warm_up, workload
 from metrics import BLOCK, measure
 
-from workloads import events, tts
+from workloads import events, mentions, reply_errors, tts
 
 QUIET = bytes(BLOCK * 2)
 LOUD = struct.pack("<h", -328) * BLOCK
@@ -162,6 +162,22 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(
             [call.args[2] for call in submit.call_args_list], [41] * 6 + [42] * 6 + [43] * 6
         )
+
+    def test_repeated_recording_must_answer_the_same_prompt(self):
+        reply = {"id": "a", "prompt": 0, "sha256": "digest"}
+        same = {**reply, "id": "b"}
+        self.assertEqual(reply_errors([reply, same, {"error": "timeout"}]), [])
+        other = {**reply, "id": "c", "prompt": 1}
+        self.assertIn("a and c", reply_errors([reply, same, other])[0])
+
+    def test_correct_text_does_not_guarantee_correct_speech(self):
+        self.assertTrue(mentions("Red!", "red"))
+        self.assertFalse(mentions("The picture is blurred.", "red"))
+        reply = {"id": "c08-0001", "prompt": "red", "text": "Red.", "sha256": "digest"}
+        self.assertEqual(reply_errors([reply]), [])
+        self.assertEqual(reply_errors([{**reply, "transcript": "It is red."}]), [])
+        missed = reply_errors([{**reply, "transcript": "It is blue."}])
+        self.assertIn("missing spoken answer in 1", missed[0])
 
     def test_unacknowledged_schedule(self):
         response = SimpleNamespace(getheader=lambda _: None)

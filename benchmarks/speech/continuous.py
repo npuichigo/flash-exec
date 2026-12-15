@@ -16,7 +16,7 @@ from time import perf_counter, sleep
 
 from metrics import RATE
 
-from workloads import TEXTS, omni, omni_request, tts
+from workloads import TEXTS, check_recordings, mentions, omni, omni_request, tts
 
 
 def summarize(rows):
@@ -82,7 +82,7 @@ def workload(args):
         stats, pcm = omni(connection, bodies[case], epoch=epoch, schedule=args.schedule)
         if args.schedule:
             stats["schedule"] = args.schedule
-        if case not in stats["text"].lower():
+        if not mentions(stats["text"], case):
             raise ValueError(f"missing {case} in reply {stats['text']!r}")
         return {
             "prompt": case,
@@ -229,6 +229,7 @@ def main():
             summary = summarize([r for r, _ in runs])
             summary["warmup_failures"] = missed
             print(json.dumps(summary, allow_nan=False), flush=True)
+    check_recordings(args.output)
     if failed or warmup_failures:
         raise SystemExit(
             f"{failed} measured requests and {warmup_failures} warmups failed, "

@@ -10,6 +10,8 @@ from faster_whisper import WhisperModel
 from metrics import RATE, measure
 from scipy.signal import resample_poly
 
+from workloads import reply_errors
+
 
 def annotate(run, verifier):
     with (run / "runs.jsonl").open() as source:
@@ -44,12 +46,16 @@ def main():
         compute_type="float32",
         local_files_only=True,
     )
+    problems = []
     for run in args.runs:
         records = list(annotate(run, verifier))
         with (run / "checked.jsonl").open("x") as report:
             for row in records:
                 print(json.dumps(row, allow_nan=False), file=report)
         print(run.name, sum("transcript" in row for row in records), "transcripts", flush=True)
+        problems.extend(f"{run}: {issue}" for issue in reply_errors(records))
+    if problems:
+        raise SystemExit("\n".join(problems))
 
 
 if __name__ == "__main__":

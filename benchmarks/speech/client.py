@@ -10,7 +10,7 @@ from pathlib import Path
 
 from metrics import RATE
 
-from workloads import TEXTS, omni, omni_request, tts
+from workloads import TEXTS, check_recordings, mentions, omni, omni_request, tts
 
 
 def tts_trials(connection, args):
@@ -52,7 +52,7 @@ def omni_trials(connection, args):
     for turn in range(-1, args.repeat):
         for case in ("paris", "blue") if turn < 0 else ("paris", "red", "blue"):
             stats, pcm = omni(connection, omni_request(model, case, question))
-            if case not in stats["text"].lower():
+            if not mentions(stats["text"], case):
                 raise ValueError(f"missing {case} in reply")
             if turn >= 0:
                 yield (
@@ -96,6 +96,7 @@ def main():
                 wav.writeframes(pcm)
             print(json.dumps(row, allow_nan=False), file=report, flush=True)
             print(row["id"], round(row["first_ms"], 2), round(row["wall_ms"], 2), flush=True)
+    check_recordings(args.output)
 
 
 if __name__ == "__main__":
