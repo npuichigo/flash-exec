@@ -184,6 +184,8 @@ This path runs for groups of two queries, and for groups of four with
 Once a sequence crosses a page boundary, several blocks may need the
 same update. A separate launch publishes it before the page reductions
 and FP32 merge. The request sender and readback policy stay the same.
+The [page-boundary study](https://github.com/npuichigo/flash-exec/tree/main/results/pages-20261215)
+compares short replies, longer prompts and natural stops on GSM8K.
 
 **Application composition.** In [first-token](../examples/first_token.cpp),
 `let_value` starts a dependent generation at the first token and
