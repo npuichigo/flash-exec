@@ -95,9 +95,18 @@ Each client has one outstanding request. The first requests start
 finishes takes the next prompt immediately. Each level warms all three
 prompts and runs at least one warmup per client. It then measures
 `3 × --repeat` requests in total (48 for TTS, 24 for Omni by default).
-Every level uses the same prompt mix and TTS seeds. The client checks
+Every level uses the same prompt mix. The client checks
 the expected city or color in each Omni response and saves WAVs and
 timings for the [same transcript check](#verify-the-output).
+
+The TTS load client omits the request seed by default. This matters
+when measuring batching. The [vLLM-Omni 0.34.0 speech scheduler](https://github.com/vllm-project/vllm-omni/blob/v0.34.0/vllm_omni/core/sched/seeded_isolation.py) gives an
+explicitly seeded request exclusive use of the autoregressive batch.
+Use `--seeded` to study that policy separately. It sends seeds starting
+at 42, increasing once per group of three prompts. The Flash Exec
+adapter draws fresh samples when no seed is supplied. Its batched path
+can change the sampled codes with batch shape even for a fixed seed.
+The [single-client comparison](#qwen3-tts) still supplies paired seeds.
 
 The client prints one JSON summary per level with medians and
 nearest-rank p95s. Throughput uses the interval from the first timed

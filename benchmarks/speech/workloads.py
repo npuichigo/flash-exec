@@ -42,8 +42,9 @@ def tts(connection, prompt, seed, schedule, vllm, *, epoch=None):
         "stream": True,
         "max_new_tokens": 256,
         "input": TEXTS[prompt],
-        "seed": seed,
     }
+    if seed is not None:
+        body["seed"] = seed
     if vllm:
         # Condition on all the text, stream the audio as raw PCM.
         body.update(stream_format="audio", non_streaming_mode=True)
