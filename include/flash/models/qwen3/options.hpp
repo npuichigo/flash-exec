@@ -26,6 +26,9 @@ struct Options {
     // slot table. Positive budgets are in tokens rounded down to whole pages.
     std::optional<int> kv_tokens;
     bool buckets = true; // group decode batches and mixed FlashInfer prompts for graph reuse
+    // Build mixed-prompt backbone graphs at startup, including widths up
+    // to 1024 rows. The default captures through 512 rows on demand.
+    bool prepare_mixed = false;
     bool pack = true;
     bool separate = true;
     int sharing = 4; // maximum query heads sharing each KV read

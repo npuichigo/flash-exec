@@ -25,12 +25,21 @@ int main(int argc, char** argv) {
     assert(env.path == Path::raw && !env.graphs && env.trace && !env.copy_stream);
     assert(env.backend == Backend::nvexec && env.kv_tokens == 4096);
     assert(env.lookahead_layers == 6 && local.lookahead_layers == 0);
+    assert(env.prepare_mixed && !local.prepare_mixed);
     assert(env.attention == Attention::fa3 && env.fa3_min == 16 && env.prefill_sms == 0);
     assert(local.path == Path::sender && local.graphs && !local.trace && local.copy_stream);
     assert(local.backend == Backend::custom && !local.kv_tokens && !local.prefill_sms);
     constexpr Limits limits{4, 32, 4};
     local.validate(limits);
     rejects([&] { Options{.lookahead_layers = -1}.validate(limits); });
+    for (auto bad : {Options{.graphs = false, .prepare_mixed = true},
+                     Options{.buckets = false, .prepare_mixed = true},
+                     Options{.prepare_mixed = true, .separate = false},
+                     Options{.prepare_mixed = true, .tune_gemm = true},
+                     Options{.prepare_mixed = true, .prefill_sms = 0},
+                     Options{.attention = Attention::contiguous, .prepare_mixed = true},
+                     Options{.attention = Attention::fa3, .prepare_mixed = true}})
+        rejects([&] { bad.validate(limits); });
     rejects([&] { local.validate({1025, 2, 1025}); });
     rejects([&] { local.validate({1, 40961, 1}); });
     rejects([&] { local.validate({1, 2, 16385}); });

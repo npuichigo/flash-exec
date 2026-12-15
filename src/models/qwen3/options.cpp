@@ -69,6 +69,7 @@ Options Options::from_environment() {
     o.lookahead_layers = number("FLASH_LOOKAHEAD_LAYERS").value_or(o.lookahead_layers);
     o.kv_tokens = number("FLASH_KV_TOKENS");
     o.buckets = flag("FLASH_BUCKETS", o.buckets);
+    o.prepare_mixed = flag("FLASH_PREPARE_MIXED", o.prepare_mixed);
     o.pack = flag("FLASH_PACK", o.pack);
     o.separate = flag("FLASH_SEPARATE", o.separate);
     o.sharing = number("FLASH_GQA").value_or(o.sharing);
@@ -103,13 +104,18 @@ void Options::validate(Limits l) const {
         throw std::invalid_argument("a fixed partition requires a positive prefill SM budget");
     if (full_prefill && fixed_partition)
         throw std::invalid_argument("a fixed partition cannot use full-device prefill");
+    if (prepare_mixed && (!graphs || !buckets || !separate || prefill_sms || tune_gemm ||
+                          attention == Attention::contiguous || attention == Attention::fa3))
+        throw std::invalid_argument(
+            "mixed preparation requires FlashInfer, bucketed graphs, separate decode rows, "
+            "one compute lane and GEMM tuning off");
 #ifndef FLASH_NVEXEC
     if (backend == Backend::nvexec)
         throw std::invalid_argument("nvexec requires FLASH_EXEC_ENABLE_NVEXEC");
 #endif
 #ifndef FLASH_HOPPER
-    if (attention == Attention::flashinfer || attention == Attention::fa3 || tune_gemm || prefill_sms ||
-        full_prefill)
+    if (attention == Attention::flashinfer || attention == Attention::fa3 || prepare_mixed ||
+        tune_gemm || prefill_sms || full_prefill)
         throw std::invalid_argument("this option requires FLASH_EXEC_BACKEND=hopper");
 #endif
 #ifndef FLASH_FA3
