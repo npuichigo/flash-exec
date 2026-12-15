@@ -1,0 +1,139 @@
+{
+  "engine": "vllm",
+  "model": "weights",
+  "dtype": "bfloat16",
+  "slots": 64,
+  "thinking": false,
+  "sampling": {},
+  "seed": 1493,
+  "stream_interval": 1,
+  "clients": 64,
+  "context": 1020,
+  "rows": 8192,
+  "temperature": 0,
+  "prefix_cache": false,
+  "max_tokens": 512,
+  "stop_ids": [
+    248046,
+    248044
+  ],
+  "depth": 2,
+  "warmup": 2,
+  "warmup_questions": 64,
+  "repeat": 3,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "instruction": "Solve this math word problem. Show your reasoning briefly. End with a line of the form #### <number>, with only your numeric answer after ####.",
+  "workload_sha256": "6a939af8ddc37da0c4ca0924cb1bb3b6f97e05425b22e892bbd7bae8ba89b657",
+  "input_tokens": 138788,
+  "runs": [
+    {
+      "seconds": 24.161773077,
+      "requests": 1319,
+      "strict_hits": 681,
+      "last_number_hits": 688,
+      "strict_answers": 1181,
+      "stopped": 1252,
+      "output_tokens": 266328,
+      "output_tokens_s": 11022.700989337663,
+      "questions_s": 54.59036453146638,
+      "correct_s": 28.185017623903413,
+      "itl_p95_ms": 31.257,
+      "latency_p95_ms": 2464.1067999999973,
+      "completion_sha256": "cfd648b2fefd75ebbce27ad41d12e4b9b53192ba4416527a8cbf792f1cbe0635",
+      "ttft_p50_ms": 70.93,
+      "ttft_p90_ms": 113.7476,
+      "ttft_p95_ms": 131.5645,
+      "ttft_p99_ms": 167.78465999999992,
+      "refill_ttft_p50_ms": 69.953,
+      "refill_ttft_p90_ms": 95.99560000000001,
+      "refill_ttft_p95_ms": 115.71929999999999,
+      "refill_ttft_p99_ms": 168.60486000000003
+    },
+    {
+      "seconds": 22.996722876,
+      "requests": 1319,
+      "strict_hits": 694,
+      "last_number_hits": 702,
+      "strict_answers": 1169,
+      "stopped": 1249,
+      "output_tokens": 265577,
+      "output_tokens_s": 11548.471555360757,
+      "questions_s": 57.35599837907966,
+      "correct_s": 30.178212945474815,
+      "itl_p95_ms": 30.605,
+      "latency_p95_ms": 2423.2582999999995,
+      "completion_sha256": "e3d2ebab0cb5ef4c7e5647b6f5f09e5d3a8682b9477115692a13b13aa35eea74",
+      "ttft_p50_ms": 68.551,
+      "ttft_p90_ms": 92.311,
+      "ttft_p95_ms": 94.26159999999999,
+      "ttft_p99_ms": 97.418,
+      "refill_ttft_p50_ms": 67.932,
+      "refill_ttft_p90_ms": 92.4312,
+      "refill_ttft_p95_ms": 94.3876,
+      "refill_ttft_p99_ms": 97.5169
+    },
+    {
+      "seconds": 22.075371819,
+      "requests": 1319,
+      "strict_hits": 681,
+      "last_number_hits": 690,
+      "strict_answers": 1173,
+      "stopped": 1253,
+      "output_tokens": 268366,
+      "output_tokens_s": 12156.805430068483,
+      "questions_s": 59.749842984060315,
+      "correct_s": 30.848857522475416,
+      "itl_p95_ms": 30.582,
+      "latency_p95_ms": 2297.3024,
+      "completion_sha256": "f6d5991b1a229bfa0fa979a7e3950c2565eb78eaab4705bbb5510e782313219f",
+      "ttft_p50_ms": 67.359,
+      "ttft_p90_ms": 91.6104,
+      "ttft_p95_ms": 93.94429999999998,
+      "ttft_p99_ms": 99.06002,
+      "refill_ttft_p50_ms": 66.93,
+      "refill_ttft_p90_ms": 91.757,
+      "refill_ttft_p95_ms": 94.1031,
+      "refill_ttft_p99_ms": 99.62904000000003
+    }
+  ],
+  "graph_options": {
+    "compilation_config": {
+      "cudagraph_mode": "FULL"
+    }
+  },
+  "qwen35": true,
+  "draft_tokens": 4,
+  "draft_vocab": 248320,
+  "disable_overlap": false,
+  "version": "0.34.0",
+  "warmup_cap": 64,
+  "scheduler": {
+    "async_scheduling": true
+  },
+  "host_cpu": [
+    {
+      "processes": 3,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2747,
+      "root_ticks": 315,
+      "span_seconds": 24.165562889
+    },
+    {
+      "processes": 3,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2647,
+      "root_ticks": 331,
+      "span_seconds": 22.997983178
+    },
+    {
+      "processes": 3,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 2551,
+      "root_ticks": 329,
+      "span_seconds": 22.076908489
+    }
+  ]
+}

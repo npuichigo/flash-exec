@@ -12,6 +12,7 @@ OVERHEAD = "overhead-20261214"
 HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
 PAIRED = "paired-20261215"
+RECURRENT = "recurrent-20261215"
 PLANNING = "planning-20261215"
 FRAMES = "frames-20261215"
 SLICES = "slices-20261215"
@@ -197,26 +198,39 @@ def hybrid_scores(row, flags, suite):
 
 
 def hybrid():
-    paired = outcomes(PAIRED)
-    for r in rows(PAIRED):
-        case, engine = r["case"], r["engine"]
-        data = hybrid_scores(r, paired, r["suite"])
-        data.update(engine=engine, source=PAIRED)
-        rate = int(r["arrival_rate"])
-        if rate:
-            yield dict(**data, mode="hybridload", label=r["label"], rate=rate,
-                       queue=float(r["dispatch_p95_ms"]), after=float(r["after_dispatch_p95_ms"]),
-                       last=float(r["completion_p95_ms"]))
-            continue
-        data.update(mode="hybrid")
-        if engine != "flash" or case == "paired":
-            label = "Flash Exec · K=1" if case == "paired" else r["label"]
-            yield dict(**data, label=label, panel="Engines")
-        if case in ("prior", "paired", "earlier", "delay"):
-            yield dict(**data, label=r["label"], panel="Paired attention")
-        if case in ("delay", "short"):
-            label = "Full · 248,320" if case == "delay" else "Short · 32,768"
-            yield dict(**data, label=label, panel="Draft vocabulary")
+    for folder, panel in ((RECURRENT, "Recurrent update"), (PAIRED, "Paired attention")):
+        grades = outcomes(folder)
+        for r in rows(folder):
+            case, engine, suite = r["case"], r["engine"], r["suite"]
+            data = hybrid_scores(r, grades, suite)
+            data.update(engine=engine, source=folder)
+            rate = int(r["arrival_rate"])
+            if rate:
+                yield dict(**data, mode="hybridload", panel=panel, label=r["label"], rate=rate,
+                           queue=float(r["dispatch_p95_ms"]), after=float(r["after_dispatch_p95_ms"]),
+                           last=float(r["completion_p95_ms"]))
+                continue
+            data.update(mode="hybrid")
+            if suite == "peers-64":
+                yield dict(**data, label=r["label"], panel="Peer settings")
+                continue
+            if folder == PAIRED:
+                if case in ("prior", "paired", "earlier", "delay"):
+                    yield dict(**data, label=r["label"], panel=panel)
+                if case == "paired" or engine != "flash":
+                    yield dict(**data, label=r["label"], panel="Paired engines")
+                continue
+            if engine != "flash" or case == "delta":
+                label = "Flash Exec · K=1" if case == "delta" else r["label"]
+                yield dict(**data, label=label, panel="Engines")
+            if case in ("base", "delta", "earlier", "delay"):
+                yield dict(**data, label=r["label"], panel=panel)
+            if case in ("delay", "late", "ahead"):
+                label = "Early readback · delay 4" if case == "delay" else r["label"]
+                yield dict(**data, label=label, panel="Readback timing")
+            if case in ("delay", "short"):
+                label = "Full · 248,320" if case == "delay" else "Short · 32,768"
+                yield dict(**data, label=label, panel="Draft vocabulary")
 
     flags = {suite: outcomes(folder) for suite, folder in (
         ("engine", HYBRID), ("schedule", HYBRID + "/schedule"), ("ar", HYBRID + "/ar"))}
