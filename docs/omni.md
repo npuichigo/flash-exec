@@ -289,6 +289,19 @@ The first ready row selects the graph. The worker launches immediately
 with compatible rows and rounds the width up to a captured bucket.
 Padding uses private scratch rows.
 
+**Keep more requests live than fit in one waveform replay.** With
+`model.batcher(max_batch=16, waveform_batch_budget=384)`, up to 16
+requests can decode tokens while Token2Wav renders up to eight 48-code
+windows or four 96-code windows. The budget counts padded lanes too.
+The oldest compatible requests run first. Remaining offers keep their
+place in the slot table until the next replay. This bounds the size of
+the captured waveform graphs independently of the decoder batches.
+
+The budget must fit the largest window. Omit it to capture waveform
+graphs up to the full slot count. A smaller budget can save memory and
+reduce padding, but may require more launches. It does not change the
+number of codes allowed in an utterance.
+
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.
   Slot storage, the captured widths and prompt capacity all cost memory.
   Use one speaker, seed and diffusion mode per batcher.
