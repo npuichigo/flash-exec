@@ -406,7 +406,9 @@ To cap requests per replay at every width, use
 Talker can still batch up to 16 requests while Token2Wav renders one
 window at a time. With both limits set, a replay fits the smaller of
 the request limit and the number of windows that fit the code budget.
-Omit both to capture each width up to the full slot count.
+Omit both to capture each width up to the full slot count. The
+[waveform batching control](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/servers.md#how-much-comes-from-waveform-batching)
+changes this limit independently of the sender schedule.
 
 **Combine pending speech codes.** A busy renderer can fall
 behind the Talker. Ask the batcher to capture additional widths to

@@ -74,6 +74,7 @@ def replays(stem, kind, groups, root, configuration):
         raise ValueError(f"unexpected replay loads for {stem}")
     first = (configuration or {}).get("first_window", 48)
     regular = (configuration or {}).get("window", 96)
+    row_limit = (configuration or {}).get("waveform_max_batch", 16)
     widest = 96 if kind in ("default", "budget") else 336
     widths = {first, *range(regular, widest + 1, 48)}
     for c, replies in groups.items():
@@ -81,6 +82,7 @@ def replays(stem, kind, groups, root, configuration):
         for w, n, lanes in workload:
             if (
                 not 1 <= n <= c
+                or lanes > row_limit
                 or lanes != 1 << (n - 1).bit_length()
                 or w not in widths
                 or (kind != "default" and w * lanes > 384)
