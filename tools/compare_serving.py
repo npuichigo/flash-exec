@@ -15,6 +15,23 @@ CLIENT = ("model", "dtype", "slots", "clients", "context", "rows", "temperature"
           "warmup_questions", "warmup_cap")
 
 
+def host_seconds(samples, runs):
+    if not isinstance(samples, list) or len(samples) != len(runs):
+        raise ValueError("expected one host CPU sample per timed pass")
+    times = []
+    for sample, run in zip(samples, runs):
+        positive = ("processes", "allowed_cpus", "ticks_per_second")
+        if (not isinstance(sample, dict)
+                or any(type(sample.get(k)) is not int or sample[k] < 1 for k in positive)
+                or any(type(sample.get(k)) is not int for k in ("ticks", "root_ticks"))
+                or not 0 <= sample["root_ticks"] <= sample["ticks"]
+                or type(sample.get("span_seconds")) not in (int, float)
+                or not run["seconds"] <= sample["span_seconds"] < math.inf):
+            raise ValueError("invalid host CPU sample")
+        times.append(sample["ticks"] / sample["ticks_per_second"])
+    return times
+
+
 def summarize(report):
     runs = report["runs"]
     policies = report.get("policies", ["continuous"] * len(runs))
@@ -25,6 +42,10 @@ def summarize(report):
     if timed and (report["arrival_rate"] < 1 or not report.get("arrival_sha256")):
         raise ValueError("invalid arrival experiment")
     cpu = report.get("cpu_seconds")
+    if "host_cpu" in report:
+        if cpu is not None or report["engine"] == "native":
+            raise ValueError("cannot combine native and process tree accounting")
+        cpu = host_seconds(report["host_cpu"], runs)
     if cpu is not None and (not isinstance(cpu, list) or len(cpu) != len(runs)
                             or any(type(t) not in (int, float) or not 0 <= t < math.inf for t in cpu)):
         raise ValueError("invalid process CPU readings")
@@ -55,8 +76,11 @@ def summarize(report):
         seconds = sum(r["seconds"] for r in group)
         tokens = sum(r["output_tokens"] for r in group)
         extra = dict(poll_us=report.get("poll_us", ""), cpu_cores="")
-        if report["engine"] == "native" and cpu is not None:
-            extra["cpu_cores"] = sum(t for t, p in zip(cpu, policies) if p == policy) / seconds
+        if cpu is not None and (report["engine"] == "native" or "host_cpu" in report):
+            elapsed_cpu = sum(t for t, p in zip(cpu, policies) if p == policy)
+            extra["cpu_cores"] = elapsed_cpu / seconds
+            if "host_cpu" in report:
+                extra["cpu_us_per_token"] = 1e6 * elapsed_cpu / tokens
         if activity is not None:
             active = sum(pct * run["seconds"] for pct, run, p in zip(activity, runs, policies) if p == policy)
             extra["gpu_active_pct"] = active / seconds

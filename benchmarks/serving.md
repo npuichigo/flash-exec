@@ -146,6 +146,35 @@ tokens. It passes `async_scheduling=False` to vLLM or
 limits the number of in-flight frames. These controls test a scheduling
 choice within each engine. They change different parts of the engines.
 
+### Measure host CPU work per output token
+
+On Linux, add `--host-cpu` to `math_sweep.py` for all three engines.
+Use the same client count and streaming interval. Pin the process to a
+set of physical cores local to the GPU if you want a fixed CPU budget.
+
+```bash
+taskset -c 0-15 python tools/math_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
+  --lib build/stream.so --data build/test.jsonl --host-cpu --clients 64 --poll-us 50 \
+  --out build/host.json
+python tools/compare_serving.py build/host.json
+```
+
+The CSV reports `cpu_cores` (CPU seconds divided by elapsed seconds)
+and `cpu_us_per_token` (CPU microseconds divided by delivered output IDs).
+Both use totals over the timed passes for a given policy. CPU work can
+overlap GPU work and run on several cores at once. Read it separately
+from wall time and GPU activity.
+
+The [sampler](../tools/host_cpu.py) reads [Linux process counters](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
+at the boundaries of each pass. This includes the client, runtime threads
+and local worker processes, with user and system time in clock ticks.
+Use a stable, warmed process tree and passes lasting several seconds.
+The sampler checks the process identities and union of allowed CPUs
+at both boundaries. It cannot account reliably for detached workers or
+changing process trees. The JSON keeps the raw ticks, sampling span,
+process count and CPU allowance. It also records the resolved vLLM or
+SGLang scheduler setting. For Flash Exec check `depth` and `poll_us`.
+
 ### Measure GPU activity during a pass
 
 On a dedicated GPU with NVML GPM support and the `nvidia-ml-py` bindings,

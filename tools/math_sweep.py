@@ -13,6 +13,8 @@ from time import perf_counter_ns
 
 import numpy as np
 
+from host_cpu import host_cpu
+
 DATA_SHA256 = "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14"
 INSTRUCTION = ("Solve this math word problem. Show your reasoning briefly. "
                "End with a line of the form #### <number>, with only your numeric answer after ####.")
@@ -331,7 +333,8 @@ async def run(args):
         policies = [p for r in range(args.repeat)
                     for p in (("waves", "continuous") if r % 2 else ("continuous", "waves"))]
         report.update(policies=policies, warmup_per_policy=min(32, len(prompts)))
-    with backend(args) as generate, gpu_activity(report, args.gpu_activity) as sample:
+    with backend(args, report=report if args.host_cpu else None) as generate, \
+            gpu_activity(report, args.gpu_activity) as sample:
         for _ in range(args.warmup):
             await measure(generate, prompts[:report["warmup_questions"]], args.clients,
                           warm_cap, stops, arrivals=arrivals)
@@ -339,7 +342,7 @@ async def run(args):
             for waves in (True, False):
                 await measure(generate, prompts[:32], args.clients, args.max_tokens, stops, waves=waves)
         for rep, policy in enumerate(policies):
-            with sample():
+            with sample(), host_cpu(report, args.host_cpu):
                 elapsed, ids, us = await measure(generate, prompts, args.clients, args.max_tokens, stops,
                                                  waves=policy == "waves", arrivals=arrivals)
             predictions = grade(tok, ids, args.thinking)
@@ -381,6 +384,8 @@ if __name__ == "__main__":
                     help="Flash MTP policy from bench-verify, early readback and stop check by default")
     ap.add_argument("--disable-overlap", action="store_true", help="vLLM or SGLang overlap control")
     ap.add_argument("--gpu-activity", action="store_true", help="record NVML GPM activity per measured pass")
+    ap.add_argument("--host-cpu", action="store_true",
+                    help="count CPU time in the client and its worker processes on Linux")
     load = ap.add_mutually_exclusive_group()
     load.add_argument("--compare-refill", action="store_true", help="alternate continuous and wave policies")
     load.add_argument("--arrival-rate", type=int, help="offer requests/s on a fixed clock, queue beyond --clients")

@@ -16,9 +16,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from math_sweep import (INVALID, arrival_times, final_text, gpu_activity, measure, metrics, number,
                         pack, trace_bytes, unpack)
-from stream_sweep import model_options, parse_options, parser
+from stream_sweep import model_options, overlap_settings, parse_options, parser
 from grade_replay import leases, records
-from compare_serving import compare
+from compare_serving import compare, summarize
+from host_cpu import _counters, host_cpu
 import compare_prefixes as prefixes
 
 
@@ -300,6 +301,66 @@ class ActivityTests(unittest.TestCase):
                 pass
             nv.nvmlShutdown.assert_called_once()
             nv.nvmlGpmSampleAlloc.assert_not_called()
+
+
+class HostCpuTests(unittest.TestCase):
+    def test_comm_and_reaped_children(self):
+        stat = b"7 (name ) with spaces) R " + b" ".join(str(i).encode() for i in range(4, 25))
+        self.assertEqual(_counters(stat), (22, 14 + 15 + 16 + 17))
+
+    def test_client_and_worker(self):
+        report = {}
+        with host_cpu(report, False):
+            pass
+        self.assertEqual(report, {})
+        client = os.getpid()
+        worker = client + 1
+        readings = [{client: (1, 100), worker: (2, 200)}, {client: (1, 125), worker: (2, 350)}]
+        with patch("host_cpu._tree", return_value=({client, worker}, {0, 1})), \
+             patch("host_cpu._snapshot", side_effect=readings), \
+             patch("host_cpu.perf_counter_ns", side_effect=[100, 1_000_000_100]), \
+             patch("host_cpu.os.sysconf", return_value=100):
+            with host_cpu(report, True):
+                self.assertNotIn("host_cpu", report)
+        self.assertEqual(report["host_cpu"], [dict(processes=2, allowed_cpus=2, ticks_per_second=100,
+                                                   ticks=175, root_ticks=25, span_seconds=1)])
+
+    def test_invalid_workers(self):
+        initial = ({1}, {0})
+        for tree, final in [(({1, 2}, {0}), (1, 10)), (({1}, {1}), (1, 10)),
+                            (initial, (2, 12)), (initial, (1, 9))]:
+            with patch("host_cpu._tree", side_effect=[initial, tree]), \
+                 patch("host_cpu._snapshot", side_effect=[{1: (1, 10)}, {1: final}]):
+                with self.assertRaises(RuntimeError), host_cpu({}, True):
+                    pass
+
+    def test_host_rates_by_policy(self):
+        run = dict(seconds=1, requests=3, strict_hits=1, output_tokens=10,
+                   ttft_p95_ms=1, latency_p95_ms=4)
+        cpu = dict(processes=2, allowed_cpus=2, ticks_per_second=100,
+                   ticks=100, root_ticks=10, span_seconds=1.01)
+        report = dict(engine="vllm", runs=[run, run, dict(run, seconds=3, output_tokens=30)],
+                      max_tokens=10, policies=["continuous", "waves", "continuous"],
+                      host_cpu=[cpu, dict(cpu, ticks=50), dict(cpu, span_seconds=3.01, ticks=500)])
+        continuous, waves = summarize(report)
+        self.assertEqual((continuous["cpu_cores"], continuous["cpu_us_per_token"]), (1.5, 150_000))
+        self.assertEqual((waves["cpu_cores"], waves["cpu_us_per_token"]), (.5, 50_000))
+        for change in (dict(processes=0), dict(allowed_cpus=False), dict(ticks=9), dict(root_ticks=-1),
+                       dict(ticks_per_second=0), dict(span_seconds=.99), dict(span_seconds=float("nan"))):
+            with self.assertRaises(ValueError):
+                list(summarize(dict(report, host_cpu=[dict(cpu, **change), *report["host_cpu"][1:]])))
+        for change in (dict(host_cpu=[]), dict(host_cpu=None), dict(cpu_seconds=[1, 2, 3]),
+                       dict(engine="native")):
+            with self.assertRaises(ValueError):
+                list(summarize(dict(report, **change)))
+
+    def test_resolved_flags(self):
+        engine = Mock()
+        engine.vllm_config.scheduler_config.async_scheduling = True
+        self.assertEqual(overlap_settings(engine, "vllm"), dict(async_scheduling=True))
+        engine.server_args.disable_overlap_schedule = False
+        engine.server_args.resolved_dict.return_value = dict(disable_overlap_schedule=True)
+        self.assertEqual(overlap_settings(engine, "sglang"), dict(disable_overlap_schedule=True))
 
 
 class ComparisonTests(unittest.TestCase):
