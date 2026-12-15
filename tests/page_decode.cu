@@ -1,5 +1,6 @@
 // Exercise the single-page update directly, including re-ordered pages,
 // masked warps, the very last token of a page and a padded graph row.
+#include "cuda/attention/mma.cuh"
 #include "cuda/check.cuh"
 #include "flash/models/qwen3/model.hpp"
 #include "flash/paged.hpp"

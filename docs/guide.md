@@ -177,6 +177,17 @@ for case_name in mixed prompts frames-ar frames-mtp ar; do
 done
 ```
 
+The Hopper build also has a checkpoint-free test for paired decode
+attention. Configure with `-DFLASH_EXEC_TEST_ATTENTION=ON` or the
+Qwen3.5 checkpoint above. Run the test directly under Compute Sanitizer
+to isolate the [attention kernels](design.md#reading-the-kv-cache-once-for-two-positions).
+
+```sh
+for tool in memcheck initcheck synccheck racecheck; do
+    compute-sanitizer --tool "$tool" --error-exitcode 1 build/gpu/test-paired-attention || exit 1
+done
+```
+
 ## Choose runtime limits
 
 | Setting | Effect |
