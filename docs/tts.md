@@ -40,7 +40,7 @@ runtime, model package, SoX executable or weight conversion step is
 required. With a local snapshot you can omit the download.
 
 Set `-DFLASH_EXEC_TEST_TTS_CUDA=/path/to/snapshot` at configure time
-to enable `ctest --test-dir build/tts-cuda -R 'tts-native|codec-phases' --output-on-failure`.
+to enable `ctest --test-dir build/tts-cuda -R 'tts-native|codec-phases|tts-residual' --output-on-failure`.
 The test streams multiple requests, interrupts the client and
 compares chunk sizes across a long utterance in a process without PyTorch.
 
@@ -302,7 +302,10 @@ The [native Talker](../src/models/qwen3_tts/native/talker.cuh) uses cuBLAS
 for the prompt and specialized matrix-vector kernels for generation.
 For a single row it combines normalization with QKV or gated projections
 and folds residual additions into the output. Four warps cooperate on
-each output of a long residual projection. The residual predictor has
+each output of a long residual projection. For three or more rows,
+one warp per row adds the residual and normalizes the next projection's
+input in the same kernel. It preserves the FP32 reduction order of the
+separate RMS kernel. The residual predictor has
 its own 16-position attention path. It fuses the final normalization
 with the output projection and feeds the selected embedding to the
 next prediction in the same kernel that selects it. This saves two

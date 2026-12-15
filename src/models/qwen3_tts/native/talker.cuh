@@ -180,6 +180,19 @@ class Talker {
         check(cudaMemsetAsync(row.seen, 0, 3072, stream));
     }
 
+    // Prepare the next projection's input while committing this residual.
+    // A single row folds RMS into the next GEMV. The last down projection
+    // leaves normalization to the head that selects the final real token.
+    template <int K> void residual(const BF* input, const BF* weights, int rows, const BF* next) {
+        if (rows > 2 && next) {
+            math.linear(input, weights, tmp, rows, K, 1024);
+            residual_norm<<<rows, 32, 0, math.stream>>>(x, tmp, next, norm);
+        } else {
+            project<K, Act::residual>(math, input, weights, x, rows, 1024, tmp);
+            if (rows == 2 && next) rms<1024><<<rows, 256, 0, math.stream>>>(x, next, norm, 1.e-6f);
+        }
+    }
+
     void forward(const Stack& stack, const Cache& kv, int lanes, int width, Position pos,
                  bool predictor) {
         int rows = lanes * width;
@@ -187,16 +200,15 @@ class Talker {
         pos.routes = predictor ? nullptr : routes;
         pos.input_stride = 2 * capacity + 1;
         auto stream = cudaStream_t(math.stream);
-        int layer = 0;
+        if (rows > 1) rms<1024><<<rows, 256, 0, stream>>>(x, stack.layers.front().input, norm, 1.e-6f);
+        size_t layer = 0;
         for (auto& block : stack.layers) {
             auto keys = kv.keys + size_t(layer) * kv.stride,
                  values = kv.values + size_t(layer) * kv.stride;
             if (rows == 1)
                 fused_input<false><<<1024, 128, 0, stream>>>(x, block.input, block.qkv, qkv, 4096);
-            else {
-                rms<1024><<<rows, 256, 0, stream>>>(x, block.input, norm, 1.e-6f);
+            else
                 project<1024>(math, norm, block.qkv, qkv, rows, 4096);
-            }
             prepare_heads<<<dim3(32, width, lanes), 128, 0, stream>>>(qkv, keys, values, block.qn,
                                                                       block.kn, trig, pos);
             if (predictor)
@@ -207,15 +219,14 @@ class Talker {
                 attention<<<dim3(16, width, lanes), 256, shared, stream>>>(qkv, keys, values, attn,
                                                                            pos);
             }
-            project<2048, Act::residual>(math, attn, block.out, x, rows, 1024, tmp);
+            residual<2048>(attn, block.out, rows, block.post);
             if (rows == 1)
                 fused_input<true><<<768, 128, 0, stream>>>(x, block.post, block.gate, mlp, 3072);
-            else {
-                rms<1024><<<rows, 256, 0, stream>>>(x, block.post, norm, 1.e-6f);
+            else
                 project<1024, Act::gate>(math, norm, block.gate, mlp, rows, 3072, tmp);
-            }
-            project<3072, Act::residual>(math, mlp, block.down, x, rows, 1024, tmp);
             ++layer;
+            residual<3072>(mlp, block.down, rows,
+                           layer < stack.layers.size() ? stack.layers[layer].input : nullptr);
         }
         if (!predictor) {
             const int* lengths = width == capacity ? seq.length : nullptr;
