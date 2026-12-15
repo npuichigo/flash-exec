@@ -1,7 +1,10 @@
 # Reproduce the speech comparison
 
-Run commands from the repository root with the scripts from
+Run commands from the repository root. The original comparison used
 [55bb214](https://github.com/npuichigo/flash-exec/commit/55bb214).
+The [native decoder follow-up](decoder.md) used
+[7cf18f6](https://github.com/npuichigo/flash-exec/commit/7cf18f6).
+Use the current Git checkout to read both sets of measurements.
 The records, tables and plots here are in the Git checkout. The
 benchmark client and adapter are also in the source ZIP.
 
@@ -13,6 +16,7 @@ and the standard library.
 ```sh
 study=results/speech-20261215
 python "$study/report.py" --check
+python "$study/report.py" --decoder --check
 python "$study/figure.py" --check
 python tests/test_speech.py
 ```
@@ -25,6 +29,34 @@ reads. The report checks request order, coverage, timing arithmetic,
 prompt and seed pairing and the color or city in the Omni replies.
 To verify the waveform digests and threshold crossings on a new run,
 use the transcript step below.
+
+## Replay a pair
+
+Build a self-contained HTML file and open it in a browser. Pick a
+prompt and seed to see the recorded arrivals for both schedules.
+The header shows the median over all pairs. The plot and table show
+the selected pair. Slow replay stretches the delivery interval to
+three seconds.
+
+```sh
+study=results/speech-20261215
+python "$study/view.py" -o decoder.html
+python "$study/view.py" --root "$study/data" -o original.html
+```
+
+The repository contains timings and hashes. To listen, run the
+[paired client](../../benchmarks/speech/README.md#qwen3-tts) and
+pass its output directory to the viewer. This works before
+transcription. The viewer verifies the two WAVs against the local
+arrival logs and embeds one copy of their identical PCM per pair.
+
+```sh
+python results/speech-20261215/view.py --audio-dir build/speech/pairs -o listen.html
+```
+
+Playback uses the earliest uninterrupted start calculated from each
+arrival log. It preserves leading quiet. Browser and hardware latency
+are outside the experiment.
 
 ## Environment
 
@@ -182,3 +214,8 @@ python results/speech-20261215/report.py --root "$runs"
 The saved [data](data) are the resulting `checked.jsonl` files named
 after their run directories. We keep the recordings and server logs
 out of the repository.
+
+For the decoder follow-up, use a fresh directory, the native CUDA
+server and only the `pairs` and `cuda` client commands, in that order.
+Transcribe both directories as above, then run
+`python results/speech-20261215/report.py --decoder --root "$runs"`.
