@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent
 OVERHEAD = "overhead-20261214"
 HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
+PAIRED = "paired-20261215"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
@@ -181,7 +182,39 @@ def lookahead():
                    cores=float(r["cpu_cores"]), gap=float(r["mean_itl_p95_ms"]), **scores(r))
 
 
+def hybrid_scores(row, flags, suite):
+    passes = int(row["passes"])
+    tag = f"qwen3.5-0.8b/{suite}/{row['case']}"
+    results = [flags[f"{tag}.{order}", i] for order in "ab" for i in range(passes // 2)]
+    hits = [s.count("+") for s in results]
+    return dict(clients=int(row["clients"]), passes=passes, flags=results,
+                low=min(hits), high=max(hits), good=float(row["correct_s"]),
+                tokens=float(row["output_tokens_s"]), first=float(row["first_p95_ms"]),
+                gap=float(row["gap_p95_ms"]))
+
+
 def hybrid():
+    paired = outcomes(PAIRED)
+    for r in rows(PAIRED):
+        case, engine = r["case"], r["engine"]
+        data = hybrid_scores(r, paired, r["suite"])
+        data.update(engine=engine, source=PAIRED)
+        rate = int(r["arrival_rate"])
+        if rate:
+            yield dict(**data, mode="hybridload", label=r["label"], rate=rate,
+                       queue=float(r["dispatch_p95_ms"]), after=float(r["after_dispatch_p95_ms"]),
+                       last=float(r["completion_p95_ms"]))
+            continue
+        data.update(mode="hybrid")
+        if engine != "flash" or case == "paired":
+            label = "Flash Exec · K=1" if case == "paired" else r["label"]
+            yield dict(**data, label=label, panel="Engines")
+        if case in ("prior", "paired", "earlier", "delay"):
+            yield dict(**data, label=r["label"], panel="Paired attention")
+        if case in ("delay", "short"):
+            label = "Full · 248,320" if case == "delay" else "Short · 32,768"
+            yield dict(**data, label=label, panel="Draft vocabulary")
+
     flags = {suite: outcomes(folder) for suite, folder in (
         ("engine", HYBRID), ("schedule", HYBRID + "/schedule"), ("ar", HYBRID + "/ar"))}
     panels = {"original": "Prompt convolution", "parallel": "Prompt convolution",
@@ -189,18 +222,12 @@ def hybrid():
               "reference": "Decode fusion", "fused": "Decode fusion"}
     for r in rows(HYBRID):
         suite, case = r["suite"], r["case"]
-        clients, passes = int(r["clients"]), int(r["passes"])
-        tag = f"qwen3.5-0.8b/scale-{clients}/{case}"
-        results = [flags[suite][f"{tag}.{order}", i] for order in "ab" for i in range(passes // 2)]
-        hits = [s.count("+") for s in results]
-        data = dict(mode="hybrid", clients=clients, passes=passes, flags=results,
-                    low=min(hits), high=max(hits), good=float(r["correct_s"]),
-                    tokens=float(r["output_tokens_s"]), first=float(r["first_p95_ms"]),
-                    gap=float(r["gap_p95_ms"]))
+        data = hybrid_scores(r, flags[suite], f"scale-{r['clients']}")
+        data.update(mode="hybrid", source=HYBRID)
         if suite == "engine" and (case == "fused" or case not in panels):
             engine = "flash" if case == "fused" else case.partition("-")[0]
             label = "Flash Exec · K=1" if engine == "flash" else r["label"]
-            yield dict(**data, panel="Engines", label=label, engine=engine)
+            yield dict(**data, panel="Earlier engines", label=label, engine=engine)
         if suite == "engine" and case not in panels:
             continue
         panel = panels[case] if suite == "engine" else (
