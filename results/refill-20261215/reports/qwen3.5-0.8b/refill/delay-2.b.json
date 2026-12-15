@@ -1,0 +1,143 @@
+{
+  "engine": "native",
+  "model": "weights",
+  "qwen35": true,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "workload_sha256": "6a939af8ddc37da0c4ca0924cb1bb3b6f97e05425b22e892bbd7bae8ba89b657",
+  "input_tokens": 138788,
+  "max_tokens": 512,
+  "stop_ids": [
+    248046,
+    248044
+  ],
+  "policies": [
+    "continuous",
+    "waves",
+    "waves",
+    "continuous"
+  ],
+  "runs": [
+    {
+      "seconds": 10.350639598,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 687,
+      "strict_answers": 1184,
+      "stopped": 1257,
+      "output_tokens": 266034,
+      "output_tokens_s": 25702.17980069602,
+      "questions_s": 127.43173863911399,
+      "correct_s": 65.59981086880849,
+      "ttft_p95_ms": 39.471199999999996,
+      "itl_p95_ms": 7.191,
+      "latency_p95_ms": 1062.6649,
+      "completion_sha256": "993b99c33c7f29cd55cf7a1c97d9f8aaa1b36197cdbd1a93612244339ff00a58"
+    },
+    {
+      "seconds": 15.366716707,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 688,
+      "strict_answers": 1177,
+      "stopped": 1252,
+      "output_tokens": 266320,
+      "output_tokens_s": 17330.963085867475,
+      "questions_s": 85.83486148340042,
+      "correct_s": 44.18640708660264,
+      "ttft_p95_ms": 41.528,
+      "itl_p95_ms": 3.287,
+      "latency_p95_ms": 697.3126999999998,
+      "completion_sha256": "875d97b6efb60d1ef1a3c19cdf3fe272ae3daa926112e8d990ba1ab40efe0a61"
+    },
+    {
+      "seconds": 15.323066206,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 688,
+      "strict_answers": 1177,
+      "stopped": 1252,
+      "output_tokens": 266320,
+      "output_tokens_s": 17380.333441078394,
+      "questions_s": 86.07937747364974,
+      "correct_s": 44.31227998833069,
+      "ttft_p95_ms": 40.098099999999995,
+      "itl_p95_ms": 3.29,
+      "latency_p95_ms": 695.8553999999998,
+      "completion_sha256": "875d97b6efb60d1ef1a3c19cdf3fe272ae3daa926112e8d990ba1ab40efe0a61"
+    },
+    {
+      "seconds": 9.864888927,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 687,
+      "strict_answers": 1184,
+      "stopped": 1257,
+      "output_tokens": 266034,
+      "output_tokens_s": 26967.764357880435,
+      "questions_s": 133.706523181414,
+      "correct_s": 68.82996909793792,
+      "ttft_p95_ms": 20.5712,
+      "itl_p95_ms": 7.129,
+      "latency_p95_ms": 1012.4973999999991,
+      "completion_sha256": "993b99c33c7f29cd55cf7a1c97d9f8aaa1b36197cdbd1a93612244339ff00a58"
+    }
+  ],
+  "leases": [
+    {
+      "released_s": 10.350697,
+      "occupied_fraction": 0.9477723034014038,
+      "decode_rows": 140162,
+      "decode_steps": 2455,
+      "mean_rows": 57.09246435845214,
+      "prefill_steps": 506,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 274.2845849802371
+    },
+    {
+      "released_s": 15.366826,
+      "occupied_fraction": 0.46385929725338204,
+      "decode_rows": 140303,
+      "decode_steps": 5857,
+      "mean_rows": 23.954754994024245,
+      "prefill_steps": 40,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 3469.7
+    },
+    {
+      "released_s": 15.323193,
+      "occupied_fraction": 0.46249312133411097,
+      "decode_rows": 140303,
+      "decode_steps": 5857,
+      "mean_rows": 23.954754994024245,
+      "prefill_steps": 40,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 3469.7
+    },
+    {
+      "released_s": 9.864996,
+      "occupied_fraction": 0.9548870540596266,
+      "decode_rows": 140162,
+      "decode_steps": 2455,
+      "mean_rows": 57.09246435845214,
+      "prefill_steps": 506,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 274.2845849802371
+    }
+  ],
+  "slots": 64,
+  "clients": 64,
+  "dynamic_clients": true,
+  "context": 1020,
+  "rows": 8192,
+  "draft_vocab": 248320,
+  "poll_us": 0,
+  "depth": 2,
+  "prefill_delay_steps": 2,
+  "draft_tokens": 1,
+  "cpu_seconds": [
+    10.157745,
+    15.383668,
+    15.339833,
+    9.875126
+  ]
+}

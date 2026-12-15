@@ -1,0 +1,143 @@
+{
+  "engine": "native",
+  "model": "weights",
+  "qwen35": true,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "workload_sha256": "6a939af8ddc37da0c4ca0924cb1bb3b6f97e05425b22e892bbd7bae8ba89b657",
+  "input_tokens": 138788,
+  "max_tokens": 512,
+  "stop_ids": [
+    248046,
+    248044
+  ],
+  "policies": [
+    "continuous",
+    "waves",
+    "waves",
+    "continuous"
+  ],
+  "runs": [
+    {
+      "seconds": 10.22027869,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 687,
+      "strict_answers": 1184,
+      "stopped": 1257,
+      "output_tokens": 266034,
+      "output_tokens_s": 26030.01425590284,
+      "questions_s": 129.05714609236355,
+      "correct_s": 66.43654450092103,
+      "ttft_p95_ms": 38.221,
+      "itl_p95_ms": 7.224,
+      "latency_p95_ms": 1050.5671999999986,
+      "completion_sha256": "993b99c33c7f29cd55cf7a1c97d9f8aaa1b36197cdbd1a93612244339ff00a58"
+    },
+    {
+      "seconds": 15.386384577,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 688,
+      "strict_answers": 1177,
+      "stopped": 1252,
+      "output_tokens": 266320,
+      "output_tokens_s": 17308.80953008952,
+      "questions_s": 85.72514182257464,
+      "correct_s": 44.12992516870976,
+      "ttft_p95_ms": 40.468,
+      "itl_p95_ms": 3.299,
+      "latency_p95_ms": 697.6853,
+      "completion_sha256": "875d97b6efb60d1ef1a3c19cdf3fe272ae3daa926112e8d990ba1ab40efe0a61"
+    },
+    {
+      "seconds": 15.346223326,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 688,
+      "strict_answers": 1177,
+      "stopped": 1252,
+      "output_tokens": 266320,
+      "output_tokens_s": 17354.10689278796,
+      "questions_s": 85.94948554966702,
+      "correct_s": 44.24541371358901,
+      "ttft_p95_ms": 40.0961,
+      "itl_p95_ms": 3.3,
+      "latency_p95_ms": 697.1238,
+      "completion_sha256": "875d97b6efb60d1ef1a3c19cdf3fe272ae3daa926112e8d990ba1ab40efe0a61"
+    },
+    {
+      "seconds": 9.874990422,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 687,
+      "strict_answers": 1184,
+      "stopped": 1257,
+      "output_tokens": 266034,
+      "output_tokens_s": 26940.178028660775,
+      "questions_s": 133.56974980567733,
+      "correct_s": 68.75956036243738,
+      "ttft_p95_ms": 20.5862,
+      "itl_p95_ms": 7.147,
+      "latency_p95_ms": 1014.187799999999,
+      "completion_sha256": "993b99c33c7f29cd55cf7a1c97d9f8aaa1b36197cdbd1a93612244339ff00a58"
+    }
+  ],
+  "leases": [
+    {
+      "released_s": 10.220389,
+      "occupied_fraction": 0.9486074187709489,
+      "decode_rows": 140162,
+      "decode_steps": 2455,
+      "mean_rows": 57.09246435845214,
+      "prefill_steps": 506,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 274.2845849802371
+    },
+    {
+      "released_s": 15.386519,
+      "occupied_fraction": 0.46394021631045984,
+      "decode_rows": 140303,
+      "decode_steps": 5857,
+      "mean_rows": 23.954754994024245,
+      "prefill_steps": 40,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 3469.7
+    },
+    {
+      "released_s": 15.346361,
+      "occupied_fraction": 0.46276663629736065,
+      "decode_rows": 140303,
+      "decode_steps": 5857,
+      "mean_rows": 23.954754994024245,
+      "prefill_steps": 40,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 3469.7
+    },
+    {
+      "released_s": 9.875101,
+      "occupied_fraction": 0.9549066479168162,
+      "decode_rows": 140162,
+      "decode_steps": 2455,
+      "mean_rows": 57.09246435845214,
+      "prefill_steps": 506,
+      "prefill_rows": 138788,
+      "mean_prefill_rows": 274.2845849802371
+    }
+  ],
+  "slots": 64,
+  "clients": 64,
+  "dynamic_clients": true,
+  "context": 1020,
+  "rows": 8192,
+  "draft_vocab": 248320,
+  "poll_us": 0,
+  "depth": 2,
+  "prefill_delay_steps": 2,
+  "draft_tokens": 1,
+  "cpu_seconds": [
+    10.171933,
+    15.403616,
+    15.363252,
+    9.884694
+  ]
+}

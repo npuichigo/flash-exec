@@ -20,6 +20,7 @@ studies cover native scheduling and delivery of audio over HTTP.
 | [What does streaming cost on the CPU?](host-20261215/README.md) | Qwen3-0.6B, 64 clients, all three schedulers enabled | CPU µs per output token, correct answers/s and the effect of each overlap control |
 | [Where does the time go?](overhead-20261214/README.md) | Tuned CUDA Graphs, continuous clients and timed arrivals | Correct answers/s, GPU activity, queueing and first-token latency |
 | [Where does Qwen3.5 spend its time?](qwen35-20261215/README.md) | Qwen3.5-0.8B with 8, 32 and 64 clients | Three CUDA changes, six verification schedules and two peer engines |
+| [When should a new prompt join the batch?](refill-20261215/README.md) | Qwen3.5-0.8B with 8–64 clients and 110–150 arrivals/s | Admission delay, prompt launches, queueing, CPU time and decode graph reuse |
 | [How does serving scale?](serving-20261214/README.md) | Earlier GSM8K runs, varying load, readback and draft length | Correct answers/s, score range and p95 latency |
 | [When does page fusion help?](pages-20261215/README.md) | Qwen3 on three fixed prompt lengths and GSM8K | Grouped attention, rounding and the 256-token page boundary |
 | [How does length affect streaming?](fixed-20261214/README.md) | Three Qwen3 sizes, 45 combinations of lengths and concurrency | Output tokens/s and p95 time to first and last token |
