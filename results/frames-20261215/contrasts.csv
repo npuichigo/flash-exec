@@ -1,0 +1,103 @@
+axis,candidate,reference,metric,change_pct,low_pct,high_pct,better_pairs,min_pair_pct,max_pair_pct
+window,one-0/sender,one-0/fifo,wall_us_token,0.476291,-0.034408,0.861395,4,-0.451549,1.909472
+window,one-0/sender,one-0/fifo,cpu_us_token,-0.21373,-1.137633,0.706612,3,-3.095666,1.611975
+window,one-0/sender,one-0/fifo,correct_s,-0.467322,-0.842036,0.040232,4,-1.873695,0.453597
+window,early-50-same/sender,early-50-same/fifo,wall_us_token,-0.385811,-0.853695,0.042792,5,-1.381176,0.497784
+window,early-50-same/sender,early-50-same/fifo,cpu_us_token,-1.709354,-13.937925,11.042079,5,-30.536897,40.522876
+window,early-50-same/sender,early-50-same/fifo,correct_s,0.339572,-0.255851,0.94851,5,-1.175852,1.644732
+window,late-50/sender,late-50/fifo,wall_us_token,-0.518337,-0.823748,-0.218353,5,-1.363581,0.46393
+window,late-50/sender,late-50/fifo,cpu_us_token,-8.75692,-15.747176,-1.550233,6,-22.580645,5.727951
+window,late-50/sender,late-50/fifo,correct_s,0.898206,0.434015,1.331085,7,-0.381138,1.808859
+window,one-500/sender,one-500/fifo,wall_us_token,0.289322,-0.160256,0.729582,3,-1.008867,1.556721
+window,one-500/sender,one-500/fifo,cpu_us_token,-5.012994,-12.348746,5.188546,6,-19.560958,24.366291
+window,one-500/sender,one-500/fifo,correct_s,-0.266898,-0.703184,0.215978,3,-1.515921,1.198827
+window,early-50-raw/sender,early-50-raw/fifo,wall_us_token,-0.233758,-1.066355,0.650326,4,-2.419103,2.012135
+window,early-50-raw/sender,early-50-raw/fifo,cpu_us_token,-1.062917,-12.167451,11.941473,5,-21.964255,29.76516
+window,early-50-raw/sender,early-50-raw/fifo,correct_s,0.115035,-0.753392,0.984992,5,-1.870174,2.725841
+window,late-500/sender,late-500/fifo,wall_us_token,0.20085,-0.565787,1.012884,4,-1.522422,2.612746
+window,late-500/sender,late-500/fifo,cpu_us_token,-2.290117,-8.956554,5.925819,5,-19.414163,26.131627
+window,late-500/sender,late-500/fifo,correct_s,-0.037952,-0.754804,0.47503,5,-2.167965,1.074999
+window,early-50-eager/sender,early-50-eager/fifo,wall_us_token,0.130138,-0.473906,0.822905,4,-1.051265,2.270054
+window,early-50-eager/sender,early-50-eager/fifo,cpu_us_token,-2.851516,-4.958595,-0.597305,6,-7.163981,2.252252
+window,early-50-eager/sender,early-50-eager/fifo,correct_s,-0.139702,-0.674731,0.392471,3,-1.570276,1.190867
+window,early-0/sender,early-0/fifo,wall_us_token,-0.17399,-0.393002,0.075882,6,-0.639462,0.496085
+window,early-0/sender,early-0/fifo,cpu_us_token,0.549079,-1.361396,2.276651,4,-5.697236,3.515418
+window,early-0/sender,early-0/fifo,correct_s,0.074401,-0.216082,0.359041,5,-0.608475,0.634498
+window,one-50/sender,one-50/fifo,wall_us_token,-0.515651,-1.085271,0.058487,6,-1.640527,1.161448
+window,one-50/sender,one-50/fifo,cpu_us_token,0.664244,-10.982672,14.076375,4,-25.489457,33.795307
+window,one-50/sender,one-50/fifo,correct_s,0.522839,-0.032493,1.080133,6,-0.991149,1.667889
+window,early-500/sender,early-500/fifo,wall_us_token,0.23253,-0.081812,0.571179,2,-0.705957,1.330532
+window,early-500/sender,early-500/fifo,cpu_us_token,3.87369,-4.186154,13.512533,4,-9.332493,31.206602
+window,early-500/sender,early-500/fifo,correct_s,-0.401096,-0.886502,0.114032,2,-1.436164,0.710976
+window,early-50-eager-raw/sender,early-50-eager-raw/fifo,wall_us_token,0.409911,-0.903834,1.631662,3,-2.409202,2.872763
+window,early-50-eager-raw/sender,early-50-eager-raw/fifo,cpu_us_token,-0.595747,-3.151095,2.331077,5,-4.785894,6.60066
+window,early-50-eager-raw/sender,early-50-eager-raw/fifo,correct_s,-0.412496,-1.605466,0.90345,3,-2.79254,2.468677
+window,early-50/sender,early-50/fifo,wall_us_token,-0.069809,-0.562654,0.517065,5,-0.898293,1.740611
+window,early-50/sender,early-50/fifo,cpu_us_token,12.56807,5.097762,20.894215,0,0.68927,36.431885
+window,early-50/sender,early-50/fifo,correct_s,-0.074714,-0.685164,0.373032,5,-1.979434,0.729286
+depth,early-0/sender,one-0/sender,wall_us_token,-1.413897,-1.790737,-1.047666,8,-2.075406,-0.558354
+depth,early-0/sender,one-0/sender,cpu_us_token,0.019062,-0.784313,0.948387,4,-1.793075,2.509241
+depth,early-0/sender,one-0/sender,correct_s,2.334721,1.94999,2.746217,8,1.30458,3.157017
+depth,early-50/sender,one-50/sender,wall_us_token,-3.788436,-4.069459,-3.517056,8,-4.297548,-2.897047
+depth,early-50/sender,one-50/sender,cpu_us_token,2.856589,-4.510926,10.955155,3,-14.188008,26.625569
+depth,early-50/sender,one-50/sender,correct_s,4.714048,4.319773,5.101549,8,3.434704,5.546695
+depth,early-500/sender,one-500/sender,wall_us_token,-16.334195,-16.790809,-15.896919,8,-17.50877,-15.368139
+depth,early-500/sender,one-500/sender,cpu_us_token,-6.159167,-16.975111,8.056683,4,-26.479217,31.563516
+depth,early-500/sender,one-500/sender,correct_s,20.115661,19.475422,20.797953,8,18.566753,21.796071
+planning,late-50/sender,early-50/sender,wall_us_token,-0.2511,-0.789777,0.235636,6,-1.477592,1.274275
+planning,late-50/sender,early-50/sender,cpu_us_token,-6.564027,-15.591073,1.753878,5,-27.925597,6.771249
+planning,late-50/sender,early-50/sender,correct_s,-0.018466,-0.442838,0.423407,4,-1.032542,0.895587
+worker wait,early-50/sender,early-0/sender,wall_us_token,0.309274,-0.170349,0.853077,3,-0.755732,1.973265
+worker wait,early-50/sender,early-0/sender,cpu_us_token,-78.657811,-79.948657,-77.243414,8,-81.344017,-75.733324
+worker wait,early-50/sender,early-0/sender,correct_s,-0.372936,-1.015439,0.16918,4,-2.20307,0.517408
+planning,late-500/sender,early-500/sender,wall_us_token,0.895826,0.23028,1.544651,2,-1.428609,2.831957
+planning,late-500/sender,early-500/sender,cpu_us_token,5.191981,-5.58258,17.13618,1,-23.092544,39.293073
+planning,late-500/sender,early-500/sender,correct_s,-1.112137,-1.637118,-0.514627,1,-2.640289,1.22545
+worker wait,early-500/sender,early-0/sender,wall_us_token,0.817562,0.269744,1.395593,1,-0.006845,2.768787
+worker wait,early-500/sender,early-0/sender,cpu_us_token,-79.82536,-81.351605,-77.85692,8,-83.1364,-74.40245
+worker wait,early-500/sender,early-0/sender,correct_s,-1.0524,-1.63305,-0.467052,1,-2.552482,0.445187
+copy stream,early-50/sender,early-50-same/sender,wall_us_token,-0.47634,-0.906013,0.121656,7,-1.163094,1.396273
+copy stream,early-50/sender,early-50-same/sender,cpu_us_token,8.689877,-0.796907,18.644561,1,-15.813953,35.0
+copy stream,early-50/sender,early-50-same/sender,correct_s,0.470351,-0.18374,1.068342,6,-1.285776,1.893236
+operators,early-50/sender,early-50-raw/sender,wall_us_token,-0.432871,-1.089332,0.220795,6,-2.489939,1.288763
+operators,early-50/sender,early-50-raw/sender,cpu_us_token,10.160389,-1.516516,22.031733,2,-20.712589,38.988099
+operators,early-50/sender,early-50-raw/sender,correct_s,0.528798,-0.164649,1.316153,6,-0.968569,3.005167
+operators,early-50-eager/sender,early-50-eager-raw/sender,wall_us_token,0.086521,-0.382369,0.684629,4,-1.008074,2.300429
+operators,early-50-eager/sender,early-50-eager-raw/sender,cpu_us_token,-1.019858,-4.275712,2.177127,5,-10.216718,7.502801
+operators,early-50-eager/sender,early-50-eager-raw/sender,correct_s,-0.190267,-0.991698,0.383836,4,-3.094895,1.018339
+graphs,early-50/sender,early-50-eager/sender,wall_us_token,-21.519936,-22.091445,-20.891907,8,-22.517333,-19.824086
+graphs,early-50/sender,early-50-eager/sender,cpu_us_token,-67.917043,-70.132029,-65.469694,8,-72.52006,-63.217264
+graphs,early-50/sender,early-50-eager/sender,correct_s,27.30476,26.171405,28.377051,8,24.38489,29.061122
+depth,early-0/fifo,one-0/fifo,wall_us_token,-0.771693,-1.136464,-0.419052,7,-1.35255,0.436691
+depth,early-0/fifo,one-0/fifo,cpu_us_token,-0.739725,-2.331432,0.953764,7,-6.342621,5.528562
+depth,early-0/fifo,one-0/fifo,correct_s,1.780762,1.464731,2.099091,8,1.053472,2.408819
+depth,early-50/fifo,one-50/fifo,wall_us_token,-4.217688,-4.582538,-3.854437,8,-5.223989,-3.354529
+depth,early-50/fifo,one-50/fifo,cpu_us_token,-8.020269,-15.053732,-1.232992,6,-22.75074,8.101071
+depth,early-50/fifo,one-50/fifo,correct_s,5.340238,5.040472,5.653324,8,4.477576,5.86627
+depth,early-500/fifo,one-500/fifo,wall_us_token,-16.28679,-16.518567,-16.036429,8,-16.699871,-15.515089
+depth,early-500/fifo,one-500/fifo,cpu_us_token,-14.187512,-20.982293,-6.757811,7,-26.419459,8.689585
+depth,early-500/fifo,one-500/fifo,correct_s,20.277503,19.837217,20.758373,8,19.30805,21.235465
+planning,late-50/fifo,early-50/fifo,wall_us_token,0.198633,-0.311319,0.724666,4,-0.834357,1.373812
+planning,late-50/fifo,early-50/fifo,cpu_us_token,15.273477,8.124058,21.481816,0,0.947981,37.41883
+planning,late-50/fifo,early-50/fifo,correct_s,-0.982547,-1.50947,-0.44979,1,-2.176409,0.161426
+worker wait,early-50/fifo,early-0/fifo,wall_us_token,0.204698,-0.020795,0.451692,3,-0.258251,0.788192
+worker wait,early-50/fifo,early-0/fifo,cpu_us_token,-80.936535,-81.33035,-80.448147,8,-83.129114,-79.157742
+worker wait,early-50/fifo,early-0/fifo,correct_s,-0.224266,-0.500665,0.052888,3,-0.782028,0.404898
+planning,late-500/fifo,early-500/fifo,wall_us_token,0.927726,0.211163,1.641639,3,-0.632564,2.263791
+planning,late-500/fifo,early-500/fifo,cpu_us_token,11.82778,0.436066,23.59052,1,-22.917043,34.056853
+planning,late-500/fifo,early-500/fifo,correct_s,-1.471378,-2.07253,-0.896148,1,-3.111297,0.069651
+worker wait,early-500/fifo,early-0/fifo,wall_us_token,0.40867,-0.041647,0.87264,4,-0.470007,1.427422
+worker wait,early-500/fifo,early-0/fifo,cpu_us_token,-80.471075,-81.643675,-79.541379,8,-82.650397,-76.857058
+worker wait,early-500/fifo,early-0/fifo,correct_s,-0.580012,-0.935355,-0.2399,2,-1.426201,0.080937
+copy stream,early-50/fifo,early-50-same/fifo,wall_us_token,-0.791056,-1.340133,-0.281446,7,-2.096406,0.409789
+copy stream,early-50/fifo,early-50-same/fifo,cpu_us_token,-5.095661,-13.839348,5.317949,4,-31.265928,17.490825
+copy stream,early-50/fifo,early-50-same/fifo,correct_s,0.886896,0.355664,1.457842,7,-0.408117,2.100035
+operators,early-50/fifo,early-50-raw/fifo,wall_us_token,-0.596224,-1.142587,-0.055448,7,-2.337765,0.836345
+operators,early-50/fifo,early-50-raw/fifo,cpu_us_token,-3.17905,-12.503709,5.726781,4,-29.333521,14.696486
+operators,early-50/fifo,early-50-raw/fifo,correct_s,0.719692,0.219932,1.288935,6,-0.829409,2.640286
+operators,early-50-eager/fifo,early-50-eager-raw/fifo,wall_us_token,0.366173,-0.524887,1.377981,2,-2.23752,2.756099
+operators,early-50-eager/fifo,early-50-eager-raw/fifo,cpu_us_token,1.278442,-1.018494,4.034524,3,-3.927178,9.294013
+operators,early-50-eager/fifo,early-50-eager-raw/fifo,correct_s,-0.462923,-1.48857,0.477862,2,-2.805692,2.288731
+graphs,early-50/fifo,early-50-eager/fifo,wall_us_token,-21.362908,-22.144072,-20.702037,8,-23.454155,-19.829352
+graphs,early-50/fifo,early-50-eager/fifo,cpu_us_token,-72.31177,-72.886997,-71.574719,8,-74.541044,-68.703947
+graphs,early-50/fifo,early-50-eager/fifo,correct_s,27.221964,26.292478,28.382416,8,25.562328,30.568176

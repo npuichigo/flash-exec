@@ -23,13 +23,13 @@ class Trials:
             for key, entries in pairs.items()
         }
 
-    def pairs(self, suite, variants, check, *, repeats=3, arrival_rate=None):
-        """Return both process orders with each pass's grades and delivery count."""
+    def pairs(self, suite, variants, check, *, repeats=3, arrival_rate=None, orders=("a", "b")):
+        """Return the requested process orders with each pass's grades and delivery count."""
         reports = []
         rows = {}
         for variant in variants:
             collected = []
-            for order in ("a", "b"):
+            for order in orders:
                 name = f"{suite}/{variant}.{order}"
                 path = self.root / "reports" / f"{name}.json"
                 doc = json.loads(path.read_text())

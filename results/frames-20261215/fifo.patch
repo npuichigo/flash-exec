@@ -1,0 +1,49 @@
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -105,8 +105,44 @@
+         Worker& owner;
+         void operator()(Batch batch, Samples ids) const { owner.retire(batch, ids); }
+     };
+-    using Window = Frames::Window<Readback>;
+-
++    // Benchmark control. Preserve the driver's FIFO order and error handling.
++    struct Window {
++        Runner& driver;
++        int depth;
++        Readback consume;
++        Batch pending[max_frames]{};
++        int oldest = 0, count = 0;
++
++        Window(Runner& r, int d, Readback readback) : driver(r), depth(d), consume(readback) {}
++        Window(const Window&) = delete;
++        ~Window() {
++            if (!empty()) driver.drain();
++        }
++        bool empty() const noexcept { return count == 0; }
++        bool full() const noexcept { return count == depth; }
++        int next() const noexcept { return (oldest + count) % depth; }
++        void submit(Batch input) {
++            if (full()) throw std::logic_error("frame window full");
++            int id = next();
++            pending[id] = input;
++            ++count;
++            driver.launch(id, input);
++        }
++        bool poll() {
++            if (empty()) return false;
++            auto output = driver.poll(oldest);
++            if (!output) return false;
++            consume(pending[oldest], *output);
++            oldest = (oldest + 1) % depth;
++            --count;
++            return true;
++        }
++        void shutdown(std::exception_ptr) noexcept {
++            driver.drain();
++            count = 0;
++        }
++    };
++
+     Inbox& engine;
+     Runner& runner;
+     const bool pack;

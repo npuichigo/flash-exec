@@ -65,7 +65,7 @@ away. With immediate planning the worker could wait up to 500 µs
 and spend 81% less CPU time per token than with active polling.
 The two answer rates were within 1% of each other. The gain from
 adding a second frame measures a change in overlap. For the cost of
-expressing it with `stdexec`, see the separate [sender and FIFO control](../host-20261215/README.md#how-much-does-the-sender-window-cost).
+expressing it with `stdexec`, see the separate [sender and FIFO control](../frames-20261215/README.md).
 
 ## Why can the median improve and p95 get worse?
 

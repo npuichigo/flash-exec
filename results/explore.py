@@ -13,6 +13,7 @@ HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
 PAIRED = "paired-20261215"
 PLANNING = "planning-20261215"
+FRAMES = "frames-20261215"
 SLICES = "slices-20261215"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
@@ -237,6 +238,46 @@ def hybrid():
         yield dict(**data, panel=panel, label=r["label"], engine="flash")
 
 
+def frames():
+    root = ROOT / FRAMES
+    subprocess.run([sys.executable, "-B", root / "frames.py", "--check"], check=True)
+    flags = outcomes(FRAMES)
+    cards = {"all": "Both cards", "a": "Card A", "b": "Card B"}
+    panels = {
+        "Frame depth": {"one": "1 frame", "early": "2 frames"},
+        "Planning point": {"early": "Immediate", "late": "Six layers"},
+        "Readback stream": {"early": "Copy stream", "early-same": "Compute stream"},
+        "Operators": {"early": "Sender ops", "early-raw": "Raw ops"},
+        "Operators · eager": {"early-eager": "Sender ops", "early-eager-raw": "Raw ops"},
+        "Graph replay": {"early": "Replay", "early-eager": "Eager"},
+    }
+    with (root / "summary.csv").open() as f:
+        for r in csv.DictReader(f):
+            case, window, card = r["case"], r["window"], r["card"]
+            policy, wait, *options = case.split("-")
+            name = "-".join([policy, *options])
+            tag = f"qwen3-0.6b/{case}/{window}"
+            results = [flags[f"{tag}.{c}{block}", i] for c in ("ab" if card == "all" else card)
+                       for block in range(1, 5) for i in range(3)]
+            hits = [x.count("+") for x in results]
+            origin = "Sender" if window == "sender" else "FIFO"
+            wall = 0.064 * float(r["wall_us_token"])
+            busy = wall * float(r["gpu_active_pct"]) / 100
+            for panel, labels in panels.items():
+                if name not in labels or (wait != "50" and panel != "Frame depth"
+                                          and not (wait == "500" and panel == "Planning point")):
+                    continue
+                yield dict(mode="frames", source=FRAMES, model="Qwen3-0.6B", panel=panel,
+                           device=cards[card], wait=wait+" µs" if int(wait) else "Active polling",
+                           engine="flash" if window == "sender" else "baseline",
+                           label=f"{origin} · {labels[name]}", passes=int(r["passes"]),
+                           good=float(r["correct_s"]), tokens=float(r["tokens_s"]),
+                           wall=wall, busy=busy, outside=wall-busy, cpu=float(r["cpu_us_token"]),
+                           first=float(r["first_p95_ms"]), gap=float(r["gap_p95_ms"]),
+                           last=float(r["finish_p95_ms"]), low=min(hits), high=max(hits),
+                           flags=results)
+
+
 def planning():
     with (ROOT / PLANNING / "outcomes.tsv").open() as f:
         data = {(r["report"], int(r["pass"])): r for r in csv.DictReader(f, delimiter="\t")}
@@ -275,6 +316,7 @@ def planning():
 def observations():
     yield from overhead()
     yield from planning()
+    yield from frames()
     yield from hybrid()
     yield from host()
     yield from serving()
