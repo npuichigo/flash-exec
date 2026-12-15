@@ -9,7 +9,6 @@ from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
-import numpy as np
 from metrics import RATE
 
 from workloads import SYSTEM
@@ -81,6 +80,8 @@ class Speech(Handler):
     route = "/v1/audio/speech"
 
     def send(self, chunk):
+        import numpy as np
+
         if not self.started:
             self.begin("audio/pcm")
         self.write_chunk((np.clip(chunk, -1, 1) * 32767).astype("<i2").tobytes())
@@ -192,6 +193,9 @@ class Omni(Handler):
             "schedule": mode,
             "replay_streams": self.server.replay_streams,
             "decode_attention": self.server.decode_attention,
+            "first_window": self.server.first_window,
+            "window": self.server.window,
+            "diffusion": self.server.diffusion,
             **timing,
         }
 
@@ -208,7 +212,7 @@ def waveform_trace(file):
     return record
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="model", required=True)
     t = sub.add_parser("tts")
@@ -229,6 +233,16 @@ def main():
         "--waveform-log",
         type=Path,
         help="write width, active rows and total lanes to a new CSV file",
+    )
+    o.add_argument(
+        "--first-window", type=int, default=48, help="codes in the first audio window"
+    )
+    o.add_argument("--window", type=int, default=96, help="base width for subsequent windows")
+    o.add_argument(
+        "--diffusion",
+        choices=("step", "conditional", "window"),
+        default="step",
+        help="replay one RK4 step at a time, a conditional loop or a whole unrolled window",
     )
     o.add_argument("--decode-attention", choices=["sdpa", "cuda"], default="sdpa")
     o.add_argument("--dit-projection", choices=["fp32", "split-bf16"], default="fp32")
@@ -252,7 +266,7 @@ def main():
         action="store_true",
         help="share native Talker steps between new prompts and live frames",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if (
         args.model == "tts"
         and args.mix_prompts
@@ -268,14 +282,21 @@ def main():
             args.waveform_batch_budget is not None or args.wider_windows or args.waveform_log
         ):
             parser.error("waveform batching options require --max-batch")
-        width = 96
+        if not 8 <= args.first_window <= args.window <= 32768:
+            parser.error("require 8 <= --first-window <= --window <= 32768")
+        width = args.window
         for larger in args.wider_windows:
             if not width < larger <= 32768:
-                parser.error("--wider-windows must increase from 96 up to 32768")
+                parser.error("--wider-windows must increase from --window up to 32768")
             width = larger
         if args.waveform_batch_budget is not None and args.waveform_batch_budget < width:
             parser.error("--waveform-batch-budget must fit the largest window")
 
+    return args
+
+
+def main():
+    args = parse_args()
     server_type = ConcurrentServer if args.max_batch else HTTPServer
     with ExitStack() as stack:
         server = stack.enter_context(
@@ -298,7 +319,15 @@ def main():
                 vocoder_activation=args.vocoder_activation,
             )
             server.decode_attention = args.decode_attention
-            options = {"capacity": 256, "first_window": 48, "window": 96}
+            server.first_window = args.first_window
+            server.window = args.window
+            server.diffusion = args.diffusion
+            options = {
+                "capacity": 256,
+                "first_window": args.first_window,
+                "window": args.window,
+                "diffusion": args.diffusion,
+            }
             if args.max_batch:
                 options["decode_attention"] = args.decode_attention
                 options["waveform_batch_budget"] = args.waveform_batch_budget

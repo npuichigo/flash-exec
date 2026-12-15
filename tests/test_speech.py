@@ -14,12 +14,67 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "spe
 
 from client import tts_trials
 from continuous import run_level, summarize, warm_up, workload
+from loopback import parse_args
 from metrics import BLOCK, measure
 
 from workloads import events, mentions, reply_errors, tts
 
 QUIET = bytes(BLOCK * 2)
 LOUD = struct.pack("<h", -328) * BLOCK
+
+
+class ServerOptions(unittest.TestCase):
+    def omni(self, *args):
+        return parse_args(["omni", "--snapshot", "model", *args])
+
+    def test_waveform_defaults(self):
+        opts = self.omni()
+        self.assertEqual((opts.first_window, opts.window, opts.diffusion), (48, 96, "step"))
+        self.assertEqual(opts.decode_attention, "sdpa")
+
+    def test_window_shapes_and_replay(self):
+        for mode in ("step", "conditional", "window"):
+            opts = self.omni(
+                "--max-batch",
+                "16",
+                "--decode-attention",
+                "cuda",
+                "--first-window",
+                "24",
+                "--window",
+                "48",
+                "--diffusion",
+                mode,
+                "--waveform-batch-budget",
+                "192",
+                "--wider-windows",
+                "96",
+                "192",
+            )
+            self.assertEqual((opts.first_window, opts.window, opts.diffusion), (24, 48, mode))
+            self.assertEqual(opts.wider_windows, [96, 192])
+            self.assertEqual(opts.decode_attention, "cuda")
+        opts = self.omni("--first-window", "48", "--window", "48", "--diffusion", "window")
+        self.assertIsNone(opts.max_batch)
+
+    def test_bad_waveform_options(self):
+        for args in (
+            "--first-window 7",
+            "--first-window 49 --window 48",
+            "--window 32769",
+            "--diffusion invalid",
+            "--decode-attention cuda",
+            "--wider-windows 144",
+            "--max-batch 4 --window 144 --wider-windows 144",
+            "--max-batch 4 --window 144 --waveform-batch-budget 96",
+            "--max-batch 4 --wider-windows 192 --waveform-batch-budget 144",
+        ):
+            with (
+                self.subTest(args=args),
+                patch("sys.stderr", io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.omni(*args.split())
 
 
 class TimingTests(unittest.TestCase):
