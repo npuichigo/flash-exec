@@ -9,11 +9,15 @@ set(package "${PROJECT_BINARY_DIR}/qwen25_omni")
 set_target_properties(flash_omni PROPERTIES PREFIX "" OUTPUT_NAME _pipeline
                       LIBRARY_OUTPUT_DIRECTORY "${package}")
 set(modules __init__.py __main__.py decoder.py waveform.py runtime.py)
+set(package_files)
 foreach(module IN LISTS modules)
   configure_file("${module}" "${package}/${module}" COPYONLY)
+  # Reproducible source archives give all files the same timestamp.
+  # Install the tested build copies so updated modules get fresh mtimes.
+  list(APPEND package_files "${package}/${module}")
 endforeach()
 if(FLASH_EXEC_INSTALL)
   set(destination "${CMAKE_INSTALL_LIBDIR}/flash-exec/qwen25_omni")
   install(TARGETS flash_omni LIBRARY DESTINATION "${destination}")
-  install(FILES ${modules} DESTINATION "${destination}")
+  install(FILES ${package_files} DESTINATION "${destination}")
 endif()
