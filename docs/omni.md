@@ -381,6 +381,11 @@ order can change sampled codes and the length of a spoken reply. The
 option works independently of the diffusion and vocoder optimizations.
 It applies only to continuous batching on the supported 3B checkpoint.
 
+The [decoder study](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/decode.md)
+keeps this kernel fixed and tries every combination of schedule and
+stream count. It reports both time to the first chunk and how long
+a listener would need to buffer to avoid later gaps.
+
 **Keep more requests live than fit in one waveform replay.** With
 `model.batcher(max_batch=16, waveform_batch_budget=384)`, up to 16
 requests can decode tokens while Token2Wav renders up to eight 48-code

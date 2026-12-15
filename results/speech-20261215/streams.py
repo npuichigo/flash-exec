@@ -7,19 +7,23 @@ from load_records import HERE, pack, pack_batches, warm_completions
 from waveform import LOADS, PASSES, aggregate, extract, measurements
 
 DATA = HERE / "streams"
+CUDA = HERE / "decode"
 POLICIES = ("serial", "text-first", "overlap")
 COUNTS = (1, 2, 3)
 CASES = {f"{p}{n}": (p, n) for p in POLICIES for n in COUNTS}
 
 
-def settings(case):
+def settings(case, *, cuda=False):
     policy, count = CASES[case]
-    return {"schedule": policy, "replay_streams": count}
+    settings = {"schedule": policy, "replay_streams": count}
+    if cuda:
+        settings["decode_attention"] = "cuda"
+    return settings
 
 
-def export(source, target, case, run):
+def export(source, target, case, run, *, cuda=False):
     """A single server log contains both the warmup and measured completions."""
-    options = settings(case)
+    options = settings(case, cuda=cuda)
     warmup = source / "warmup.jsonl"
     warmed = warm_completions(warmup)
     if warmed != {n: n for n in LOADS}:
@@ -42,10 +46,10 @@ def export(source, target, case, run):
     return dict(measurements(case, run, root=target, configuration=options))
 
 
-def study(root=DATA):
+def study(root=DATA, *, cuda=False):
     return {
         case: [
-            dict(measurements(case, run, root=root, configuration=settings(case)))
+            dict(measurements(case, run, root=root, configuration=settings(case, cuda=cuda)))
             for run in PASSES
         ]
         for case in CASES
@@ -69,11 +73,12 @@ def summary(data):
         yield ""
 
 
-def report(data):
+def report(data, *, cuda=False):
+    note = "decode" if cuda else "streams"
     lines = [
-        "# Concurrent schedules and CUDA streams",
+        "# Concurrent schedules and CUDA streams" + (" with direct KV access" if cuda else ""),
         "",
-        "[Study and reproduction](../streams.md) · [Rebuild](../streams.py)",
+        f"[Study and reproduction](../{note}.md) · [Rebuild](../streams.py)",
         "",
         "Each entry is the median of three passes with 24 responses each.",
         "All 1,944 measured responses passed both text and speech checks.",
@@ -125,17 +130,19 @@ def main():
     )
     parser.add_argument("--case", choices=CASES)
     parser.add_argument("--pass-number", type=int, choices=PASSES)
-    parser.add_argument("--directory", type=Path, default=DATA)
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument("--cuda", action="store_true", help="use the CUDA decode series")
     args = parser.parse_args()
+    directory = args.directory or (CUDA if args.cuda else DATA)
     if args.extract:
         if args.case is None or args.pass_number is None:
             parser.error("supply --case and --pass-number with --extract")
-        export(args.extract, args.directory, args.case, args.pass_number)
+        export(args.extract, directory, args.case, args.pass_number, cuda=args.cuda)
         return
     if args.case is not None or args.pass_number is not None:
         parser.error("--case and --pass-number require --extract")
-    result = report(study(args.directory))
-    target = args.directory / "README.md"
+    result = report(study(directory, cuda=args.cuda), cuda=args.cuda)
+    target = directory / "README.md"
     if args.check:
         if result != target.read_text():
             raise SystemExit(f"out of date {target}")
