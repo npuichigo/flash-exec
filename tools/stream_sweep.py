@@ -81,8 +81,18 @@ def model_options(args):
     return flags
 
 
+def overlap_settings(engine, name):
+    """Record the resolved scheduler setting, including any automatic defaults."""
+    if name == "vllm":
+        return dict(async_scheduling=engine.vllm_config.scheduler_config.async_scheduling)
+    args = engine.server_args
+    disabled = (args.resolved_dict()["disable_overlap_schedule"]
+                if hasattr(args, "resolved_dict") else args.disable_overlap_schedule)
+    return dict(disable_overlap_schedule=disabled)
+
+
 @contextmanager
-def backend(args):
+def backend(args, *, report=None):
     interval = getattr(args, "stream_interval", 1)
     sampling = getattr(args, "sampling", {})
     extra = model_options(args) | deepcopy(args.graph_options)
@@ -136,6 +146,8 @@ def backend(args):
                 if response["output_ids"]:
                     yield response["output_ids"]
     try:
+        if report is not None:
+            report["scheduler"] = overlap_settings(engine, args.engine)
         yield generate
     finally:
         engine.shutdown()
