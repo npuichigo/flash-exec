@@ -204,6 +204,8 @@ struct PageNorm {
     const B *query, *key, *rotary;
 };
 
+#include "split_decode.cuh"
+
 template <int G, int Mma, bool Direct>
 __device__ __forceinline__ void decode_pages(const B* qkv, B* keys, B* values, Partial* output,
                                              const Row* rows, KVMap map, int heads, int splits,
@@ -251,12 +253,13 @@ __device__ __forceinline__ void decode_pages(const B* qkv, B* keys, B* values, P
         scalar_attention<G>(page);
 }
 
+template <int Span = Pages::size>
 __device__ __forceinline__ void merge_pages(const Partial* input, B* out, const Row* rows, int heads,
                                             int splits, const int* active) {
     int i = blockIdx.x / heads, a = blockIdx.x % heads, t = threadIdx.x;
     if (active && i >= *active) return;
     if (rows[i].slot < 0) return;
-    int count = rows[i].position / Pages::size + 1;
+    int count = rows[i].position / Span + 1;
     auto* states = input + i * splits * heads + a;
     float peak = -INFINITY;
     for (int j = t; j < count; j += 32)
