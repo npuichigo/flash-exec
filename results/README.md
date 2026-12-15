@@ -6,6 +6,7 @@ tests time local clients with tokenized inputs. They exclude HTTP.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [What does streaming cost on the CPU?](host-20261215/README.md) | Qwen3-0.6B, 64 clients, all three schedulers enabled | CPU µs per output token, correct answers/s and the effect of each overlap control |
 | [Where does the time go?](overhead-20261214/README.md) | Tuned CUDA Graphs, continuous clients and timed arrivals | Correct answers/s, GPU activity, queueing and first-token latency |
 | [How does serving scale?](serving-20261214/README.md) | Earlier GSM8K runs, varying load, readback and draft length | Correct answers/s, score range and p95 latency |
 | [How does length affect streaming?](fixed-20261214/README.md) | Three Qwen3 sizes, 45 combinations of lengths and concurrency | Output tokens/s and p95 time to first and last token |
@@ -29,6 +30,11 @@ Select either card to see its 12 passes separately. In the pooled view,
 passes 1–12 ran on card A and 13–24 on card B. The agreement panel compares
 any two measured passes, one question at a time.
 
+- **Host CPU** shows client and worker CPU time for a separate 32-pass
+  comparison. Open `flash-exec-h100.html#host` to start here. Choose
+  **ms / 64 tokens** to compare elapsed time with and without GPU
+  activity in the same runs. Change the core count, delivery interval
+  or frame depth. **Sender vs FIFO** holds the GPU code fixed.
 - **GPU time** breaks down the time to deliver 64 output tokens. Change
   the model or graph coverage to see how much falls outside measured GPU
   activity.
@@ -64,7 +70,8 @@ answers or regrading raw token IDs requires the corresponding checkpoint
 or tokenizer. The large token archives are separate from this checkout.
 
 A comparison between engines measures all of their differences together.
-For the cost of using stdexec in the same engine, start with the
-[continuous batching control](async-20261214/window/README.md). For the unresolved
+For the cost of using stdexec in the same engine, compare the frame
+window at [50 µs](host-20261215/README.md#how-much-does-the-sender-window-cost)
+and with [active polling](async-20261214/window/README.md). For the unresolved
 Compute Sanitizer finding, see the
 [standalone cuBLAS test](async-20261214/diagnostics/README.md).
