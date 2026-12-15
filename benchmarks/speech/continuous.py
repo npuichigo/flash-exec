@@ -155,6 +155,18 @@ def run_level(generate, port, clients, requests, stagger_ms):
     )
 
 
+def warm_up(generate, port, clients, stagger_ms, report):
+    """Keep warmup failures visible and outside the timed interval."""
+    runs = run_level(generate, port, clients, max(3, clients), stagger_ms)
+    for row, _ in runs:
+        print(json.dumps(row, allow_nan=False), file=report)
+    report.flush()
+    failed = sum("error" in row for row, _ in runs)
+    if failed == len(runs):
+        raise RuntimeError(f"all warmups failed at {clients} clients, see warmup.jsonl")
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="model", required=True)
@@ -186,14 +198,14 @@ def main():
         parser.error("use distinct positive client counts up to three times --repeat")
     args.output.mkdir(parents=True)
     generate = workload(args)
-    failed = 0
-    with (args.output / "runs.jsonl").open("x") as report:
+    failed = warmup_failures = 0
+    with (
+        (args.output / "warmup.jsonl").open("x") as warm,
+        (args.output / "runs.jsonl").open("x") as report,
+    ):
         for clients in args.clients:
-            # Warm up all prompts and at least one request per client.
-            warm = run_level(generate, args.port, clients, max(3, clients), args.stagger_ms)
-            for row, _ in warm:
-                if "error" in row:
-                    raise RuntimeError(f"warmup failed at {row['id']}: {row['detail']}")
+            missed = warm_up(generate, args.port, clients, args.stagger_ms, warm)
+            warmup_failures += missed
             runs = run_level(generate, args.port, clients, args.repeat * 3, args.stagger_ms)
             for row, pcm in runs:
                 if pcm is None:
@@ -204,9 +216,14 @@ def main():
                         wav.writeframes(pcm)
                 print(json.dumps(row, allow_nan=False), file=report)
             report.flush()
-            print(json.dumps(summarize([r for r, _ in runs]), allow_nan=False), flush=True)
-    if failed:
-        raise SystemExit(f"{failed} measured requests failed, see runs.jsonl")
+            summary = summarize([r for r, _ in runs])
+            summary["warmup_failures"] = missed
+            print(json.dumps(summary, allow_nan=False), flush=True)
+    if failed or warmup_failures:
+        raise SystemExit(
+            f"{failed} measured requests and {warmup_failures} warmups failed, "
+            "see runs.jsonl and warmup.jsonl"
+        )
 
 
 if __name__ == "__main__":
