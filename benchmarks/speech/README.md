@@ -129,8 +129,10 @@ still uses the 48-code graph.
 With a CUDA 12.8 build, `--dit-projection split-bf16` selects the
 [optimized diffusion blocks](../../docs/omni.md). Add
 `--vocoder-activation cuda` to fuse resampling and SnakeBeta in the
-vocoder. Each option works independently. Keep both flags fixed when
-comparing batching or stream placement.
+vocoder. For a batched server, `--decode-attention cuda` lets the
+Thinker and Talker [read directly from KV slots](../../docs/omni.md#continuous-batching)
+during decode. The default is `sdpa`. Each option works independently.
+Keep all three flags fixed when comparing batching or stream placement.
 
 To count the work in those graphs, add `--waveform-log replays.csv`
 and stop the server with Ctrl+C after the sweep. The new file records

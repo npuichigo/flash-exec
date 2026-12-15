@@ -8,6 +8,7 @@ from transformers import BatchFeature
 
 from . import batching
 from .cache import Talker, Thinker
+from .decode import CudaDecode
 from .decoder import encode
 from .runtime import SCHEDULES, _Limits, _Timings, validate_limits, validate_prompt
 from .torch_graph import Replay
@@ -36,7 +37,16 @@ def collate(prompts, capacity):
 class Graphs:
     @torch.inference_mode()
     def __init__(
-        self, model, slots, capacity, limits, speaker, seed, diffusion, waveform_shapes
+        self,
+        model,
+        slots,
+        capacity,
+        limits,
+        speaker,
+        seed,
+        diffusion,
+        waveform_shapes,
+        decode_attention="sdpa",
     ):
         self.model = model
         self.device = model.thinker.device
@@ -53,6 +63,8 @@ class Graphs:
         self.streams[0].synchronize()
         for stage, decoder in enumerate((self.thinker, self.talker)):
             with torch.cuda.stream(self.streams[stage]):
+                if decode_attention == "cuda":
+                    decoder.decode = CudaDecode(decoder.model, decoder.cache)
                 for lanes in batching.widths(slots):
                     self.captures.append(Replay(stage, 0, lanes, decoder.prompt))
                     self.captures.append(Replay(stage, 1, lanes, decoder.step, position=1))
@@ -117,10 +129,13 @@ class Batcher(batching.Batcher):
         window=96,
         diffusion="step",
         replay_streams=3,
+        decode_attention="sdpa",
         waveform_batch_budget=None,
         wider_windows=(),
     ):
         validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion)
+        if decode_attention not in ("sdpa", "cuda"):
+            raise ValueError("decode_attention must be sdpa or cuda")
         windows = (window, *wider_windows)
         if any(
             not isinstance(width, int) or not prev < width <= 32768
@@ -155,6 +170,7 @@ class Batcher(batching.Batcher):
                     seed,
                     diffusion,
                     shapes,
+                    decode_attention=decode_attention,
                 )
             return graphs, limits
 

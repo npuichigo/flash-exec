@@ -99,7 +99,9 @@ def check_vocoder(model):
     rng = torch.Generator(device=model.device).manual_seed(42)
     original = net.resblocks[0].activations[0], net.activation_post
     inputs = [
-        torch.randn(2, layer.act.alpha.numel(), 514, device=model.device, generator=rng)[..., ::2]
+        torch.randn(2, layer.act.alpha.numel(), 514, device=model.device, generator=rng)[
+            ..., ::2
+        ]
         for layer in original
     ]
     expected = [layer(x) for layer, x in zip(original, inputs)]
@@ -142,7 +144,7 @@ def check_budget(session):
         assert wave.pcm.isnan().all()
 
 
-def continuous(model, red, blue, heard, diffusion):
+def continuous(model, red, blue, heard, diffusion, *, decode_attention="sdpa"):
     """Stagger arrivals, stop part of a shared window and refill during speech."""
     started, release = Event(), Event()
     trace, cancelled, limited = [], [], []
@@ -154,7 +156,12 @@ def continuous(model, red, blue, heard, diffusion):
             started.set()
             assert release.wait(15)
         # Stop a single row after launch. The others still need their PCM.
-        if stage == "waveform" and len(rows) > 1 and 1 in {r[0] for r in rows}:
+        if (
+            stage == "waveform"
+            and len(rows) > 1
+            and 1 in {r[0] for r in rows}
+            and not stop.done()
+        ):
             stop.cancel()
 
     def disconnect(_):
@@ -173,6 +180,7 @@ def continuous(model, red, blue, heard, diffusion):
     streams = {"step": 3, "window": 1, "conditional": 2}[diffusion]
     if diffusion == "step":
         for options, error in (
+            ({"decode_attention": "unknown"}, "decode_attention"),
             ({"waveform_batch_budget": 95}, "waveform_batch_budget"),
             ({"waveform_batch_budget": 192.5}, "waveform_batch_budget"),
             ({"wider_windows": [192], "waveform_batch_budget": 128}, "waveform_batch_budget"),
@@ -181,12 +189,13 @@ def continuous(model, red, blue, heard, diffusion):
         ):
             try:
                 with model.batcher(4, **options):
-                    raise AssertionError("invalid waveform options accepted")
+                    raise AssertionError("invalid batch options accepted")
             except ValueError as exc:
                 assert error in str(exc)
     with model.batcher(
         4,
         replay_streams=streams,
+        decode_attention=decode_attention,
         capacity=384,
         window=96 if diffusion == "step" else 48,
         waveform_batch_budget=192 if diffusion == "step" else None,
@@ -230,17 +239,47 @@ def continuous(model, red, blue, heard, diffusion):
             assert color in model.decode(ids[i]).lower()
             pcm = np.concatenate(chunks[i])
             assert len(ids[i]) == times["text_tokens"]
-            assert len(chunks[i]) == times["chunks"] > 1
+            assert len(chunks[i]) == times["chunks"] > 0
+            # A one-word answer can fit entirely in the first 48 codes.
+            # A nonterminal first window holds back 12 codes for lookahead
+            # and two more for the 40 ms crossfade.
+            if times["speech_codes"] <= 48:
+                assert len(chunks[i]) == 1
+            else:
+                assert len(chunks[i]) > 1 and len(chunks[i][0]) == (48 - 12 - 2) * 480
             assert len(pcm) == times["speech_codes"] * 480
             assert np.isfinite(pcm).all() and 0.001 < np.abs(pcm).max() <= 1
-        assert a.result()["slot"] == 0 and c.result()["slot"] in (1, 3)
-        assert b.result()["batches"]["waveform"]["shared"] > 0
+        assert any(len(parts) > 1 for parts in chunks)
+        # Either a stopped row or a short successful answer can free the
+        # slot first. Verify actual prompt replays in the reused slot.
+        assert a.result()["slot"] == 0
+        reused = c.result()["slot"]
+        assert (
+            sum(
+                slot == reused
+                for stage, key, rows, _ in trace
+                if stage == "thinker" and key == 0
+                for slot, _, _ in rows
+            )
+            >= 2
+        )
         for name in ("thinker", "talker"):
             assert any(
                 stage == name and key == 1 and len({r[1] for r in rows}) > 1
                 for stage, key, rows, _ in trace
             ), (name, [rows for stage, _, rows, _ in trace if stage == name][:12])
         assert any(len(rows) == 3 and lanes == 4 for _, _, rows, lanes in trace)
+
+        # A short answer may finish before the two stopped rows share
+        # their first window. Admit a fresh pair together so this check
+        # always exercises shared delivery to two successful listeners.
+        pair = [[], []]
+        with ready:
+            listeners = [service.submit(red, lambda _: None, parts.append) for parts in pair]
+        for listener, parts in zip(listeners, pair, strict=True):
+            times = listener.result(60)
+            assert times["batches"]["waveform"]["shared"] > 0
+            assert sum(map(len, parts)) == times["speech_codes"] * 480
 
         # Now all rows of the window have stopped. Only an unrolled
         # graph has to execute through its last diffusion step.
@@ -443,7 +482,7 @@ def main():
         recovered = check(session, red, "red", "overlap")
         assert np.corrcoef(reply, recovered)[0, 1] > 0.99
         del session
-        continuous(model, red, blue, heard, "step")
+        continuous(model, red, blue, heard, "step", decode_attention="cuda")
     print("Omni stream, audio round trip, callback errors and session reuse passed")
 
 

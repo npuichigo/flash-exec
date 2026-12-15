@@ -1,9 +1,10 @@
 """Optional FP32 CUDA activation for the Token2Wav BigVGAN vocoder."""
 
 import ctypes as ct
-from pathlib import Path
 
 import torch
+
+from .kernels import operation
 
 ACTIVATIONS = ("torch", "cuda")
 
@@ -75,15 +76,7 @@ def prepare_vocoder(net):
     """Check every activation before replacing any of them."""
     if net.training:
         raise ValueError("expected a vocoder in evaluation mode")
-    library = ct.CDLL(str(Path(__file__).with_name("_pipeline.so")))
-    try:
-        kernel = library.flash_omni_snake
-    except AttributeError as exc:
-        raise RuntimeError(
-            "CUDA vocoder activation needs FLASH_EXEC_BACKEND=cuda or hopper and CUDA 12.8 or newer"
-        ) from exc
-    kernel.argtypes = [ct.c_void_p] * 5 + [ct.c_int] * 3 + [ct.c_void_p]
-    kernel.restype = ct.c_int
+    kernel = operation("snake", 5, [ct.c_int] * 3)
     targets = [
         (f"resblocks.{i}.activations.{j}", layer)
         for i, block in enumerate(net.resblocks)

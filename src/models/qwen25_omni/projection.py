@@ -1,28 +1,16 @@
 """Tensor Core projections and local attention for the Qwen2.5-Omni flow network."""
 
 import ctypes as ct
-from pathlib import Path
 
 import torch
+
+from .kernels import operation
 
 PROJECTIONS = ("fp32", "split-bf16")
 
 
-def _operation(name, pointers, sizes):
-    library = ct.CDLL(str(Path(__file__).with_name("_pipeline.so")))
-    try:
-        operation = getattr(library, "flash_omni_" + name)
-    except AttributeError as exc:
-        raise RuntimeError(
-            "split-bf16 needs FLASH_EXEC_BACKEND=cuda or hopper and CUDA 12.8 or newer"
-        ) from exc
-    operation.argtypes = [ct.c_void_p] * pointers + sizes + [ct.c_void_p]
-    operation.restype = ct.c_int
-    return operation
-
-
 def expansion_kernel():
-    return _operation("expand", 2, [ct.c_size_t, ct.c_int])
+    return operation("expand", 2, [ct.c_size_t, ct.c_int])
 
 
 def expand_rows(x, kernel):
@@ -67,9 +55,9 @@ class SplitBlocks:
     """Capture projections with their adjacent operations. Only the scratch state h changes."""
 
     def __init__(self):
-        self.normalize = _operation("norm", 5, [ct.c_int])
-        self.attend = _operation("attention", 5, [ct.c_int] * 3)
-        self.activate = _operation("gelu", 3, [ct.c_int])
+        self.normalize = operation("norm", 5, [ct.c_int])
+        self.attend = operation("attention", 5, [ct.c_int] * 3)
+        self.activate = operation("gelu", 3, [ct.c_int])
 
     def __call__(self, blocks, h, params, positions):
         batch, frames, width = h.shape
