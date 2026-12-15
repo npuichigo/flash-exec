@@ -19,7 +19,7 @@ namespace {
 using namespace flash;
 using gpu::check;
 using B = __nv_bfloat16;
-constexpr int dim = 128, heads = 16, kv_heads = 8, max_rows = 8;
+constexpr int dim = 128, heads = 16, kv_heads = 8;
 
 template <class T> struct Buffer {
     std::vector<T> host;
@@ -61,26 +61,39 @@ struct Replay {
     }
 };
 
-void exercise(int sms, int repeats, bool graphs) {
-    // The second batch continues both prefixes. One query consumes the
-    // previous sample, and the other slot finishes a split prompt.
-    const Row prompt[] = {{0, 0, 7},  {0, 1, 8}, {0, 2, 9}, {0, 3, 10},
-                          {0, 4, 11}, {1, 0, 7}, {1, 1, 8}, {1, 2, 9}};
-    const Row mixed[] = {{0, 5, Row::previous}, {1, 3, 12}, {1, 4, 13}};
+void exercise(int sms, int repeats, bool graphs, bool batched) {
+    int slots = batched ? 25 : 2;
+    std::vector<Row> prompt, mixed;
+    if (batched) {
+        // Exercise multiple work items per SM. Reverse the second step so
+        // that both the current span and the page table have to be read.
+        for (int i = 0; i < slots; ++i) {
+            for (int j = 0; j < 5; ++j)
+                prompt.push_back({i, j, 7 + j});
+            mixed.push_back({slots - 1 - i, 5, Row::previous});
+        }
+    } else {
+        // Continue both prefixes. One slot consumes the previous sample,
+        // and the other finishes its split prompt.
+        prompt = {{0, 0, 7},  {0, 1, 8}, {0, 2, 9}, {0, 3, 10},
+                  {0, 4, 11}, {1, 0, 7}, {1, 1, 8}, {1, 2, 9}};
+        mixed = {{0, 5, Row::previous}, {1, 3, 12}, {1, 4, 13}};
+    }
     const std::array<std::span<const Row>, 2> steps{prompt, mixed};
-    PrefillPlan plan(sms, heads, 2, max_rows, 1);
-    Buffer<int> table(2), work(plan.words());
+    int max_rows = int(prompt.size());
+    PrefillPlan plan(sms, heads, slots, max_rows, 1);
+    Buffer<int> table(slots), work(plan.words());
     constexpr size_t page = Pages::size * dim;
-    Buffer<B> q(max_rows * (heads + 2 * kv_heads) * dim), k(2 * kv_heads * page),
-        v(2 * kv_heads * page);
+    Buffer<B> q(max_rows * (heads + 2 * kv_heads) * dim), k(slots * kv_heads * page),
+        v(slots * kv_heads * page);
     Buffer<B> out(max_rows * heads * dim);
-    // Uniform softmax. Each page/head pair has its own starting value.
+    // Uniform softmax. Alternate two sets of small, exact BF16 values.
     // A step of two makes every causal prefix mean exactly representable.
     std::fill(q.host.begin(), q.host.end(), B(0));
     std::fill(k.host.begin(), k.host.end(), B(0));
     for (size_t i = 0; i < v.host.size(); ++i) {
         int index = int(i / page), t = int(i / dim % Pages::size);
-        v.host[i] = B(float(2 + index + 2 * t));
+        v.host[i] = B(float(2 + index % (2 * kv_heads) + 2 * t));
     }
     q.upload();
     k.upload();
@@ -89,7 +102,8 @@ void exercise(int sms, int repeats, bool graphs) {
     Replay replay[2];
     std::uint64_t errors = 0, total = 0;
     for (int pass = 0; pass < repeats; ++pass) {
-        table.host = {pass % 2, 1 - pass % 2};
+        for (int i = 0; i < slots; ++i)
+            table.host[i] = (pass % slots + i) % slots;
         table.upload();
         for (size_t step = 0; step < steps.size(); ++step) {
             auto rows = steps[step];
@@ -110,7 +124,7 @@ void exercise(int sms, int repeats, bool graphs) {
                 auto row = rows[i / (heads * dim)];
                 int h = int(i / dim % heads);
                 int index = table.host[row.slot] * kv_heads + h / (heads / kv_heads);
-                float expected = float(2 + index + row.position);
+                float expected = float(2 + index % (2 * kv_heads) + row.position);
                 float actual = float(out.host[i]);
                 if (std::abs(actual - expected) <= 0.125f) continue;
                 if (errors++ == 0)
@@ -129,11 +143,13 @@ void exercise(int sms, int repeats, bool graphs) {
 
 int main(int argc, char** argv) try {
     int repeats = 4;
-    bool graphs = true;
+    bool graphs = true, batched = false;
     for (int i = 1; i < argc; ++i) {
         std::string_view option(argv[i]);
         if (option == "--eager")
             graphs = false;
+        else if (option == "--batched")
+            batched = true;
         else if (option == "--repeat" && i + 1 < argc) {
             std::string_view value(argv[++i]);
             auto end = value.data() + value.size();
@@ -141,12 +157,12 @@ int main(int argc, char** argv) try {
             if (ec != std::errc{} || ptr != end || repeats < 1)
                 throw std::invalid_argument("invalid repeat count");
         } else
-            throw std::invalid_argument("usage: test-attention [--repeat N] [--eager]");
+            throw std::invalid_argument("usage: test-attention [--repeat N] [--eager] [--batched]");
     }
     int device{}, sms{};
     check(cudaGetDevice(&device));
     check(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
-    exercise(sms, repeats, graphs);
+    exercise(sms, repeats, graphs, batched);
 } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());
     return 1;

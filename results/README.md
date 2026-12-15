@@ -5,6 +5,13 @@ the numbers. Each uses a single H100 80 GB. The text serving tests
 time local clients with tokenized inputs and exclude HTTP. The speech
 studies cover native scheduling and delivery of audio over HTTP.
 
+**Hopper prefill correction.** Earlier Qwen3 measurements used FlashInfer
+0.7.4. Those headers can produce incorrect prefill results. We retain
+the historical data for inspection. Check the study's build revision
+and the [matched attention tests](async-20261214/diagnostics/attention.md)
+before drawing conclusions about accuracy. Our Qwen3.5 and speech
+implementations do not call that provider.
+
 | Question | Workload | What to compare |
 | --- | --- | --- |
 | [When should we plan the next batch?](planning-20261215/README.md) | Three Qwen3 sizes with continuous and timed requests | 427,356 first-token times, frame depth, planning time, worker waits and peer engines |
@@ -111,6 +118,5 @@ or tokenizer. The large token archives are separate from this checkout.
 A comparison between engines measures all of their differences together.
 For the cost of using stdexec in the same engine, compare the frame
 window at [50 µs](host-20261215/README.md#how-much-does-the-sender-window-cost)
-and with [active polling](async-20261214/window/README.md). The open Compute
-Sanitizer diagnostics cover [BF16 cuBLAS output](async-20261214/diagnostics/README.md)
-and [paged attention under racecheck](async-20261214/diagnostics/attention.md).
+and with [active polling](async-20261214/window/README.md). The separate
+[BF16 cuBLAS diagnostic](async-20261214/diagnostics/README.md) remains open.

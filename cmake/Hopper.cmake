@@ -1,8 +1,26 @@
 # FlashInfer ships prefill kernels and their pinned C++ headers together.
 set(FLASH_EXEC_FLASHINFER_ROOT "" CACHE PATH "Path to the flashinfer/data directory")
-if(NOT EXISTS "${FLASH_EXEC_FLASHINFER_ROOT}/include/flashinfer")
-  message(FATAL_ERROR "Set FLASH_EXEC_FLASHINFER_ROOT to the flashinfer/data directory from flashinfer-python 0.7.4.")
+set(flash_epilogue "${FLASH_EXEC_FLASHINFER_ROOT}/include/flashinfer/attention/hopper/epilogue.cuh")
+if(NOT EXISTS "${flash_epilogue}")
+  message(FATAL_ERROR "Set FLASH_EXEC_FLASHINFER_ROOT to the flashinfer/data directory from flashinfer-python 0.7.7.")
 endif()
+
+# flashinfer-ai/flashinfer#6160. Both arrive and sync counted the same
+# warps, allowing reads of a partially written attention result. Check
+# the source so a checkout with the fix backported also works.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${flash_epilogue}")
+file(READ "${flash_epilogue}" flash_epilogue_source)
+string(REGEX REPLACE "[ \t\r\n]+" "" flash_epilogue_source "${flash_epilogue_source}")
+string(FIND "${flash_epilogue_source}"
+       "NamedBarrier::arrive(NUM_MMA_THREADS,cutlass::arch::ReservedNamedBarriers::EpilogueBarrier)"
+       flash_double_arrival)
+if(NOT flash_double_arrival EQUAL -1)
+  message(FATAL_ERROR
+    "These FlashInfer Hopper headers can produce incorrect prefill results. "
+    "Use flashinfer-python 0.7.7 or headers with https://github.com/flashinfer-ai/flashinfer/pull/6160 "
+    "and update FLASH_EXEC_FLASHINFER_ROOT.")
+endif()
+unset(flash_epilogue_source)
 
 # Each consumer embeds the same precompiled objects. The vendor headers
 # and their conflicting CUTLASS versions stay private to each provider.
