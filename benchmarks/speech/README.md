@@ -64,6 +64,14 @@ and a spoken question about red and blue squares. The client warms up
 with Paris and blue, then repeats all three cases six times. It records
 text and audio from the same streamed response.
 
+## Isolate stream placement
+
+Use [placement.py](placement.py) for the in-process, single-request
+control. The [reproduction guide](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/placement.md#reproduce)
+crosses the sender schedule with the CUDA replay stream count.
+The script uses one session per model and saves timings and a sample
+WAV from every combination.
+
 ## Continuous arrivals
 
 Launch one adapter at a time. Set `--max-batch` to reserve that many
