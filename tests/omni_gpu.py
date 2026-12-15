@@ -9,6 +9,7 @@ import torch
 from PIL import Image
 from qwen25_omni import Model
 from qwen25_omni.projection import expand_rows, expansion_kernel, prepare_projections
+from qwen25_omni.waveform import Waveform
 from scipy.signal import resample_poly
 
 
@@ -55,6 +56,21 @@ def check_projections(model):
     dit = model.module.token2wav.code2wav_dit_model
     first = dit.transformer_blocks[0]
     expected = first.ff.ff[3](x)
+
+    # Two utterances, each with conditional and unconditional rows. Each
+    # final region has two valid frames next to a different batch row.
+    codes = torch.randint(1024, (2, 25), device=model.device, generator=generator)
+    speaker = model.module.speaker_map["Chelsie"]
+
+    def velocity():
+        window = Waveform(model.module.token2wav, codes, speaker, 25, 42, lanes=2)
+        window.host_range[:, 1] = 25
+        window.begin()
+        return torch.stack(
+            [window.velocity(window.index.new_tensor([i]), window.state) for i in (1, 35)]
+        )
+
+    baseline = velocity()
     # A loader that preserves extra weight bits must keep using FP32.
     element = first.attn.to_q.weight[0, 0]
     saved = element.clone()
@@ -71,6 +87,8 @@ def check_projections(model):
     actual = first.ff.ff[3](x)
     assert actual.dtype == torch.float32
     assert (actual - expected).norm() / expected.norm() < 1e-4
+    relative = (velocity() - baseline).norm() / baseline.norm()
+    assert relative.item() < 1e-4, relative.item()
 
 
 def check_budget(session):
@@ -398,6 +416,7 @@ def main():
     if "conditional" in sys.argv[2:]:
         check_projections(model)
         session = model.capture(red, capacity=384, diffusion="conditional")
+        check_conditioning(session)
         check_budget(session)
         recovered = check(session, red, "red", "overlap")
         assert np.corrcoef(reply, recovered)[0, 1] > 0.99
