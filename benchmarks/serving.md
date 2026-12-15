@@ -182,7 +182,8 @@ at both boundaries. It cannot account reliably for detached workers or
 changing process trees. The JSON keeps the raw ticks, sampling span,
 process count and CPU allowance. It also records the resolved vLLM or
 SGLang scheduler setting. For Flash Exec check `depth`, `poll_us` and
-[`prefill_delay_steps`](replay.md#group-prompts-that-arrive-on-different-steps).
+the [prompt grouping settings](replay.md#group-prompts-that-arrive-on-different-steps)
+`prefill_delay_steps` and `prefill_delay_min_decode`.
 
 ### Measure GPU activity during a pass
 

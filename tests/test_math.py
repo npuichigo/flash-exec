@@ -238,6 +238,16 @@ class OptionTests(unittest.TestCase):
         with patch.object(sys, "argv", ["sweep", "--model", "m", "--out", "r", *args]):
             return parse_options(parser()).graph_options
 
+    def test_prompt_delay_options(self):
+        flags = ("--prefill-delay-steps", "--prefill-delay-min-decode")
+        self.assertEqual(self.options("flash", flags[0], "4", flags[1], "32"), {})
+        for flag in flags:
+            for engine, value in (("flash", "-1"), ("flash", "2147483648"),
+                                  ("vllm", "1"), ("sglang", "1")):
+                with self.subTest(flag=flag, engine=engine, value=value), \
+                        redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self.options(engine, flag, value)
+
     def test_graph_options(self):
         for engine in ("flash", "vllm", "sglang"):
             self.assertEqual(self.options(engine), {})
@@ -432,13 +442,14 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((cont["correct_s"], cont["output_tokens_s"]), (0.75, 4))
         self.assertEqual((cont["min_correct"], cont["max_correct"]), (1, 2))
         self.assertEqual((waves["repeats"], waves["correct_s"]), (1, 1))
-        timed = dict(report, depth=1, poll_us=50, prefill_delay_steps=2,
+        timed = dict(report, depth=1, poll_us=50, prefill_delay_steps=2, prefill_delay_min_decode=32,
                      cpu_seconds=[.2, 1.2, .4], gpu_active_pct=[20, 40, 80])
         a, b, c, d = compare([("original", report), ("timed", timed)])
         self.assertEqual((a["cpu_cores"], b["poll_us"]), ("", ""))
         self.assertEqual((a["depth"], c["depth"]), ("", 1))
         self.assertEqual(c["poll_us"], 50)
         self.assertEqual((b["prefill_delay_steps"], c["prefill_delay_steps"]), ("", 2))
+        self.assertEqual((b["prefill_delay_min_decode"], c["prefill_delay_min_decode"]), ("", 32))
         self.assertAlmostEqual(c["cpu_cores"], .15)
         self.assertAlmostEqual(d["cpu_cores"], 1.2)
         self.assertNotIn("gpu_active_pct", a)
@@ -461,7 +472,7 @@ class ReplayTests(unittest.TestCase):
         for change in (dict(draft_vocab=248320), dict(max_tokens=3), dict(slots=2),
                        dict(clients=2), dict(clients=1), dict(dynamic_clients=True),
                        dict(depth=1), dict(poll_us=50), {"prefill_delay_steps": 2},
-                       dict(cpu_seconds=1.0)):
+                       dict(prefill_delay_min_decode=1), dict(cpu_seconds=1.0)):
             lines = [header, row, dict(header, **change), row]
             with self.assertRaises(ValueError):
                 list(records(io.StringIO("\n".join(map(json.dumps, lines))), 1, 2))
@@ -484,7 +495,9 @@ class ReplayTests(unittest.TestCase):
         for change in (dict(poll_us=-1), dict(poll_us=.5), dict(cpu_seconds=-1),
                        dict(cpu_seconds=float("nan")), dict(cpu_seconds=float("inf")),
                        dict(poll_us=True), dict(cpu_seconds="1"), {"prefill_delay_steps": -1},
-                       {"prefill_delay_steps": True}, {"prefill_delay_steps": 2**31}):
+                       {"prefill_delay_steps": True}, {"prefill_delay_steps": 2**31},
+                       dict(prefill_delay_min_decode=-1), dict(prefill_delay_min_decode=True),
+                       dict(prefill_delay_min_decode=2**31)):
             with self.assertRaises(ValueError):
                 parse(**change)
 

@@ -101,9 +101,16 @@ for delay in 0 2 4; do
 done
 ```
 
+To apply a delay only under load, combine `--prefill-delay-steps 4`
+with `--prefill-delay-min-decode 32`. At each step the worker counts
+requests ready to decode. If the count falls below 32, fresh prompts
+can start even before the four steps are up. A minimum of zero keeps
+the delay active on any nonempty decode batch.
+
 The streaming harnesses `tools/math_sweep.py` and `tools/stream_sweep.py`
-accept the same option for Flash Exec. The reports record
-`prefill_delay_steps`. To measure the effect on continuing requests,
+accept the same options for Flash Exec. The reports record
+`prefill_delay_steps` and `prefill_delay_min_decode`.
+To measure the effect on continuing requests,
 use variable output lengths and replace completed requests immediately
 or replay timed arrivals.
 

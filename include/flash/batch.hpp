@@ -25,12 +25,17 @@ struct Limits {
     // Let new prompts accumulate while at most this many decode batches
     // launch. Never delay idle work or the rest of a split prompt.
     int prefill_delay_steps = 0;
+    // Apply the delay only while at least this many requests will
+    // decode on this step. Zero accepts any nonempty decode batch.
+    int prefill_delay_min_decode = 0;
 
     void validate() const {
         if (slots < 1 || context < 1 || rows < slots || depth < 1 || depth > max_frames)
             throw std::invalid_argument("need context > 0, rows >= slots > 0 and depth 1 or 2");
         if (poll_us < 0) throw std::invalid_argument("negative device poll interval");
         if (prefill_delay_steps < 0) throw std::invalid_argument("negative prefill delay");
+        if (prefill_delay_min_decode < 0)
+            throw std::invalid_argument("negative decode count for prefill delay");
         if (!std::isfinite(sampling.temperature) || sampling.temperature < 0 ||
             !(sampling.top_p > 0 && sampling.top_p <= 1))
             throw std::invalid_argument("invalid temperature or top-p");

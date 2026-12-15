@@ -14,7 +14,7 @@ async def main(library, weights):
     france = [785, 6722, 315, 9625, 374]
     germany = [785, 6722, 315, 9856, 374]
     for invalid in (-1, 2**31, 1.5):
-        for field in ("poll_us", "prefill_delay_steps"):
+        for field in ("poll_us", "prefill_delay_steps", "prefill_delay_min_decode"):
             try:
                 FlashStream(library, weights, 2, **{field: invalid})
             except (ValueError, TypeError):
@@ -26,14 +26,18 @@ async def main(library, weights):
     fd = ct.c_int(-1)
     error = ct.create_string_buffer(256)
     config = _Config(2, 32, 16, 2, -1, 0., 1., 0)
-    for size, reason in [(1, b"configuration"), (ct.sizeof(config), b"negative device poll")]:
+    for size, reason in [(1, b"configuration"),
+                         (_Config.prefill_delay_steps.offset, b"negative device poll"),
+                         (_Config.prefill_delay_min_decode.offset, b"negative device poll"),
+                         (ct.sizeof(config) - 1, b"configuration"),
+                         (ct.sizeof(config), b"negative device poll")]:
         session = lib.flash_stream_open_config(b"unused", ct.byref(config), size, ct.byref(fd),
                                                error, len(error))
         if session or fd.value != -1 or reason not in error.value:
             raise AssertionError((size, error.value))
 
     with FlashStream(library, weights, 2, context=32, rows=16, stream_interval=2,
-                     poll_us=50, prefill_delay_steps=2) as engine:
+                     poll_us=50, prefill_delay_steps=2, prefill_delay_min_decode=1) as engine:
         async def collect(prompt, stops=()):
             return [part async for part in engine.generate(prompt, 2, stop_ids=stops)]
 
