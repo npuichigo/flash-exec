@@ -1,0 +1,180 @@
+# Stream text and speech with Qwen2.5-Omni
+
+Ask a spoken question about a picture. Show the words as the model
+writes them, start playing the reply while it is still generating, and
+keep the GPU buffers alive until the last consumer finishes.
+
+We chose [Qwen2.5-Omni-3B](https://huggingface.co/Qwen/Qwen2.5-Omni-3B)
+from [vLLM-Omni’s supported models](https://docs.vllm.ai/projects/vllm-omni/en/latest/models/supported_models/)
+because it has three stages with different input requirements. This
+example runs them in one process on one GPU. PyTorch supplies the
+weights and records the CUDA Graphs. Flash Exec schedules their replays
+with stdexec.
+
+## Run a spoken reply
+
+Use Linux, CMake 3.24+, a C++20 compiler, the CUDA toolkit and a
+BF16-capable GPU. We tested Python 3.12 and CUDA 12.8 on an H100.
+The optional target links to the CUDA driver. It works with the core
+engine alone, so the build below skips the Qwen3 and Qwen3.5 backends.
+
+```sh
+python3.12 -m venv .venv-omni
+. .venv-omni/bin/activate
+python -m pip install torch==2.9.1 torchvision==0.24.1 \
+  --index-url https://download.pytorch.org/whl/cu128
+python -m pip install transformers==4.57.3 accelerate numpy==2.2.6 scipy soundfile pillow
+
+cmake -S . -B build/voice -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BUILD_QWEN=OFF -DFLASH_EXEC_BUILD_OMNI=ON
+cmake --build build/voice --target flash_omni -j4
+export PYTHONPATH="$PWD/build/voice"
+python -m qwen25_omni --text 'What is the capital of France?' --output build/paris.wav
+```
+
+The first run downloads the [pinned snapshot](https://huggingface.co/Qwen/Qwen2.5-Omni-3B/tree/f75b40e3da2003cdd6e1829b1f420ca70797c34e)
+(about 12 GB). To use a local copy, pass `--model /path/to/snapshot`.
+The weights have their [own license](https://huggingface.co/Qwen/Qwen2.5-Omni-3B/blob/main/LICENSE).
+The CLI prints text as it arrives, writes a mono 24 kHz WAV and
+reports load, preparation and replay times separately. Use a fresh
+output path for each run. The default limits allow 128 text steps
+and 1,024 speech steps including stop tokens. Increase `--text-limit`
+or `--code-limit` for longer replies. Hitting a limit before a stop
+token raises an error.
+
+You can also run `cmake --install build/voice --prefix "$PWD/install"`.
+For the default `lib` install directory, set
+`PYTHONPATH="$PWD/install/lib/flash-exec"` to import the installed package.
+
+For a multimodal request, supply a picture and a recording of the
+question. For example, try asking “What color is the car?”
+
+```sh
+python -m qwen25_omni --image car.jpg --audio question.wav --output build/reply.wav
+```
+
+## What starts each stage?
+
+| Stage | Starts when | Produces |
+| --- | --- | --- |
+| Thinker | The encoded prompt is ready | Text IDs for the client and hidden states for the Talker |
+| Talker | The first reply hidden state is ready | A sequence of speech codes |
+| Token2Wav | The first code window has enough context, or the Talker ends | Chunks of playable audio |
+
+The [pipeline](../src/models/qwen25_omni/pipeline.hpp) composes three
+coroutines into one sender. Each can suspend on its own frame queue.
+`until_finished` closes the corresponding sequence even on failure.
+
+```cpp
+auto stream() {
+    return ex::when_all(until_finished(features_, think()),
+                        until_finished(codes_, talk()),
+                        render());
+}
+```
+
+**The first text ID is too early.** Prefill predicts that ID. The next
+Thinker pass produces the hidden state for it, even if that pass also
+predicts the stop token. Before speech step `i`, the Talker can
+`co_await features_.after_or_end(i + 1)`. A short count tells it the
+text ended. It can finish speaking using the model’s end and padding
+embeddings. Only the count crosses this boundary on the host. The
+features and speech codes stay on the GPU.
+
+**The first speech code is too early, too.** The diffusion model uses
+surrounding codes to synthesize a waveform. We start with 48 codes
+and use 96 on subsequent windows. One extra code distinguishes a
+full final window from a nonterminal window. We reserve a quarter of
+the window on each interior side for context and blend 40 ms at
+each seam. Every code contributes exactly 480 output samples. Try
+`--first-window 96 --window 96` to use one size throughout.
+
+### Choose where to wait
+
+Use `--schedule overlap` (the default) to start each consumer as
+soon as its inputs are ready. For a client that displays the entire
+text answer before playing speech, try `--schedule text-first`.
+The Thinker gets the GPU to itself until its last token. The two
+speech stages can still overlap.
+
+```cpp
+return until_finished(features_, think())
+     | ex::let_value([this] {
+           return ex::when_all(until_finished(codes_, talk()), render());
+       });
+```
+
+To see what waiting for *all* the speech codes costs, pass
+`--schedule serial`. The same three coroutines replay the same graphs.
+
+```cpp
+return until_finished(features_, think())
+     | ex::let_value([this] { return until_finished(codes_, talk()); })
+     | ex::let_value([this] { return render(); });
+```
+
+## Keep a session warm
+
+The CLI captures graphs for a single invocation. For repeated use,
+reserve a prompt capacity and reuse the captured graphs. Here the
+second request asks the model to listen to its own spoken reply.
+
+```python
+import numpy as np
+from scipy.signal import resample_poly
+from qwen25_omni import Model
+
+model = Model()
+question = model.prompt("What is the capital of France? Answer in one sentence.")
+session = model.capture(question, capacity=512)
+ids, chunks = [], []
+timing = session.run(ids.append, chunks.append)
+print(model.decode(ids), timing["first_audio"])
+
+spoken = resample_poly(np.concatenate(chunks), 2, 3)
+session.prepare(model.prompt("Which city did you hear?", audio=spoken))
+ids, chunks = [], []
+session.run(ids.append, chunks.append)
+print(model.decode(ids))
+```
+
+`Model.prompt` accepts optional text, one RGB image and a mono 16 kHz
+audio array. `Session.prepare` encodes new media and applies left padding
+to the reserved token capacity. `Session.run` drives the sender graph
+until all stages finish. Change the policy per call with
+`session.run(ids.append, chunks.append, schedule="text-first")`.
+It calls the two callbacks on the submitting
+thread, one with each token ID and the other with each owned float32
+audio chunk. Keep callbacks brief. Raising from either callback stops
+submission, drains outstanding GPU work and re-raises the exception
+in Python.
+
+The [CUDA adapter](../src/models/qwen25_omni/cuda.cpp) borrows graph
+executables, streams and pinned buffers for the duration of the call.
+Each stage captures on its own stream to keep library workspaces
+independent. A CUDA host function signals readiness. The progress
+thread resumes the corresponding sender, so the host function never
+calls a CUDA API or Python. A timed check handles CUDA errors that
+can prevent a notification.
+
+## Check the integration
+
+```sh
+cmake -S . -B build/voice -DPython3_EXECUTABLE="$(command -v python)" \
+  -DFLASH_EXEC_TEST_OMNI=/path/to/snapshot
+cmake --build build/voice --target test-omni flash_omni -j4
+ctest --test-dir build/voice -R '^omni' --output-on-failure
+```
+
+The [CPU test](../tests/omni.cpp) exercises stage order, partial and
+exact tails, disconnects and failures without CUDA. The optional
+[checkpoint test](../tests/omni_gpu.py) changes image color, feeds
+the spoken answer back through the audio encoder and reuses the
+session after a consumer disconnects.
+
+This path serves one request at a time per session. It uses greedy
+BF16 text decoding, seeded speech sampling and FP32 Token2Wav.
+Windowing trades extra context work for earlier playback and can
+change the sound relative to whole-utterance synthesis. The replay
+timings start after prompt preparation and capture. They include
+client callbacks and exclude playback on the audio device.

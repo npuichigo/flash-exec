@@ -1,0 +1,160 @@
+#pragma once
+#include "flash/progress.hpp"
+#include <algorithm>
+#include <span>
+
+namespace flash::qwen25_omni {
+enum class Schedule : int { serial, overlap, text_first };
+
+struct Limits {
+    int text, codes, first_window, window;
+
+    void validate() const {
+        if (text < 2 || text > 32768 || codes < 2 || codes > 32768 || first_window < 8 ||
+            first_window > window || window > 32768)
+            throw std::invalid_argument("invalid Omni decode limits or audio window");
+    }
+};
+
+// Decode [begin,end) with context, publish [first,last) once. All offsets
+// count speech codes. The final window can slide left to avoid right padding.
+struct Window {
+    int begin, end, first, last;
+    bool final;
+};
+
+// One request, one progress thread. The three drivers have independent
+// queues. Only counts cross the host boundary between stages. The model
+// keeps embeddings and speech codes in append-only device buffers.
+template <class Decoder, class Renderer, class Sink> class Pipeline {
+    Limits limits_;
+    FrameQueue<Decoder, int, int> thinker_, talker_;
+    FrameQueue<Renderer, Window, std::span<float>> renderer_;
+    Milestones features_, codes_;
+    Sink& sink_;
+
+    ex::task<void> think() {
+        auto stop = co_await ex::read_env(ex::get_stop_token);
+        for (int i = 0; i < limits_.text; ++i) {
+            if (stop.stop_requested()) co_return;
+            int id = co_await thinker_.step(0, i);
+            if (stop.stop_requested()) co_return;
+            // Prefill predicts the first ID. The next forward pass produces
+            // its hidden state, including when that pass also predicts EOS.
+            if (i) features_.publish(i);
+            if (id == 151645) {
+                if (!i) throw std::runtime_error("empty Thinker reply");
+                co_return;
+            }
+            sink_.text(id);
+        }
+        throw std::runtime_error("Thinker reached the text limit before EOS");
+    }
+
+    ex::task<void> talk() {
+        auto stop = co_await ex::read_env(ex::get_stop_token);
+        bool tail = false;
+        for (int i = 0; i < limits_.codes; ++i) {
+            // After the final hidden state, the Talker consumes one text
+            // EOS embedding and then padding for the rest of the utterance.
+            if (!tail) tail = (co_await features_.after_or_end(i + 1)) <= i;
+            if (stop.stop_requested()) co_return;
+            int id = co_await talker_.step(0, i);
+            if (stop.stop_requested()) co_return;
+            if (id == 8292 || id == 8294) {
+                if (!i) throw std::runtime_error("empty Talker reply");
+                co_return;
+            }
+            if (id < 0 || id >= 8193) throw std::runtime_error("invalid Talker speech code");
+            codes_.publish(i + 1);
+        }
+        throw std::runtime_error("Talker reached the speech limit before EOS");
+    }
+
+    ex::task<void> render() {
+        auto stop = co_await ex::read_env(ex::get_stop_token);
+        int first = 0;
+        for (;;) {
+            // A short first window gets playback started. Larger subsequent
+            // windows amortize the diffusion work over more new samples.
+            const int width = first ? limits_.window : limits_.first_window;
+            const int context = width / 4;
+            int begin = std::max(0, first - context);
+            // One extra code distinguishes an exact final window from a
+            // nonterminal one. Otherwise the tail would need a second render.
+            int count = co_await codes_.after_or_end(begin + width + 1);
+            if (stop.stop_requested()) co_return;
+            bool final = count <= begin + width;
+            if (final) begin = std::max(0, count - width);
+            int end = final ? count : begin + width;
+            Window window{begin, end, first, final ? end : end - context, final};
+            auto samples = co_await renderer_.step(0, window);
+            if (stop.stop_requested()) co_return;
+            sink_.audio(window, samples);
+            if (final) co_return;
+            first = window.last;
+        }
+    }
+
+  public:
+    Pipeline(Limits limits, Decoder& thinker, Decoder& talker, Renderer& renderer, Sink& sink)
+        : limits_(limits), thinker_(thinker), talker_(talker), renderer_(renderer), sink_(sink) {
+        limits_.validate();
+    }
+
+    auto stream() {
+        return ex::when_all(until_finished(features_, think()), until_finished(codes_, talk()),
+                            render());
+    }
+
+    // Leave the GPU to the Thinker until the text reply is complete.
+    // The waveform decoder can still consume partial speech.
+    auto text_first() {
+        return until_finished(features_, think()) |
+               ex::let_value([this] { return ex::when_all(until_finished(codes_, talk()), render()); });
+    }
+
+    // Control for the overlap experiment. Only the launch dependencies change.
+    auto serial() {
+        return until_finished(features_, think()) |
+               ex::let_value([this] { return until_finished(codes_, talk()); }) |
+               ex::let_value([this] { return render(); });
+    }
+
+    template <class Wait = NoPoll> void run(Schedule schedule, Wait wait = {}) {
+        static_assert(std::is_nothrow_invocable_v<Wait&>);
+        auto drive = [this, &wait](auto work) {
+            drive_until_complete(ex::starts_on(ex::inline_scheduler{}, std::move(work)),
+                                 [this, &wait]() noexcept {
+                                     wait();
+                                     thinker_.poll(0);
+                                     talker_.poll(0);
+                                     renderer_.poll(0);
+                                     // A completed consumer may now await an
+                                     // already available prefix. Deliver it
+                                     // before sleeping for another GPU event.
+                                     features_.poll();
+                                     codes_.poll();
+                                 });
+        };
+        try {
+            switch (schedule) {
+            case Schedule::serial:
+                return drive(serial());
+            case Schedule::overlap:
+                return drive(stream());
+            case Schedule::text_first:
+                return drive(text_first());
+            default:
+                throw std::invalid_argument("unknown Omni schedule");
+            }
+        } catch (...) {
+            auto error = std::current_exception();
+            thinker_.shutdown(error);
+            talker_.shutdown(error);
+            renderer_.shutdown(error);
+            throw;
+        }
+    }
+};
+} // namespace flash::qwen25_omni

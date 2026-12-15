@@ -83,6 +83,10 @@ endif()
 if(FLASH_EXEC_BUILD_QWEN)
   include(cmake/Qwen.cmake)
 endif()
+option(FLASH_EXEC_BUILD_OMNI "Build the Qwen2.5-Omni CUDA graph pipeline" OFF)
+if(FLASH_EXEC_BUILD_OMNI)
+  add_subdirectory(src/models/qwen25_omni)
+endif()
 include(cmake/Adapters.cmake)
 
 # Keep the existing executable paths when building from a subdirectory.

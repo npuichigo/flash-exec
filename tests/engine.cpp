@@ -513,6 +513,23 @@ void milestones() {
     ex::start(late);
     events.poll();
     assert(last == 1);
+
+    // An optional tail observes the final count. A strict wait for the
+    // same count must still reject a producer that closed too early.
+    Milestones prefix;
+    int tail = -1, strict = -1;
+    auto short_read = ex::connect(prefix.after_or_end(8), Count{tail});
+    auto exact = ex::connect(prefix.after(8, 1), Count{strict});
+    ex::start(short_read);
+    ex::start(exact);
+    prefix.publish(5);
+    prefix.poll();
+    prefix.poll(1);
+    assert(tail == -1 && strict == -1);
+    prefix.finish();
+    prefix.poll();
+    prefix.poll(1);
+    assert(tail == 5 && strict == -2);
 }
 
 void mapped_progress() {

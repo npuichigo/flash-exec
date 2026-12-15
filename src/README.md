@@ -57,6 +57,12 @@ See [the Qwen build](../cmake/Qwen.cmake) and the
 [package rules](../cmake/Install.cmake). The engine itself has no list
 of model names.
 
+For a model with multiple outputs, the [Qwen2.5-Omni pipeline](models/qwen25_omni/pipeline.hpp)
+uses the engine’s frame queues and milestone senders directly. Its
+[CUDA adapter](models/qwen25_omni/cuda.cpp) borrows graphs from PyTorch.
+This keeps speech codes and audio buffers out of the token-ID interface.
+See [streaming text and speech](../docs/omni.md) for the lifetime rules.
+
 ## Add capabilities as needed
 
 * A model with compatible BF16 head and page sizes can reuse

@@ -1,4 +1,4 @@
-set(host_tests arrivals continuous engine frames readback refill scheduler token_stream verification)
+set(host_tests arrivals continuous engine frames omni readback refill scheduler token_stream verification)
 if(TARGET flash_qwen)
   list(APPEND host_tests operators trace)
 endif()
@@ -32,5 +32,16 @@ if(TARGET flash_qwen)
   include(qwen3.cmake)
   if(flash_needs_cuda AND FLASH_EXEC_BUILD_QWEN35)
     include(qwen35.cmake)
+  endif()
+endif()
+
+if(TARGET flash_omni)
+  set(FLASH_EXEC_TEST_OMNI "" CACHE PATH "Optional local Qwen2.5-Omni-3B snapshot")
+  if(FLASH_EXEC_TEST_OMNI)
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME omni-checkpoint COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/omni_gpu.py" "${FLASH_EXEC_TEST_OMNI}")
+    set_tests_properties(omni-checkpoint PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
+                         ENVIRONMENT "PYTHONPATH=${PROJECT_BINARY_DIR}")
   endif()
 endif()

@@ -244,6 +244,28 @@ denoising when that condition holds. Text keeps streaming. One outer
 `when_all` joins the eight replies and the image.
 [Replay that sender graph](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/graph).
 
+### One spoken question, two output streams
+
+Ask [Qwen2.5-Omni-3B](docs/omni.md) about an image. The Thinker streams
+text, the Talker turns hidden states into speech codes, and Token2Wav
+turns those codes into playable audio. Each stage can start before the
+preceding one finishes.
+
+```cpp
+return ex::when_all(
+    until_finished(features_, think()),
+    until_finished(codes_, talk()),
+    render());
+```
+
+The [three coroutines](src/models/qwen25_omni/pipeline.hpp) wait for
+different amounts of input. The Talker needs the first reply hidden
+state. The waveform decoder needs a window of speech codes. A final
+short window still produces audio. To prioritize text, use
+`let_value` after the Thinker and keep `when_all` around the two
+speech stages. [Try all three schedules](docs/omni.md#choose-where-to-wait)
+on the same CUDA Graphs.
+
 ## Run with real models
 
 Flash Exec accepts token IDs in process on one device. **Qwen3 and
