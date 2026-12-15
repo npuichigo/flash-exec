@@ -15,6 +15,22 @@ struct Admissions final : flash::Runner {
         int slot;
         Clock::time_point released{};
     };
+    // A separate prompt runner bypasses launch() on the decode runner.
+    // Count the literal rows at either boundary, before any graph padding.
+    struct Prefill final : flash::Runner {
+        flash::Runner* runner{};
+        size_t steps{}, rows{};
+        void record(size_t n) {
+            steps += n > 0;
+            rows += n;
+        }
+        void launch(int id, flash::Batch b) override {
+            runner->launch(id, b);
+            record(b.rows.size());
+        }
+        std::optional<flash::Samples> poll(int id) override { return runner->poll(id); }
+        void drain() noexcept override { runner->drain(); }
+    } prefill;
     flash::Runner& model;
     std::vector<Entry> admitted;
     std::vector<size_t> active;
@@ -30,6 +46,7 @@ struct Admissions final : flash::Runner {
         admitted.clear();
         remaining = requests;
         steps = rows = 0;
+        prefill.steps = prefill.rows = 0;
     }
     void wait() {
         if (!drained.try_acquire_for(std::chrono::seconds(30)))
@@ -49,7 +66,10 @@ struct Admissions final : flash::Runner {
         }
     }
     bool pack_prompts() const noexcept override { return model.pack_prompts(); }
-    Runner* prompt_runner() noexcept override { return model.prompt_runner(); }
+    Runner* prompt_runner() noexcept override {
+        prefill.runner = model.prompt_runner();
+        return prefill.runner ? &prefill : nullptr;
+    }
     flash::Verification* verification() noexcept override { return model.verification(); }
     void launch(int id, flash::Batch b) override {
         model.launch(id, b);
@@ -59,6 +79,7 @@ struct Admissions final : flash::Runner {
                 n += row.token == flash::Row::previous;
             steps += n > 0;
             rows += n;
+            prefill.record(b.rows.size() - n);
         }
     }
     std::optional<flash::Samples> poll(int id) override { return model.poll(id); }

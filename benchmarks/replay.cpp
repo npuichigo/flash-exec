@@ -149,7 +149,9 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
                   << ",\"warmup_questions\":" << std::min(prompts.size(), size_t(limits.slots));
     if (schedule.refill || !sender_bytes) std::cout << ",\"round\":" << schedule.round;
     if (schedule.refill)
-        std::cout << ",\"decode_steps\":" << meter->steps << ",\"decode_rows\":" << meter->rows;
+        std::cout << ",\"decode_steps\":" << meter->steps << ",\"decode_rows\":" << meter->rows
+                  << ",\"prefill_steps\":" << meter->prefill.steps
+                  << ",\"prefill_rows\":" << meter->prefill.rows;
     std::cout << "}\n";
     for (size_t i = 0; i < answers.size(); ++i) {
         auto& a = answers[i];
