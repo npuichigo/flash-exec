@@ -1,5 +1,8 @@
 # When can the client start playing speech?
 
+For concurrent arrivals, see [TTS and Omni under load](load.md) and
+the [waveform scheduling study](waveform.md).
+
 On one H100, the same Qwen3-TTS session delivered its first PCM
 samples in **7.2 ms** with the codec running alongside the Talker.
 Making the codec wait for the full utterance took **229.4 ms**.

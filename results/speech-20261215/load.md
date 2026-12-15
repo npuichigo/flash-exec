@@ -119,6 +119,10 @@ slots. See the [per-level counts](load/README.md#qwen3-tts).
 
 ## Multimodal replies
 
+These runs use fixed windows. A [follow-up at 4–16 clients](waveform.md)
+measures a smaller waveform batch budget, wider windows and an optional
+change to the diffusion projections with three passes per configuration.
+
 We sent a text question about France and a spoken color question about
 red and blue images to Qwen2.5-Omni-3B. There were 24 requests per
 level, eight per prompt, with the initial clients staggered by 30 ms.
