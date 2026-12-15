@@ -76,15 +76,21 @@ template <class Talker, class Codec, class Sink> class Pipeline {
         return until_finished(ready_, speak()) | ex::let_value([this] { return play(); });
     }
 
+    // The shared batcher polls all active pipelines before dispatching
+    // another batch. A dedicated session drives just this pipeline.
+    void poll() noexcept {
+        talker_.poll(0);
+        codec_.poll(0);
+        ready_.poll();
+    }
+
     template <class Wait = NoPoll> void run(bool overlap, Wait wait = {}) {
         static_assert(std::is_nothrow_invocable_v<Wait&>);
         auto drive = [this, &wait](auto work) {
             drive_until_complete(ex::starts_on(ex::inline_scheduler{}, std::move(work)),
                                  [this, &wait]() noexcept {
                                      wait();
-                                     talker_.poll(0);
-                                     codec_.poll(0);
-                                     ready_.poll();
+                                     poll();
                                  });
         };
         try {
