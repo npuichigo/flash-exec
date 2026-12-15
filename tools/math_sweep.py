@@ -203,7 +203,23 @@ def grade(tok, ids, thinking=False):
     return np.asarray(predictions, dtype=np.int64)
 
 
-def metrics(elapsed, ids, us, predictions, gold, stops, arrivals=None):
+def first_token_ms(first, refill_from):
+    """Keep the initial fan-out in the main distribution, even for short runs."""
+    def percentiles(times, prefix):
+        levels = (50, 90, 95, 99)
+        values = np.percentile(times, levels) / 1000
+        return {f"{prefix}ttft_p{p}_ms": float(v) for p, v in zip(levels, values)}
+
+    result = percentiles(first, "")
+    if refill_from is not None:
+        if type(refill_from) is not int or refill_from < 1:
+            raise ValueError("invalid initial client count")
+        if refill_from < len(first):
+            result.update(percentiles(first[refill_from:], "refill_"))
+    return result
+
+
+def metrics(elapsed, ids, us, predictions, gold, stops, arrivals=None, *, refill_from=None):
     n, cap = ids.shape
     if us.shape != (n, cap + 2) or predictions.shape != (n, 2) or gold.shape != (n,):
         raise ValueError("bad response shape")
@@ -225,6 +241,8 @@ def metrics(elapsed, ids, us, predictions, gold, stops, arrivals=None):
     start = us[:, 0]
     extra = {}
     if arrivals is not None:
+        if refill_from is not None:
+            raise ValueError("refill clocks apply only to continuous clients")
         if (arrivals.shape != (n,) or arrivals[0] != 0 or (np.diff(arrivals) < 0).any()
                 or (start < arrivals).any()):
             raise ValueError("invalid arrival trace or early submission")
@@ -234,11 +252,12 @@ def metrics(elapsed, ids, us, predictions, gold, stops, arrivals=None):
         extra["post_dispatch_ttft_p95_ms"] = float(np.percentile(first, 95) / 1000)
         start = arrivals
         first = us[:, 1] - start
+    extra.update(first_token_ms(first, refill_from))
     return dict(seconds=elapsed, requests=n, strict_hits=int(strict), last_number_hits=int(loose),
                 strict_answers=int((predictions[:, 0] != INVALID).sum()),
                 stopped=int(terminal.sum()), output_tokens=int(lengths.sum()),
                 output_tokens_s=float(lengths.sum()/elapsed), questions_s=n/elapsed,
-                correct_s=float(strict / elapsed), ttft_p95_ms=float(np.percentile(first, 95)/1000),
+                correct_s=float(strict / elapsed),
                 itl_p95_ms=float(np.percentile(gaps, 95)/1000) if gaps.size else None,
                 latency_p95_ms=float(np.percentile(us[:, -1]-start, 95)/1000),
                 completion_sha256=sha256(ids.tobytes()).hexdigest(), **extra)
@@ -256,14 +275,20 @@ def check_saved(args, tok, prompts, stops, gold):
             arrivals = arrival_times(len(prompts), report["arrival_rate"], report["seed"])
             if sha256(trace_bytes(arrivals)).hexdigest() != report["arrival_sha256"]:
                 raise ValueError("arrival trace changed")
+        policies = report.get("policies", ["continuous"] * len(report["runs"]))
         new = dict(gold=gold)
         for i in range(len(report["runs"])):
             ids = raw[f"ids{i}"]
             pred = grade(tok, ids, report.get("thinking", False))
             original = report["runs"][i]
-            updated = metrics(original["seconds"], ids, unpack(raw[f"us{i}"]), pred, gold, stops, arrivals)
-            # Earlier arrival reports stored both raw clocks and only the
-            # scheduled TTFT percentile. Keep them verifiable in place.
+            clients = report.get("clients") if policies[i] == "continuous" and arrivals is None else None
+            updated = metrics(original["seconds"], ids, unpack(raw[f"us{i}"]), pred, gold, stops,
+                              arrivals, refill_from=clients)
+            # Replay earlier formats unchanged. Regrading adds every clock
+            # we can recover from the recorded request times.
+            if not args.regrade and "ttft_p50_ms" not in report["runs"][0]:
+                updated = {k: v for k, v in updated.items()
+                           if not k.startswith(("ttft_", "refill_ttft_")) or k == "ttft_p95_ms"}
             if arrivals is not None and not args.regrade and "post_dispatch_ttft_p95_ms" not in original:
                 del updated["post_dispatch_ttft_p95_ms"]
             if updated["completion_sha256"] != original["completion_sha256"]:
@@ -346,7 +371,8 @@ async def run(args):
                 elapsed, ids, us = await measure(generate, prompts, args.clients, args.max_tokens, stops,
                                                  waves=policy == "waves", arrivals=arrivals)
             predictions = grade(tok, ids, args.thinking)
-            stats = metrics(elapsed, ids, us, predictions, gold, stops, arrivals)
+            stats = metrics(elapsed, ids, us, predictions, gold, stops, arrivals,
+                            refill_from=args.clients if policy == "continuous" else None)
             report["runs"].append(stats)
             raw[f"ids{rep}"], raw[f"pred{rep}"] = ids, predictions
             # Store valid clocks as offsets from the preceding token, leaving

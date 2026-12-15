@@ -32,6 +32,26 @@ def host_seconds(samples, runs):
     return times
 
 
+def first_token_clocks(runs, policies, clients):
+    """Validate complete clock groups while accepting legacy p95-only files."""
+    full = tuple(f"ttft_p{p}_ms" for p in (50, 90, 95, 99))
+    refill = tuple("refill_" + k for k in full)
+    extended = full[0] in runs[0]
+    for run, policy in zip(runs, policies):
+        expected = full if extended else ("ttft_p95_ms",)
+        if extended and policy == "continuous" and clients is not None and clients < run["requests"]:
+            expected += refill
+        if any((key in run) != (key in expected) for key in full + refill):
+            raise ValueError("incomplete first-token measurements")
+        for series in (full, refill):
+            if series[0] in run:
+                values = [run[k] for k in series]
+                if (any(type(v) not in (float, int) or not 0 <= v < math.inf for v in values)
+                        or sorted(values) != values):
+                    raise ValueError("invalid first-token percentiles")
+    return full + refill
+
+
 def summarize(report):
     runs = report["runs"]
     policies = report.get("policies", ["continuous"] * len(runs))
@@ -55,6 +75,7 @@ def summarize(report):
             or any(type(pct) not in (int, float) or not 0 <= pct <= 100 for pct in activity)):
         raise ValueError("invalid GPU activity readings")
     requests = runs[0]["requests"]
+    clocks = first_token_clocks(runs, policies, report.get("clients"))
     post_dispatch = "post_dispatch_ttft_p95_ms" in runs[0]
     for run in runs:
         sec = run["seconds"]
@@ -77,6 +98,9 @@ def summarize(report):
         tokens = sum(r["output_tokens"] for r in group)
         extra = dict(poll_us=report.get("poll_us", ""),
                      prefill_delay_steps=report.get("prefill_delay_steps", ""), cpu_cores="")
+        for key in clocks:
+            if key != "ttft_p95_ms" and key in group[0]:
+                extra["mean_" + key] = mean(r[key] for r in group)
         if cpu is not None and (report["engine"] == "native" or "host_cpu" in report):
             elapsed_cpu = sum(t for t, p in zip(cpu, policies) if p == policy)
             extra["cpu_cores"] = elapsed_cpu / seconds
