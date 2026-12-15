@@ -99,6 +99,16 @@ the window on each interior side for context and blend 40 ms at
 each seam. Every code contributes exactly 480 output samples. Try
 `--first-window 96 --window 96` to use one size throughout.
 
+**One window needs 36 velocity evaluations.** Each of the nine
+Runge–Kutta steps evaluates the network four times. The
+[conditioning code](../src/models/qwen25_omni/conditioning.py) prepares
+the speaker representation, attention masks and time-dependent layer
+parameters once for each captured width. The input projection splits
+into two terms. Only the noisy mel channels change during integration,
+so the renderer projects speech codes and speaker features once per
+window. Both terms use FP32. The change in summation order can cause
+small differences in the waveform.
+
 **A window is still interruptible.** Token2Wav runs nine diffusion
 steps per window. Repeatedly launching the same busy graph can hold
 the submitting thread inside the CUDA driver. The renderer awaits
