@@ -4,8 +4,10 @@
 </picture>
 
 **Flash Exec is a C++20 LLM serving engine built on [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec).**
-It uses the [`std::execution` sender model](https://eel.is/c++draft/exec.snd)
-to compose requests, GPU work and token delivery.
+We built it to show how [`std::execution`](https://eel.is/c++draft/exec.snd)
+can be used in real LLM serving. The same sender model expresses when
+a request can start, when a token is ready and when the GPU can reuse
+memory.
 
 **stdexec makes flexible scheduling easier to write.** A *sender*
 describes work you can start later. Compose senders and you get another
@@ -261,10 +263,22 @@ with `-DFLASH_EXEC_BUILD_QWEN=OFF`.
 
 ## H100 results
 
-With 64 local clients streaming Qwen3-0.6B, Flash Exec delivered
-**30,715 output tokens/s**, compared with **21,494** for vLLM and
-**19,346** for SGLang. The gap narrowed on Qwen3-4B, where both
-other engines delivered the first token sooner at p95.
+We use vLLM and SGLang as reference points for how a serving engine
+behaves under load. Beating either engine isn’t a project goal.
+
+**What does it cost to express the overlap with senders?** In a
+[controlled Qwen3-0.6B test](https://github.com/npuichigo/flash-exec/tree/main/results/host-20261215#how-much-does-the-sender-window-cost)
+we changed only how Flash Exec tracked two frames in flight. Both
+versions used the same kernels, CUDA Graphs and 50 µs wait after a
+missed readback check. Over 32 passes each, the sender implementation
+delivered **129.03 correct answers/s** and a hand-written queue
+delivered **129.18**. The measured difference in wall time per token
+was +0.13% (95% interval −0.20% to +0.42%).
+
+The figure compares complete engines with 64 local clients. It
+includes differences in kernels, batching and scheduling. On Qwen3-4B,
+Flash Exec delivered more tokens per second while vLLM and SGLang
+delivered the first token sooner at p95.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/qwen-small.svg">
@@ -274,8 +288,7 @@ other engines delivered the first token sooner at p95.
 Each pass served all 1,319 GSM8K questions on one H100 with greedy
 BF16 decoding. Timing includes prefill and token delivery. It excludes
 HTTP, tokenization and grading. **Correct/s** counts strictly correct
-answers per second. The comparison covers the whole engine, including
-kernels, batching and scheduling. It cannot isolate the effect of stdexec.
+answers per second.
 
 * [Qwen3](https://github.com/npuichigo/flash-exec/tree/main/results/overhead-20261214#after-tuning-all-three-engines)
   pools 24 passes per model and engine with tuned graph settings.
