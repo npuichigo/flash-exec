@@ -303,6 +303,26 @@ class OptionTests(unittest.TestCase):
             self.assertEqual(model_options(SimpleNamespace(engine=engine)), {})
             self.assertEqual(model_options(SimpleNamespace(engine=engine, disable_overlap=True)), option)
 
+    def test_qwen3_suffix(self):
+        argv = ["sweep", "vllm", "--model", "m", "--out", "r", "--vllm-suffix", "3"]
+        with patch.object(sys, "argv", argv):
+            args = parse_options(parser())
+        config = dict(method="suffix", num_speculative_tokens=3,
+                      suffix_decoding_max_tree_depth=10, suffix_decoding_corpus_tokens=0)
+        self.assertEqual(model_options(args), dict(speculative_config=config))
+        args.disable_overlap = True
+        self.assertEqual(model_options(args), dict(speculative_config=config, async_scheduling=False))
+        for engine, count in (("sglang", "3"), ("flash", "3"), ("vllm", "0"),
+                              ("vllm", "-1"), ("vllm", "2048")):
+            with self.subTest(engine=engine, count=count), redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                self.options(engine, "--vllm-suffix", count)
+        ap = parser()
+        ap.add_argument("--qwen35", action="store_true")
+        with patch.object(sys, "argv", argv + ["--qwen35"]), redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            parse_options(ap)
+
     def test_qwen35(self):
         args = SimpleNamespace(qwen35=True, draft_tokens=1, draft_vocab=248320, slots=8,
                                disable_overlap=False, seed=3, context=1020, engine="flash")

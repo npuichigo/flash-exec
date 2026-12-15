@@ -397,7 +397,7 @@ async def run(args):
         policies = [p for r in range(args.repeat)
                     for p in (("waves", "continuous") if r % 2 else ("continuous", "waves"))]
         report.update(policies=policies, warmup_per_policy=min(32, len(prompts)))
-    with backend(args, report=report if args.host_cpu else None) as generate, \
+    with backend(args, report=report if args.host_cpu or args.vllm_suffix else None) as generate, \
             gpu_activity(report, args.gpu_activity) as sample:
         for _ in range(args.warmup):
             await measure(generate, prompts[:report["warmup_questions"]], args.clients,
