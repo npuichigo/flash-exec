@@ -59,6 +59,10 @@ of model names.
 
 ## Add capabilities as needed
 
+* A model with compatible BF16 head and page sizes can reuse
+  [the Hopper attention providers](../cmake/README.md#reuse-hopper-attention-in-another-model).
+  The [two-row test](../tests/attention.cpp) uses them without any
+  model weights.
 * A paged cache can use `reserve` and `release` to manage a slot’s
   pages. Failed reservations leave the slot available. The engine
   releases an admitted slot after its final frame retires.
