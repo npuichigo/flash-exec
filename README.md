@@ -3,11 +3,11 @@
   <img src="docs/senders.svg" alt="Flash Exec. When request A produces its first token, keep reading A and start request B. Join both replies with when_all.">
 </picture>
 
-**Flash Exec is a C++20 LLM serving engine built on [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec).**
-We built it to show how [`std::execution`](https://eel.is/c++draft/exec.snd)
-can be used in real LLM serving. The same sender model expresses when
-a request can start, when a token is ready and when the GPU can reuse
-memory.
+**Flash Exec is a C++20 engine for streaming text and speech, built on [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec).**
+Generate tokens, read a sentence aloud or answer a spoken question
+about a picture with both text and audio. We built Flash Exec to show
+how [`std::execution`](https://eel.is/c++draft/exec.snd) can express the
+dependencies in real LLM and multimodal serving.
 
 **stdexec makes flexible scheduling easier to write.** A *sender*
 describes work you can start later. Compose senders and you get another
@@ -20,7 +20,7 @@ PyTorch records the GPU work for each stage. C++ senders decide when to
 replay it. For [Qwen3-TTS](#from-text-to-streaming-speech), the same
 senders can also drive a native CUDA backend without PyTorch.
 
-[Try it on CPU](#run-the-example) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [Text and speech](docs/omni.md) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
+[Try it on CPU](#run-the-example) · [Run with real models](#run-with-real-models) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
 
 ## Start on the first token
 
@@ -246,7 +246,8 @@ The opening example starts B on one token. In [the paired workload](src/workload
 the trigger is the first token from **each of eight Qwen3 requests**.
 The [image branch](src/workloads/paired.cpp#L120-L135) uses `let_value` to start
 denoising when that condition holds. Text keeps streaming. One outer
-`when_all` joins the eight replies and the image.
+`when_all` joins the eight replies and the image. This example runs
+one fixed DiT image job alongside the text batch.
 [Replay that sender graph](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/graph).
 
 ### Reuse a PyTorch model
@@ -438,18 +439,22 @@ or [inspect the measurements](https://github.com/npuichigo/flash-exec/tree/main/
 
 ## Run with real models
 
-Flash Exec accepts token IDs in process on one device. **Qwen3 and
-Qwen3.5 are the first model families.** Both implement the same
-[`Runner` interface](include/flash/batch.hpp) and share the engine’s
-batch planner, streaming API and cancellation logic.
-[Add a model](src/README.md) by implementing `launch`, `poll` and `drain`.
-You can [build just the engine](cmake/README.md#build-just-the-engine)
-with `-DFLASH_EXEC_BUILD_QWEN=OFF`.
+**All four serving paths support continuous batching.** Send each
+request as it arrives. When a slot becomes free, another request can
+join while earlier replies are still streaming.
 
-* [**Qwen3**](include/flash/models/qwen3.hpp) supports paged KV, CUDA Graphs, FlashInfer, FlashAttention 3
-  and XQA on Hopper.
-* [**Qwen3.5-0.8B**](include/flash/models/qwen35.hpp) supports greedy text generation with an optional
-  single draft token per step.
+| Start here | What streams back | How to submit a request |
+| --- | --- | --- |
+| [Qwen3](docs/guide.md#generate-tokens-on-an-h100) | Text tokens | Start `engine.generate(request)` or read from `engine.stream(request)` |
+| [Qwen3.5](docs/guide.md#qwen35-with-multi-token-prediction) | Text tokens with optional multi-token prediction | Same text API |
+| [Qwen3-TTS](docs/tts.md#continuous-batching) | Speech from text | `service.submit(text, on_audio)` |
+| [Qwen2.5-Omni](docs/omni.md#continuous-batching) | Text and speech from a prompt with optional image or audio | `service.submit(prompt, on_text, on_audio)` |
+
+The two text families take token IDs and share a [batch planner](src/engine/engine.cpp).
+For speech, create `service` with `model.batcher(max_batch=8)`. One
+[slot table](src/speech/plan.hpp) lets each stage batch its ready rows
+independently. Use `session.run(...)` for a single captured request.
+The [model guide](src/README.md) explains how to reuse either approach.
 
 [GPU setup](docs/guide.md#generate-tokens-on-an-h100) · [Embed in C++](docs/guide.md#c-embedding) · [Python streaming](docs/guide.md#python-streaming) · [Install or build offline](cmake/README.md) · [Measurements](https://github.com/npuichigo/flash-exec/tree/main/results)
 

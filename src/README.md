@@ -1,9 +1,10 @@
 # Adding a model
 
-The engine schedules **batches of token IDs**. A model decides how to
-compute the next IDs. Both sides meet at [`flash::Runner`](../include/flash/batch.hpp).
-For a small working implementation, read [CountUp](../examples/count_up.hpp)
-and the [first-token example](../examples/first_token.cpp) together.
+Start with what the model can batch. The text engine schedules
+**batches of token IDs** through [`flash::Runner`](../include/flash/batch.hpp).
+For a model with independent stages such as a speech decoder and a
+codec, [compose a pipeline per request](#batch-a-multistage-model).
+Both approaches accept new requests while earlier requests run.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -15,6 +16,9 @@ and the [first-token example](../examples/first_token.cpp) together.
 | [workloads/](workloads/) | Applications that run text generation alongside image denoising |
 
 ## Implement a batch first
+
+For a small text implementation, read [CountUp](../examples/count_up.hpp)
+and the [first-token example](../examples/first_token.cpp) together.
 
 An application can link [`FlashExec::engine`](../cmake/README.md#build-just-the-engine)
 and supply its own runner. For a model in this repository, create a
@@ -58,7 +62,9 @@ See [the Qwen build](../cmake/Qwen.cmake) and the
 [package rules](../cmake/Install.cmake). The engine itself has no list
 of model names.
 
-For a model with multiple outputs, the [Qwen2.5-Omni pipeline](models/qwen25_omni/pipeline.hpp)
+## Batch a multistage model
+
+The [Qwen2.5-Omni pipeline](models/qwen25_omni/pipeline.hpp)
 uses the engine’s frame queues and milestone senders directly. Its
 [CUDA adapter](models/qwen25_omni/cuda.cpp) borrows graphs from PyTorch.
 This keeps speech codes and audio buffers out of the token-ID interface.
@@ -69,6 +75,14 @@ milestone counter. It shares the [CUDA completion adapter](cuda/completion.hpp)
 with Qwen2.5-Omni. A codec frame is ready once the Talker has written
 all 16 codebooks. The [speech guide](../docs/tts.md) shows how to choose
 the first chunk size independently of the steady-state size.
+
+For continuous batching, start a pipeline for each arrival and give it
+a slot in the [shared table](speech/plan.hpp). A step publishes the
+slot's readiness for one stage. The [worker](speech/serve.hpp) can then
+submit compatible rows together. The [TTS adapter](models/qwen3_tts/batch.cpp)
+shows how to connect the stage launches to the worker. Send slow client
+callbacks to the [delivery pool](speech/delivery.hpp) and keep their
+slots alive until outstanding work drains.
 
 ## Add capabilities as needed
 
