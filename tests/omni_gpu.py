@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from PIL import Image
 from qwen25_omni import Model
+from qwen25_omni.projection import expand_rows, expansion_kernel, prepare_projections
 from scipy.signal import resample_poly
 
 
@@ -36,6 +37,40 @@ def check_conditioning(session):
             relative = (actual - reference).norm() / reference.norm()
             assert relative.item() < 0.01, relative.item()
     torch.cuda.synchronize(session.device)
+
+
+@torch.inference_mode()
+def check_projections(model):
+    """Compare the DiT projection before and after packing its weights."""
+    kernel = expansion_kernel()
+    generator = torch.Generator(device=model.device).manual_seed(17)
+    for width in (1024, 2048):
+        # Deliberately misalign the first element of a contiguous view.
+        x = torch.randn(15 * width + 1, generator=generator, device=model.device)
+        x = x[1:].view(3, 5, width)
+        parts = expand_rows(x, kernel).view(3, 5, 3, width).float()
+        low, middle, high = parts.unbind(2)
+        torch.testing.assert_close(low + middle + high, x, atol=0, rtol=0)
+
+    dit = model.module.token2wav.code2wav_dit_model
+    first = dit.transformer_blocks[0]
+    expected = first.ff.ff[3](x)
+    # A loader that preserves extra weight bits must keep using FP32.
+    element = first.attn.to_q.weight[0, 0]
+    saved = element.clone()
+    try:
+        element.fill_(1.0001)
+        prepare_projections(dit)
+    except ValueError as exc:
+        assert "exactly representable" in str(exc)
+    else:
+        raise AssertionError("accepted a weight with extra precision")
+    finally:
+        element.copy_(saved)
+    prepare_projections(dit)
+    actual = first.ff.ff[3](x)
+    assert actual.dtype == torch.float32
+    assert (actual - expected).norm() / expected.norm() < 1e-4
 
 
 def check_budget(session):
@@ -263,6 +298,8 @@ def blocked_input(service, red, blue):
 
 
 def main():
+    if "conditional" in sys.argv[2:]:
+        expansion_kernel()
     model = Model(sys.argv[1])
 
     def picture(color):
@@ -358,6 +395,14 @@ def main():
     del short, session
     for diffusion in ("step", *(sys.argv[2:] or ["window"])):
         continuous(model, red, blue, heard, diffusion)
+    if "conditional" in sys.argv[2:]:
+        check_projections(model)
+        session = model.capture(red, capacity=384, diffusion="conditional")
+        check_budget(session)
+        recovered = check(session, red, "red", "overlap")
+        assert np.corrcoef(reply, recovered)[0, 1] > 0.99
+        del session
+        continuous(model, red, blue, heard, "step")
     print("Omni stream, audio round trip, callback errors and session reuse passed")
 
 
