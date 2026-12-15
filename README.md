@@ -3,15 +3,15 @@
   <img src="docs/senders.svg" alt="Flash Exec. When request A produces its first token, keep reading A and start request B. Join both replies with when_all.">
 </picture>
 
-**Flash Exec is a C++20 LLM serving engine for Qwen3 and Qwen3.5.**
-It uses [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec) to bring
-the [`std::execution` sender model](https://eel.is/c++draft/exec.snd)
-to GPU inference.
+**Flash Exec is a C++20 LLM serving engine built on [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec).**
+It uses the [`std::execution` sender model](https://eel.is/c++draft/exec.snd)
+to compose requests, GPU work and token delivery.
 
-A **sender** describes work you can start later. Compose two senders
-and you get another sender. In Flash Exec the same operators that
-connect two requests also control when the worker publishes a token
-and when it can reuse GPU memory.
+**stdexec makes flexible scheduling easier to write.** A *sender*
+describes work you can start later. Compose senders and you get another
+sender. That means you can start a follow-up request on the first token,
+after a full reply, or once several replies arrive. Change the sender
+expression and the same batch planner handles all three schedules.
 
 [Try it on CPU](#run-the-example) · [Run Qwen on an H100](docs/guide.md#generate-tokens-on-an-h100) · [Inside the engine](#inside-the-engine) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
 
@@ -53,6 +53,19 @@ alive until it completes.
 1. `starts_on` puts the first read on the engine worker. That read starts A.
 2. `let_value` calls `on_first` with the result and starts the sender it returns.
 3. `when_all` runs both branches and delivers both replies together.
+
+Given two generation senders `a` and `c` from `engine.generate(...)`,
+you can choose a different trigger for B.
+
+| When should B start? | Sender before `let_value` |
+| --- | --- |
+| On A’s first token | `stream.next()` on a fresh stream |
+| When A finishes | `a` |
+| When A and C both finish | `ex::when_all(a, c)` |
+
+The callback builds B from the values it receives. Inside the engine,
+the same operators let the worker [publish tokens as soon as they’re ready](#publish-now-reuse-later)
+while it waits for a separate GPU update before reusing memory.
 
 **Why `let_value` here?** With `then(on_first)`, the result of
 `sync_wait` would contain another sender. You would still have
@@ -231,10 +244,15 @@ denoising when that condition holds. Text keeps streaming. One outer
 
 ## Run with real models
 
-Flash Exec accepts token IDs in process on one device. The Qwen3
-backend supports paged KV, CUDA Graphs, FlashInfer, FlashAttention 3
-and XQA on Hopper. Qwen3.5-0.8B supports greedy text generation with
-one draft token.
+Flash Exec accepts token IDs in process on one device. **Qwen3 and
+Qwen3.5 are the first model families.** Both implement the same
+[`Runner` interface](include/flash/batch.hpp) and share the engine’s
+batch planner, streaming API and cancellation logic.
+
+* **Qwen3** supports paged KV, CUDA Graphs, FlashInfer, FlashAttention 3
+  and XQA on Hopper.
+* **Qwen3.5-0.8B** supports greedy text generation with an optional
+  single draft token per step.
 
 [GPU setup](docs/guide.md#generate-tokens-on-an-h100) · [Embed in C++](docs/guide.md#c-embedding) · [Python streaming](docs/guide.md#python-streaming) · [Install or build offline](cmake/README.md) · [Measurements](https://github.com/npuichigo/flash-exec/tree/main/results)
 
