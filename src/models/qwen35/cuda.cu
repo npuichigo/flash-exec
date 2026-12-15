@@ -44,10 +44,17 @@ class Gpu final : public Runner, public Verification {
             normalize<true><<<n, hidden / 8, 0, stream>>>(residual, delta, w.input, x);
         if (state) {
             gpu.gemm(n, gd_width, hidden, x, w.projected, projected);
-            prepare_delta<W><<<batch * groups, d, 0, stream>>>(projected, meta.segments, w,
-                                                               state->history, factors);
-            recurrent_delta<W><<<batch * groups*(d / 8), 256, 0, stream>>>(
-                projected, factors, meta.segments, meta.state, *state, activation);
+            // Use the idle MLP buffer to keep the raw prompt projection
+            // intact until every tile has consumed its left-hand context.
+            static_assert(2 * inner >= channels);
+            B* prepared = W == 0 ? gate_up : projected;
+            int tiles = W == 0 ? std::min(128, (n + batch * 4 - 1) / (batch * 4)) : 1;
+            prepare_delta<W><<<dim3(batch * groups, tiles), d, 0, stream>>>(
+                projected, meta.segments, w, state->history, factors, prepared);
+            constexpr int blocks = d * delta_lanes<W> / delta_threads<W>;
+            static_assert(W || blocks >= 4);
+            recurrent_delta<W><<<dim3(blocks, batch * groups), delta_threads<W>, 0, stream>>>(
+                prepared, factors, meta.segments, meta.state, *state, activation, projected);
             gate_delta<<<n * groups, d, 0, stream>>>(activation, projected, w.gate_norm);
         } else {
             gpu.gemm(n, full_width, hidden, x, w.projected, projected);

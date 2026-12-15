@@ -1,8 +1,10 @@
 // Use the actual exported MTP weights. Observe the verifier through the same
 // public Runner interface that the engine uses, including on prompt splits.
 #include "flash/models/qwen35.hpp"
+#include <array>
 #include <cassert>
 #include <iostream>
+#include <vector>
 
 using namespace flash;
 namespace {
@@ -41,6 +43,33 @@ struct Observed : Runner {
     }
     void drain() noexcept override { model.drain(); }
 };
+
+// Split precisely inside the four-tap convolution. Reuse both the slots
+// and the same captured shapes with the segment lengths permuted.
+void split_prompts(Runner& prompt) {
+    std::array prompts{capital(9338), capital(32208), capital(9564)};
+    const int size = int(prompts.front().size());
+    std::array<int, 3> expected{57590, 43, 91149};
+    for (int rep = 0; rep < 3; ++rep) {
+        for (bool final : {false, true}) {
+            std::vector<Row> rows;
+            std::vector<int> selected;
+            for (int slot = 0; slot < 3; ++slot) {
+                int split = (slot + rep) % 3 + 1;
+                for (int i = final ? split : 0; i < (final ? size : split); ++i)
+                    rows.push_back({slot, i, prompts[slot][i]});
+                if (final) selected.push_back(int(rows.size()) - 1);
+            }
+            prompt.launch(0, {rows, selected});
+            std::optional<Samples> result;
+            while (!(result = prompt.poll(0))) {
+            }
+            assert(result->size() == selected.size());
+            for (size_t i = 0; i < result->size(); ++i)
+                assert((*result)[i] == expected[i]);
+        }
+    }
+}
 
 void mixed(const char* path) {
     Limits limits{3, 192, 11};
@@ -87,7 +116,10 @@ void mixed(const char* path) {
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     mixed(argv[1]);
-    auto engine = qwen35::load(argv[1], {2, 64, 64}, {.mtp = false});
+    Limits limits{3, 64, 96};
+    auto model = qwen35::make_runner(argv[1], limits, {.mtp = false});
+    split_prompts(*model->prompt_runner());
+    Engine engine(*model, limits, qwen35::vocabulary_size);
     auto reply = ex::sync_wait(engine.generate({capital(9564), 8, eos}));
     assert(reply && std::get<0>(*reply) == (Tokens{91149, eos}));
 }
