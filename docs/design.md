@@ -171,6 +171,20 @@ stream and adds no events, workers or host waits. With graphs disabled,
 the same calls execute in stream order.
 [H100 node traces](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/attention/graphs) show how much time the branches shared.
 
+**Single-page decode.** A batch of short requests can avoid the branch
+and its separate KV preparation launch. When every sequence fits in 256
+tokens, one [CUDA block](../src/models/qwen3/paged.cuh) can own a KV head
+and every query that reads it. The first warps normalize and rotate the
+queries in shared memory while two more append the key and value. After
+a block barrier, the queries share the cache reads and write their final
+outputs directly. Padded rows clear their output without touching the cache.
+
+This path runs for groups of two queries, and for groups of four with
+[`Options::mma = 2`](../include/flash/models/qwen3/options.hpp).
+Once a sequence crosses a page boundary, several blocks may need the
+same update. A separate launch publishes it before the page reductions
+and FP32 merge. The request sender and readback policy stay the same.
+
 **Application composition.** In [first-token](../examples/first_token.cpp),
 `let_value` starts a dependent generation at the first token and
 `when_all` joins it with collection of the remaining tokens. In

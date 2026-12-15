@@ -27,11 +27,7 @@ namespace {
 using B = __nv_bfloat16;
 using gpu::check;
 
-__device__ float sum_warp(float x) {
-    for (int d = 16; d; d >>= 1)
-        x += __shfl_xor_sync(0xffffffff, x, d);
-    return x;
-}
+#include "vectors.cuh"
 
 __device__ __forceinline__ void lookup(const B* w, B* residual, const Row* rows, int h,
                                        const int* feedback) {
@@ -42,16 +38,8 @@ __device__ __forceinline__ void lookup(const B* w, B* residual, const Row* rows,
         residual[i * h + j] = w[size_t(token) * h + j];
 }
 
-// Vectorized BF16 loads. All heads are 128 elements, naturally aligned.
 // Use 16 lanes per KV row and 16 independent rows per CTA. Keep the whole
 // softmax in shared memory and normalize once, after the V reduction.
-struct alignas(16) Pack {
-    __nv_bfloat162 v[4];
-};
-__device__ __forceinline__ Pack load8(const B* p) {
-    return *reinterpret_cast<const Pack*>(p);
-}
-
 __device__ __forceinline__ void short_attention(const B* q, const B* k, const B* v, B* dst, int length,
                                                 int stride) {
     __shared__ float scores[256], peaks[8], sums[8];
@@ -321,6 +309,15 @@ __device__ __forceinline__ void swiglu_pack(const B* input, B* output, int f, in
 
 #ifdef FLASH_HOPPER
 #include "paged.cuh"
+
+__device__ __forceinline__ void decode_short(const B* qkv, const B* k, const B* v, B* out,
+                                             const Row* rows, KVMap map, int heads) {
+    int i = blockIdx.x / heads, a = blockIdx.x % heads;
+    if (rows[i].slot < 0) return;
+    auto off = map.base(rows[i].slot, 0, a / (heads / map.heads));
+    auto* q = qkv + (i * (heads + 2 * map.heads) + a) * head;
+    short_attention(q, k + off, v + off, out + (i * heads + a) * head, rows[i].position + 1, head);
+}
 #endif
 
 struct Best {

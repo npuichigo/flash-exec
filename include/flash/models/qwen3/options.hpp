@@ -26,7 +26,9 @@ struct Options {
     bool pack = true;
     bool separate = true;
     int sharing = 4; // maximum query heads sharing each KV read
-    int mma = 0;     // grouped decode variant for four query heads per KV head
+    // 0 uses FP32 probabilities. 1 uses shared BF16 probabilities for four
+    // queries per KV read. 2 uses register BF16 probabilities for two or four.
+    int mma = 0;
     int fa3_min = 0; // minimum padded decode batch, zero disables
     int xqa_min = 0;
     bool tune_gemm = false;
