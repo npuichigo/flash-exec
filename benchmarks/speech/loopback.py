@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import csv
 import io
 import json
 from contextlib import ExitStack
@@ -179,6 +180,18 @@ class Omni(Handler):
         return {"schedule": mode, **timing}
 
 
+def waveform_trace(file):
+    """Record one row per replay on the owning thread, including warmups."""
+    output = csv.writer(file, lineterminator="\n")
+    output.writerow(("width", "rows", "lanes"))
+
+    def record(stage, width, rows, lanes):
+        if stage == "waveform":
+            output.writerow((width, len(rows), lanes))
+
+    return record
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="model", required=True)
@@ -188,6 +201,18 @@ def main():
         "--waveform-batch-budget",
         type=int,
         help="maximum speech codes per Token2Wav replay, including padding",
+    )
+    o.add_argument(
+        "--wider-windows",
+        nargs="+",
+        type=int,
+        default=(),
+        help="additional Token2Wav widths for an available backlog, in increasing order",
+    )
+    o.add_argument(
+        "--waveform-log",
+        type=Path,
+        help="write width, active rows and total lanes to a new CSV file",
     )
     t.add_argument("--backend", choices=["cuda", "torch"], required=True)
     for command, port in ((t, 19634), (o, 19635)):
@@ -199,12 +224,18 @@ def main():
     args = parser.parse_args()
     if args.max_batch is not None and not 1 <= args.max_batch <= 64:
         parser.error("--max-batch must be between 1 and 64")
-    if (
-        args.model == "omni"
-        and args.waveform_batch_budget is not None
-        and (not args.max_batch or args.waveform_batch_budget < 96)
-    ):
-        parser.error("--waveform-batch-budget requires --max-batch and at least 96 codes")
+    if args.model == "omni":
+        if not args.max_batch and (
+            args.waveform_batch_budget is not None or args.wider_windows or args.waveform_log
+        ):
+            parser.error("waveform batching options require --max-batch")
+        width = 96
+        for larger in args.wider_windows:
+            if not width < larger <= 32768:
+                parser.error("--wider-windows must increase from 96 up to 32768")
+            width = larger
+        if args.waveform_batch_budget is not None and args.waveform_batch_budget < width:
+            parser.error("--waveform-batch-budget must fit the largest window")
 
     server_type = ConcurrentServer if args.max_batch else HTTPServer
     with ExitStack() as stack:
@@ -223,6 +254,10 @@ def main():
             options = {"capacity": 256, "first_window": 48, "window": 96}
             if args.max_batch:
                 options["waveform_batch_budget"] = args.waveform_batch_budget
+                options["wider_windows"] = args.wider_windows
+                if args.waveform_log:
+                    output = stack.enter_context(args.waveform_log.open("x", newline=""))
+                    options["trace"] = waveform_trace(output)
         server.service = None
         if args.max_batch:
             server.service = stack.enter_context(

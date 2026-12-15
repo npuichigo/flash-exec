@@ -6,6 +6,7 @@ namespace {
 struct Batch {
     using Options = Limits;
     Limits limits;
+    std::vector<int> wider;
     speech::Delivery delivery;
     speech::Replays text, speech_codes, waveform;
     speech::Plan<speech::Replays, 3> plan;
@@ -14,7 +15,13 @@ struct Batch {
           std::span<const speech::Graph> graphs, speech::Inbox& inbox)
         : limits(options), delivery(inbox.returns, slots), text(0, slots, client, graphs, inbox),
           speech_codes(1, slots, client, graphs, inbox), waveform(2, slots, client, graphs, inbox),
-          plan(slots, {&text, &speech_codes, &waveform}) {}
+          plan(slots, {&text, &speech_codes, &waveform}) {
+        // Each waveform width can have several captured lane counts.
+        for (const auto& g : graphs)
+            if (g.stage == 2 && g.key > limits.window) wider.push_back(g.key);
+        std::ranges::sort(wider);
+        wider.erase(std::unique(wider.begin(), wider.end()), wider.end());
+    }
 
     struct Decode : speech::Endpoint<3> {
         const cuda::Timer& timer;
@@ -47,8 +54,7 @@ struct Batch {
         void launch(int, Denoise step) {
             auto w = step.window;
             if (!times.chunks) times.render_start = timer.ms();
-            int width = w.first ? batch.limits.window : batch.limits.first_window;
-            offer(width, w.begin, w.end);
+            offer(w.width, w.begin, w.end);
         }
         std::optional<std::span<float>> poll(int) {
             auto result = take();
@@ -85,7 +91,7 @@ struct Batch {
                      times.speech_codes,       &times.talk_start},
               renderer{{b.plan, 2, s, stats[2]}, b, timer, times},
               pipeline({b.limits.text, a.budget, b.limits.first_window, b.limits.window}, thinker,
-                       talker, renderer, *this) {
+                       talker, renderer, *this, b.wider) {
             if (a.budget > b.limits.codes) throw std::invalid_argument("Omni speech budget");
             b.waveform.reset(s);
             tokens.reserve(b.limits.text);

@@ -42,15 +42,22 @@ struct Renderer {
     int calls = 0, drains = 0, first_at = 0;
     bool fail = false;
     bool cancelled = false;
+    int delay = 1, remaining = 0;
     void cancel() noexcept { cancelled = true; }
     int steps(Window) const { return 3; }
     void launch(int, Denoise step) {
         if (fail) throw std::runtime_error("render");
         assert(step.begin == (calls % 3 == 0) && step.end == (calls % 3 == 2));
         if (!calls) first_at = talker.retired;
+        assert(step.window.end <= std::min(talker.length, talker.retired));
+        if (step.window.final) assert(talker.retired == talker.length + 1);
+        remaining = delay;
         ++calls;
     }
-    std::optional<std::span<float>> poll(int) { return std::span(&sample, 1); }
+    std::optional<std::span<float>> poll(int) {
+        if (--remaining > 0) return std::nullopt;
+        return std::span(&sample, 1);
+    }
     void drain() noexcept { ++drains; }
 };
 struct Sink {
@@ -73,12 +80,17 @@ struct Sink {
     }
 };
 
-void check(int length, Schedule schedule, int width) {
+void check(int length, Schedule schedule, int width, bool adaptive) {
     Decoder thinker{3, 151645, 3}, talker{length, 8294, 1};
     talker.producer = &thinker;
     Renderer wave{talker};
     Sink output{talker, {}};
-    Pipeline graph({8, 80, 8, width}, thinker, talker, wave, output);
+    std::vector<int> wider;
+    if (adaptive) {
+        wider = {width + 4, 2 * width, 3 * width};
+        wave.delay = 6;
+    }
+    Pipeline graph({8, 80, 8, width}, thinker, talker, wave, output, wider);
     graph.run(schedule);
     assert(output.tokens == 3 && thinker.retired == 4 && talker.retired == length + 1);
     assert(talker.first_at == (schedule == Schedule::overlap ? 2 : 4));
@@ -88,7 +100,11 @@ void check(int length, Schedule schedule, int width) {
         assert(w.first == sent && w.last > w.first && w.last <= length);
         assert(w.begin >= 0 && w.begin <= w.first && w.end >= w.last && w.end <= length);
         int size = w.first ? width : 8;
-        assert(w.end - w.begin == std::min(size, length));
+        assert(w.width == size || (w.first && std::ranges::find(wider, w.width) != wider.end()));
+        assert(w.end - w.begin == std::min(w.width, length));
+        if (w.width > size) assert(w.end - w.begin == w.width);
+        if (adaptive && width == 8 && length == 50 && w.first == 6)
+            assert(w.width == (schedule == Schedule::serial ? 24 : 16));
         if (!w.final) assert(w.end - w.last == size / 4);
         if (w.first) assert(w.first - w.begin >= 2);
         sent = w.last;
@@ -145,7 +161,8 @@ int main() {
     for (int length = 1; length <= 50; ++length)
         for (auto schedule : {Schedule::serial, Schedule::text_first, Schedule::overlap})
             for (int width : {8, 16, 32})
-                check(length, schedule, width);
+                for (bool adaptive : {false, true})
+                    check(length, schedule, width, adaptive);
     for (auto schedule : {Schedule::serial, Schedule::text_first, Schedule::overlap}) {
         failure("prefill", "launch", schedule);
         failure("hidden", "poll", schedule);

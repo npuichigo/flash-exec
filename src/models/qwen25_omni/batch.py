@@ -1,5 +1,7 @@
 """Continuous batching for the Thinker, Talker and windowed Token2Wav."""
 
+from itertools import pairwise
+
 import torch
 import torch.nn.functional as F
 from transformers import BatchFeature
@@ -34,7 +36,7 @@ def collate(prompts, capacity):
 class Graphs:
     @torch.inference_mode()
     def __init__(
-        self, model, slots, capacity, limits, speaker, seed, diffusion, waveform_batch_budget
+        self, model, slots, capacity, limits, speaker, seed, diffusion, waveform_shapes
     ):
         self.model = model
         self.device = model.thinker.device
@@ -56,10 +58,7 @@ class Graphs:
                     self.captures.append(Replay(stage, 1, lanes, decoder.step, position=1))
             self.streams[stage].synchronize()
         with torch.cuda.stream(self.streams[2]):
-            for width in dict.fromkeys((limits.first_window, limits.window)):
-                rows = slots
-                if waveform_batch_budget is not None:
-                    rows = min(rows, waveform_batch_budget // width)
+            for width, rows in waveform_shapes:
                 for lanes in batching.widths(rows):
                     wave = Waveform(
                         model.token2wav, self.talker.codes, voice, width, seed, lanes
@@ -119,12 +118,19 @@ class Batcher(batching.Batcher):
         diffusion="step",
         replay_streams=3,
         waveform_batch_budget=None,
+        wider_windows=(),
     ):
         validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion)
-        if waveform_batch_budget is not None and (
-            not isinstance(waveform_batch_budget, int) or waveform_batch_budget < window
+        windows = (window, *wider_windows)
+        if any(
+            not isinstance(width, int) or not prev < width <= 32768
+            for prev, width in pairwise(windows)
         ):
-            raise ValueError("waveform_batch_budget must fit at least one full window")
+            raise ValueError("wider_windows must increase from window up to 32768")
+        if waveform_batch_budget is not None and (
+            not isinstance(waveform_batch_budget, int) or waveform_batch_budget < windows[-1]
+        ):
+            raise ValueError("waveform_batch_budget must fit the largest window")
         self.device = model.thinker.device
         self.capacity = capacity
         self.config = model.thinker.config
@@ -132,6 +138,13 @@ class Batcher(batching.Batcher):
         limits = _Limits(text_limit, code_limit, first_window, window)
 
         def capture(slots):
+            shapes = []
+            for width in dict.fromkeys((first_window, *windows)):
+                rows = slots
+                if waveform_batch_budget is not None:
+                    rows = min(rows, waveform_batch_budget // width)
+                shapes.append((width, rows))
+
             with torch.cuda.device(self.device):
                 graphs = Graphs(
                     model,
@@ -141,7 +154,7 @@ class Batcher(batching.Batcher):
                     speaker,
                     seed,
                     diffusion,
-                    waveform_batch_budget,
+                    shapes,
                 )
             return graphs, limits
 

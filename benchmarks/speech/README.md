@@ -99,6 +99,16 @@ For Omni, add `--waveform-batch-budget 384` to limit each waveform replay
 to 384 speech codes, including context and padded lanes. This can
 [bound the audio work](../../docs/omni.md#continuous-batching) independently
 of the number of requests decoding tokens.
+Add `--wider-windows 192 288` to let the renderer process a longer
+prefix when the Talker has already produced it. The first delivery
+still uses the 48-code graph.
+
+To count the work in those graphs, add `--waveform-log replays.csv`
+and stop the server with Ctrl+C after the sweep. The new file records
+one row per waveform replay, including warmups. Multiply `width` by
+`rows` for real requests or by `lanes` to include padding. The trace
+uses a Python callback on the worker. Enable it on both sides of a
+comparison or leave it off for both.
 
 Run the matching client from another terminal. For TTS on vLLM-Omni,
 add `--vllm`. Use a different output directory for each configuration.
