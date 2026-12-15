@@ -230,6 +230,13 @@ for each request. A bit mask per CUDA stream identifies which slots
 can run. The three streams can have different batch sizes at the same
 instant.
 
+The [preparation worker](../src/models/qwen25_omni/batch.py) reserves
+free slots for new inputs. It packs images, pads variable-length audio
+and encodes the media on a separate CUDA stream. It waits for those
+writes on its own thread, then publishes the ready slots together.
+The scheduling loop can keep submitting live decoder steps throughout.
+Only the new prompts depend on their preparation.
+
 | Stage | What can run together |
 | --- | --- |
 | Thinker | Ready prompts share media encoding and prefill. Later decode steps can have different token positions. |
@@ -255,7 +262,7 @@ Padding uses private scratch rows.
 * `result(timeout=None)` returns timings from admission and the slot
   number. For each stage, `batches` reports `steps`, how many were
   `shared`, and the `peak` number of real rows. Measure queueing time
-  at the client.
+  and input preparation at the client.
 * [Delivery](../src/speech/delivery.hpp) runs on up to four CPU workers.
   The scheduler runs one callback at a time per request. A separate
   text writer consumes published IDs, so the Thinker can run ahead

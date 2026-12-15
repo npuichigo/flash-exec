@@ -1,6 +1,6 @@
 #pragma once
 #include "active.hpp"
-#include "plan.hpp"
+#include "arrivals.hpp"
 #include <exception>
 #include <memory>
 #include <vector>
@@ -13,20 +13,28 @@ namespace flash::speech {
 // cancellation and shutdown.
 template <class Service, class Inbox, class Planner>
 void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
-    using Work = decltype(service.admit(0));
+    using Work = decltype(service.admit(0, 0));
     std::vector<Work> active(slots);
     int live = 0;
-    Mask resume = 0;
-    bool admitting = true;
+    bool closed = false;
     try {
         for (;;) {
-            if (inbox.changed()) {
-                admitting = true;
-                for (int i = 0; i < slots; ++i)
-                    if (active[i] && service.cancelled(i)) {
-                        active[i]->cancel();
-                        resume |= bit(i);
-                    }
+            auto input = inbox.take();
+            Mask resume = 0;
+            closed |= input.closed;
+            for (Mask m = input.admit | input.cancel; m; m &= m - 1) {
+                int slot = std::countr_zero(m);
+                auto& job = active.at(slot);
+                if (input.admit & bit(slot)) {
+                    if (job) throw std::logic_error("speech slot already active");
+                    job = service.admit(slot, input.budgets[slot]);
+                    if (job->result.done) resume |= bit(slot);
+                    ++live;
+                }
+                if (job && (input.cancel & bit(slot))) {
+                    job->cancel();
+                    resume |= bit(slot);
+                }
             }
 
             resume |= inbox.resume();
@@ -38,24 +46,11 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
                 service.finish(i, *job);
                 job.reset();
                 --live;
-                admitting = true;
             }
 
-            if (admitting) {
-                for (int i = 0; i < slots; ++i) {
-                    if (active[i]) continue;
-                    active[i] = service.admit(i);
-                    if (!active[i]) break;
-                    if (active[i]->result.done) resume |= bit(i);
-                    ++live;
-                }
-                admitting = false;
-            }
-
-            if (!live && service.closed()) return;
+            if (!live && closed) return;
             plan.dispatch();
             service.dispatch();
-            if (resume) continue;
             inbox.wait(live == 0);
         }
     } catch (...) {

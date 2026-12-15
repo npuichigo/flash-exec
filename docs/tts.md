@@ -105,8 +105,12 @@ sf.write("alice.wav", np.concatenate(alice), 24000)
 sf.write("bob.wav", np.concatenate(bob), 24000)
 ```
 
-The [scheduler](../src/speech/serve.hpp) gives each request a slot and
-starts its own [sender graph](../src/models/qwen3_tts/pipeline.hpp).
+A [preparation worker](../src/speech/batching.py) reserves free slots
+and loads their inputs outside the scheduling loop. Native CUDA orders
+the small input copies on the Talker stream. PyTorch projects ready
+prompts together on a separate stream. Once inputs are ready, the
+[scheduler](../src/speech/serve.hpp) starts a
+[sender graph](../src/models/qwen3_tts/pipeline.hpp) per request.
 The [Talker and codec](../src/models/qwen3_tts/batch.cpp) choose
 ready rows independently from [one slot table](../src/speech/plan.hpp).
 The oldest row selects a compatible graph
@@ -125,7 +129,8 @@ if other requests are still speaking.
 * `result(timeout=None)` waits for one request. The returned `slot` is
   reusable. For each stage, `batches` reports the number of `steps`,
   the number `shared` with another request and the `peak` live row count.
-  Times start at admission. Measure queue time at the submitting client.
+  Times start at admission, after input preparation. Measure queueing
+  and preparation time at the submitting client.
 * `cancel()` requests stop. An in-flight row drains before `result()`
   raises `concurrent.futures.CancelledError`. Passing `speech_budget`
   to `submit` sets a per-request frame limit up to the captured `limit`.

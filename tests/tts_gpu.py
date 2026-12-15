@@ -38,14 +38,17 @@ def continuous(model):
         a = service.submit(long_text, first.append)
         assert audible.wait(30)
         try:
-            b = service.submit(text, lambda _: b.cancel(), voice="Vivian")
-            c = service.submit(text, disconnect)
-            d = service.submit(text, last.append, voice="Serena", seed=7)
-            queued = service.submit(text, print)
-            expect(BufferError, "queue is full", lambda: service.submit(text, print))
-            assert queued.cancel() and queued.done()
-            expect(CancelledError, "", queued.result)
-            short = service.submit(text, lambda _: None, speech_budget=3)
+            ready = service._service.changed
+            with ready:
+                b = service.submit(text, lambda _: b.cancel(), voice="Vivian")
+                c = service.submit(text, disconnect)
+                d = service.submit(text, last.append, voice="Serena", seed=7)
+                queued = service.submit(text, print)
+                expect(BufferError, "queue is full", lambda: service.submit(text, print))
+                assert queued.cancel() and queued.done()
+                expect(CancelledError, "", queued.result)
+                short = service.submit(text, lambda _: None, speech_budget=3)
+                assert ready.wait_for(lambda: c._published, timeout=8)
         finally:
             resume.set()
         expect(CancelledError, "", lambda: b.result(30))

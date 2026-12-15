@@ -301,6 +301,8 @@ arrival starts its own sender graph. A single worker reads
 [one slot table](src/speech/plan.hpp) and batches Thinker steps,
 Talker steps and diffusion windows independently on three CUDA streams.
 Two requests can share a GPU launch at different token positions.
+New prompts [encode their media on a separate stream](src/models/qwen25_omni/batch.py)
+while live requests keep decoding.
 If one listener disconnects, the other keeps their audio stream.
 
 **Where does the client callback run?** On an available CPU worker.

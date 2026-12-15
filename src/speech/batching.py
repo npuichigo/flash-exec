@@ -4,7 +4,7 @@ import ctypes as ct
 from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
-from threading import Lock, Thread, current_thread, local
+from threading import Condition, Thread, current_thread, local
 
 import numpy as np
 
@@ -27,7 +27,6 @@ class _Stats(ct.Structure):
     _fields_ = [(name, ct.c_int) for name in ("steps", "shared", "peak")]
 
 
-_Admit = ct.CFUNCTYPE(ct.c_int, ct.c_int)
 _Deliver = ct.CFUNCTYPE(ct.c_int, ct.c_int, ct.c_int, ct.POINTER(ct.c_float), ct.c_int)
 _Finish = ct.CFUNCTYPE(None, ct.c_int, ct.c_void_p, ct.POINTER(_Stats), ct.c_char_p)
 _Trace = ct.CFUNCTYPE(None, ct.c_int, ct.c_int, ct.POINTER(ct.c_int64), ct.c_int, ct.c_int)
@@ -35,8 +34,6 @@ _Trace = ct.CFUNCTYPE(None, ct.c_int, ct.c_int, ct.POINTER(ct.c_int64), ct.c_int
 
 class _Client(ct.Structure):
     _fields_ = [
-        ("admit", _Admit),
-        ("cancelled", _Admit),
         ("deliver", _Deliver),
         ("finish", _Finish),
         ("trace", _Trace),
@@ -47,9 +44,16 @@ def _library():
     lib = ct.CDLL(str(Path(__file__).with_name("_pipeline.so")))
     lib.speech_create.argtypes = []
     lib.speech_create.restype = ct.c_void_p
-    for f in (lib.speech_notify, lib.speech_destroy):
-        f.argtypes = [ct.c_void_p]
-        f.restype = None
+    lib.speech_publish.argtypes = [
+        ct.c_void_p,
+        ct.c_uint64,
+        ct.c_uint64,
+        ct.POINTER(ct.c_int),
+        ct.c_int,
+    ]
+    lib.speech_publish.restype = None
+    lib.speech_destroy.argtypes = [ct.c_void_p]
+    lib.speech_destroy.restype = None
     lib.speech_run.argtypes = [
         ct.c_void_p,
         ct.c_int,
@@ -83,6 +87,7 @@ class Request:
         self._audio = on_audio
         self._text = on_text
         self._future = Future()
+        self._published = 0
         self._stop = False
         self._error = None
 
@@ -112,7 +117,8 @@ class _Service:
         self.times = times
         self.options = options
         self.trace = trace
-        self.lock = Lock()
+        self.changed = Condition()
+        self.aborted = False
         self.waiting = deque()
         self.active = [None] * slots
         self.closing = False
@@ -126,7 +132,7 @@ class _Service:
         return current_thread() is self.thread or getattr(self._worker, "delivering", False)
 
     def start(self):
-        with self.lock:
+        with self.changed:
             if self.handle or self.closing:
                 raise RuntimeError("speech service has already been started")
             self.handle = self.lib.speech_create()
@@ -144,7 +150,7 @@ class _Service:
             raise TypeError("speech callbacks must be callable")
         if not isinstance(budget, int) or not 2 <= budget <= self.limit:
             raise ValueError(f"speech_budget must be an integer from 2 to {self.limit}")
-        with self.lock:
+        with self.changed:
             if self.closing or not self.handle:
                 raise RuntimeError(
                     "enter an open speech service before submitting"
@@ -156,84 +162,106 @@ class _Service:
                 raise BufferError("speech queue is full")
             request = Request(self, inputs, budget, on_audio, on_text)
             self.waiting.append(request)
-            self.lib.speech_notify(self.handle)
+            self.changed.notify()
             return request
 
     def cancel(self, request):
-        with self.lock:
+        with self.changed:
             if request.done() or request._stop:
                 return False
             request._stop = True
             if request in self.waiting:
                 self.waiting.remove(request)
                 request._future.cancel()
-            else:
-                self.lib.speech_notify(self.handle)
+            elif request._published:
+                self.lib.speech_publish(self.handle, 0, request._published, None, False)
+            # If preparation has started, publish its stop with admission.
+            self.changed.notify()
             return True
 
     def close(self, cancel):
         if self.in_callback():
             raise RuntimeError("cannot close a speech service inside its callback")
-        with self.lock:
+        with self.changed:
             self.closing = True
             if cancel:
                 while self.waiting:
                     self.waiting.popleft()._future.cancel()
+                stop = 0
                 for request in self.active:
                     if request is not None:
                         request._stop = True
-            if self.handle:
-                self.lib.speech_notify(self.handle)
+                        stop |= request._published
+                if stop:
+                    self.lib.speech_publish(self.handle, 0, stop, None, False)
+            self.changed.notify()
         if self.thread.ident is not None:
             self.thread.join()
         if self.failure:
             raise RuntimeError("speech service failed") from self.failure
 
-    def _admit(self, slot):
+    def _reserve(self):
+        # Reserve only free slots. Preparing their inputs can overlap
+        # replays of other rows without holding the admission lock.
+        with self.changed:
+            while not self.aborted:
+                if not self.waiting and self.closing:
+                    break
+                if self.waiting and None in self.active:
+                    group = []
+                    for slot, request in enumerate(self.active):
+                        if request is None and self.waiting:
+                            self.active[slot] = self.waiting.popleft()
+                            group.append((slot, self.active[slot]))
+                    return group
+                self.changed.wait()
+            return []
+
+    def _prepare(self, group):
         prepare_many = getattr(self.backend, "prepare_many", None)
-        while True:
-            with self.lock:
-                # A previous admission can prepare the ready prompts for
-                # several consecutive visits from the native scheduler.
-                if self.active[slot] is not None:
-                    return self.active[slot]._budget
-                if not self.waiting:
-                    return -1 if self.closing else 0
-                request = self.active[slot] = self.waiting.popleft()
-                group = [(slot, request)]
-                if prepare_many is not None:
-                    for i in range(slot + 1, self.slots):
-                        if not self.waiting:
-                            break
-                        if self.active[i] is None:
-                            self.active[i] = self.waiting.popleft()
-                            group.append((i, self.active[i]))
-            if len(group) > 1:
-                try:
-                    prepare_many([(i, r._inputs) for i, r in group])
-                except Exception:  # noqa: BLE001 - isolate malformed prompts below
-                    # Retry only the first prompt by itself. Keep arrival
-                    # order and the original admission bound on the rest.
-                    with self.lock:
-                        for i, r in reversed(group[1:]):
-                            self.active[i] = None
-                            if r._stop:
-                                r._future.cancel()
-                            else:
-                                self.waiting.appendleft(r)
-                else:
-                    for _, r in group:
-                        r._inputs = None
-                    return request._budget
+        if prepare_many is not None and len(group) > 1:
+            try:
+                prepare_many([(slot, r._inputs) for slot, r in group])
+                return group
+            except (ValueError, TypeError, IndexError):
+                pass  # Isolate malformed inputs by retrying each prompt.
+        prepared = []
+        for slot, request in group:
             try:
                 self.backend.prepare(*request._inputs, slot=slot)
-                request._inputs = None
-                return request._budget
-            except BaseException as exc:  # noqa: BLE001 - return to the submitting client
+                prepared.append((slot, request))
+            except (ValueError, TypeError, IndexError, OverflowError) as exc:
                 self._resolve(slot, error=exc)
+        return prepared
 
-    def _cancelled(self, slot):
-        return int(self.active[slot]._stop)
+    def _feed(self):
+        try:
+            budgets = (ct.c_int * self.slots)()
+            with self.backend.activate():
+                while group := self._reserve():
+                    prepared = self._prepare(group)
+                    with self.changed:
+                        if self.aborted:
+                            break
+                        ready = stop = 0
+                        for slot, request in prepared:
+                            request._inputs = None
+                            request._published = 1 << slot
+                            ready |= request._published
+                            budgets[slot] = request._budget
+                            if request._stop:
+                                stop |= request._published
+                        if ready:
+                            self.lib.speech_publish(self.handle, ready, stop, budgets, False)
+                            self.changed.notify_all()
+                    del prepared, group
+        except BaseException as exc:  # noqa: BLE001 - fail the service on a device error
+            with self.changed:
+                self.failure = exc
+                self.closing = True
+        finally:
+            with self.changed:
+                self.lib.speech_publish(self.handle, 0, 0, None, True)
 
     def _deliver(self, slot, token, ptr, count):
         request = self.active[slot]
@@ -253,9 +281,10 @@ class _Service:
             self._worker.delivering = False
 
     def _resolve(self, slot, result=None, error=None):
-        with self.lock:
+        with self.changed:
             request = self.active[slot]
             self.active[slot] = None
+            self.changed.notify()
             if request._stop:
                 request._future.cancel()
             elif error is not None:
@@ -291,17 +320,16 @@ class _Service:
             )
             self.trace(self.stages[stage], key, selected, lanes)
         except BaseException as exc:  # noqa: BLE001 - drain before re-raising
-            with self.lock:
+            with self.changed:
                 self.failure = exc
                 self.closing = True
                 self.trace = None
-                self.lib.speech_notify(self.handle)
+                self.changed.notify()
 
     def _drive(self):
+        feeder = Thread(target=self._feed, name="flash-prepare")
         try:
             client = _Client(
-                _Admit(self._admit),
-                _Admit(self._cancelled),
                 _Deliver(self._deliver),
                 _Finish(self._finish),
                 _Trace(self._trace) if self.trace else _Trace(),
@@ -309,6 +337,7 @@ class _Service:
             message = ct.create_string_buffer(1024)
             backend = self.backend
             with backend.activate():
+                feeder.start()
                 failed = self.lib.speech_run(
                     self.handle,
                     self.slots,
@@ -322,16 +351,23 @@ class _Service:
             if failed:
                 raise RuntimeError(message.value.decode(errors="replace"))
         except BaseException as exc:  # noqa: BLE001 - propagate to every live or pending request
-            with self.lock:
+            with self.changed:
                 self.failure = exc
                 self.closing = True
-                for request in (*self.active, *self.waiting):
-                    if request is not None:
-                        request._future.set_exception(exc)
-                self.waiting.clear()
-                self.active.clear()
+                self.aborted = True
+                self.changed.notify()
         finally:
-            with self.lock:
+            # Keep all borrowed pointers and the native inbox live while
+            # a preparation or CUDA submission is finishing on the feeder.
+            if feeder.ident is not None:
+                feeder.join()
+            with self.changed:
+                if self.failure:
+                    for request in (*self.active, *self.waiting):
+                        if request is not None:
+                            request._future.set_exception(self.failure)
+                    self.waiting.clear()
+                    self.active.clear()
                 self.lib.speech_destroy(self.handle)
                 self.handle = None
                 # Completed request handles can outlive an entire service.

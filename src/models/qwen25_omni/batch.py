@@ -38,6 +38,7 @@ class Graphs:
         self.device = model.thinker.device
         voice = model.speaker_map[speaker]
         self.captures = []
+        self.inputs = torch.cuda.Stream(device=self.device)
         self.streams = [torch.cuda.Stream(device=self.device) for _ in range(3)]
         self.streams[0].wait_stream(torch.cuda.current_stream(self.device))
         with torch.cuda.stream(self.streams[0]):
@@ -72,10 +73,10 @@ class Graphs:
 
     @torch.inference_mode()
     def prepare_many(self, group):
-        # Keep the caller's tensors alive through their last use. The
-        # first graph reads them on this same stream. The Talker waits
-        # for the Thinker's first feature before reading the new slot.
-        stream = self.streams[0]
+        # Publish a slot only after all writes to it are complete. This
+        # stream belongs to the preparation worker. Live decoders on the
+        # other streams need no dependencies on an incoming prompt.
+        stream = self.inputs
         with torch.cuda.stream(stream):
             prompts = []
             for _, (prompt, event) in group:
@@ -90,6 +91,7 @@ class Graphs:
             lengths = inputs.attention_mask.sum(-1)
             self.thinker.prepare(slots, lengths, positions, embeddings, text_only)
             self.talker.prepare(slots, positions)
+        stream.synchronize()
 
 
 class Batcher(batching.Batcher):
