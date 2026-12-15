@@ -6,6 +6,7 @@ start. The p95 delay for uninterrupted playback was **26 ms** for
 Flash Exec, **164 ms** for vLLM-Omni and **369 ms** for SGLang-Omni.
 
 [Tables, arrival times and transcripts](batches/README.md) · [Reproduce](#reproduce) · [Earlier runs at 1–32 clients](load.md)
+· [Longer runs with prompt mixing](sustained.md)
 
 <picture>
   <source media="(max-width: 640px)" srcset="../../docs/speech-batches-small.svg">

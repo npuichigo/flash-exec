@@ -208,6 +208,10 @@ arrivals versus extra time to first audio for some new requests.
 The matrix shapes change, so a fixed seed can produce different
 speech. Measure both modes with your arrival pattern.
 
+The [longer TTS runs](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/sustained.md)
+compare both policies at 32 and 64 clients. They also show what happens
+to the reported rates when you exclude audio that reaches the frame limit.
+
 In the optional `trace` callback, Talker keys `0`, `1` and `2` mean
 prefill, frame generation and a mixed step. For key `2` each route
 contains the slot, the frame number (zero for a new prompt) and the

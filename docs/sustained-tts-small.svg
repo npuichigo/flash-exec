@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="490" height="1162" viewBox="0 0 490 1162" role="img" aria-labelledby="title desc">
+<title id="title">Qwen3-TTS · 0.6B</title>
+<desc id="desc">Qwen3-TTS at 32 and 64 clients. Each row shows generated audio seconds per wall second, the p95 delay in milliseconds before gap-free playback and the number of complete HTTP responses. Longer throughput bars and shorter delay bars are better.</desc>
+<rect width="490" height="1162" rx="18" fill="#0b1c2a"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif">
+<text x="22" y="45" text-anchor="start" fill="#f1f8fc" font-size="29" font-weight="800">Qwen3-TTS · 0.6B</text>
+<text x="22" y="75" text-anchor="start" fill="#b1c8d7" font-size="19" font-weight="600">One H100  ·  3 × 768 requests per row</text>
+<text x="22" y="121" text-anchor="start" fill="#f1f8fc" font-size="23" font-weight="800">32 clients</text>
+<text x="468" y="121" text-anchor="end" fill="#b1c8d7" font-size="17" font-weight="600">Complete / 2,304</text>
+<text x="22" y="154" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Audio s/s ↑</text>
+<text x="253" y="154" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Gap-free p95 · ms ↓</text>
+<path d="M22 165H468" stroke="#30495c"/>
+<text x="22" y="195" text-anchor="start" fill="#62f1c5" font-size="19" font-weight="800">Flash Exec</text>
+<text x="165" y="195" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Mixed</text>
+<text x="468" y="195" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,296</text>
+<rect x="22" y="211" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="211" width="86.75" height="11" rx="4" fill="#62f1c5"/>
+<text x="224" y="223" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">433.7</text>
+<rect x="253" y="211" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="211" width="7.16" height="11" rx="4" fill="#62f1c5"/>
+<text x="468" y="223" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">21.6</text>
+<text x="22" y="263" text-anchor="start" fill="#62f1c5" font-size="19" font-weight="800">Flash Exec</text>
+<text x="165" y="263" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Separate</text>
+<text x="468" y="263" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,292</text>
+<rect x="22" y="279" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="279" width="81.08" height="11" rx="4" fill="#62f1c5"/>
+<text x="224" y="291" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">405.4</text>
+<rect x="253" y="279" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="279" width="6.00" height="11" rx="4" fill="#62f1c5"/>
+<text x="468" y="291" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">18.1</text>
+<text x="22" y="331" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">vLLM-Omni</text>
+<text x="165" y="331" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Fused</text>
+<text x="468" y="331" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="347" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="347" width="83.62" height="11" rx="4" fill="#83c5ff"/>
+<text x="224" y="359" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">418.1</text>
+<rect x="253" y="347" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="347" width="35.02" height="11" rx="4" fill="#83c5ff"/>
+<text x="468" y="359" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">105.8</text>
+<text x="22" y="399" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">vLLM-Omni</text>
+<text x="165" y="399" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">First audio</text>
+<text x="468" y="399" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="415" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="415" width="81.47" height="11" rx="4" fill="#83c5ff"/>
+<text x="224" y="427" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">407.4</text>
+<rect x="253" y="415" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="415" width="36.79" height="11" rx="4" fill="#83c5ff"/>
+<text x="468" y="427" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">111.1</text>
+<text x="22" y="467" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">vLLM-Omni</text>
+<text x="165" y="467" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Two stages + MPS</text>
+<text x="468" y="467" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="483" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="483" width="52.68" height="11" rx="4" fill="#83c5ff"/>
+<text x="224" y="495" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">263.4</text>
+<rect x="253" y="483" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="483" width="68.09" height="11" rx="4" fill="#83c5ff"/>
+<text x="468" y="495" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">205.6</text>
+<text x="22" y="535" text-anchor="start" fill="#ffd184" font-size="19" font-weight="800">SGLang-Omni</text>
+<text x="165" y="535" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">CuTeDSL</text>
+<text x="468" y="535" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="551" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="551" width="38.88" height="11" rx="4" fill="#ffd184"/>
+<text x="224" y="563" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">194.4</text>
+<rect x="253" y="551" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="551" width="15.50" height="11" rx="4" fill="#ffd184"/>
+<text x="468" y="563" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">46.8</text>
+<text x="22" y="596" text-anchor="start" fill="#f1f8fc" font-size="23" font-weight="800">64 clients</text>
+<text x="468" y="596" text-anchor="end" fill="#b1c8d7" font-size="17" font-weight="600">Complete / 2,304</text>
+<text x="22" y="629" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Audio s/s ↑</text>
+<text x="253" y="629" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Gap-free p95 · ms ↓</text>
+<path d="M22 640H468" stroke="#30495c"/>
+<text x="22" y="670" text-anchor="start" fill="#62f1c5" font-size="19" font-weight="800">Flash Exec</text>
+<text x="165" y="670" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Mixed</text>
+<text x="468" y="670" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,293</text>
+<rect x="22" y="686" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="686" width="134.77" height="11" rx="4" fill="#62f1c5"/>
+<text x="224" y="698" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">673.9</text>
+<rect x="253" y="686" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="686" width="9.23" height="11" rx="4" fill="#62f1c5"/>
+<text x="468" y="698" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">27.9</text>
+<text x="22" y="738" text-anchor="start" fill="#62f1c5" font-size="19" font-weight="800">Flash Exec</text>
+<text x="165" y="738" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Separate</text>
+<text x="468" y="738" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,294</text>
+<rect x="22" y="754" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="754" width="127.68" height="11" rx="4" fill="#62f1c5"/>
+<text x="224" y="766" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">638.4</text>
+<rect x="253" y="754" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="754" width="7.69" height="11" rx="4" fill="#62f1c5"/>
+<text x="468" y="766" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">23.2</text>
+<text x="22" y="806" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">vLLM-Omni</text>
+<text x="165" y="806" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Fused</text>
+<text x="468" y="806" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="822" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="822" width="123.00" height="11" rx="4" fill="#83c5ff"/>
+<text x="224" y="834" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">615.0</text>
+<rect x="253" y="822" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="822" width="59.83" height="11" rx="4" fill="#83c5ff"/>
+<text x="468" y="834" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">180.7</text>
+<text x="22" y="874" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">vLLM-Omni</text>
+<text x="165" y="874" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">First audio</text>
+<text x="468" y="874" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="890" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="890" width="124.14" height="11" rx="4" fill="#83c5ff"/>
+<text x="224" y="902" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">620.7</text>
+<rect x="253" y="890" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="890" width="70.85" height="11" rx="4" fill="#83c5ff"/>
+<text x="468" y="902" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">214.0</text>
+<text x="22" y="942" text-anchor="start" fill="#83c5ff" font-size="19" font-weight="800">vLLM-Omni</text>
+<text x="165" y="942" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Two stages + MPS</text>
+<text x="468" y="942" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="958" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="958" width="71.82" height="11" rx="4" fill="#83c5ff"/>
+<text x="224" y="970" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">359.1</text>
+<rect x="253" y="958" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="958" width="137.36" height="11" rx="4" fill="#83c5ff"/>
+<text x="468" y="970" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">414.8</text>
+<text x="22" y="1010" text-anchor="start" fill="#ffd184" font-size="19" font-weight="800">SGLang-Omni</text>
+<text x="165" y="1010" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">CuTeDSL</text>
+<text x="468" y="1010" text-anchor="end" fill="#f1f8fc" font-size="19" font-weight="600">2,304</text>
+<rect x="22" y="1026" width="140.00" height="11" rx="4" fill="#23394b"/>
+<rect x="22" y="1026" width="47.69" height="11" rx="4" fill="#ffd184"/>
+<text x="224" y="1038" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">238.5</text>
+<rect x="253" y="1026" width="149.00" height="11" rx="4" fill="#23394b"/>
+<rect x="253" y="1026" width="50.98" height="11" rx="4" fill="#ffd184"/>
+<text x="468" y="1038" text-anchor="end" fill="#f1f8fc" font-size="18" font-weight="600">154.0</text>
+<path d="M22 1065H468" stroke="#30495c"/>
+<text x="22" y="1094" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Rates and delays are medians of three runs.</text>
+<text x="22" y="1118" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Flash Exec reports frame limits as errors.</text>
+<text x="22" y="1142" text-anchor="start" fill="#b1c8d7" font-size="17" font-weight="600">Peers include full-length replies at the cap.</text>
+</g>
+</svg>

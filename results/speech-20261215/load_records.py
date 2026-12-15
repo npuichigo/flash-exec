@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import gzip
 import json
 import math
 import re
@@ -118,7 +119,7 @@ def verify_timing(r):
         raise ValueError(f"PCM clock mismatch at {r['id']}")
 
 
-def log_rows(source, omni, vllm, control):
+def log_rows(source, omni, vllm, control, *, seeded=False):
     with source.open() as file:
         for line in file:
             r = json.loads(line)
@@ -144,7 +145,7 @@ def log_rows(source, omni, vllm, control):
                     }
                     if vllm:
                         expected.update(stream_format="audio", non_streaming_mode=True)
-                    if control:
+                    if control or seeded:
                         expected["seed"] = 42 + r["index"] // 3
                     if r["request"] != expected:
                         raise ValueError(f"unexpected TTS sampling request at {r['id']}")
@@ -161,10 +162,12 @@ def write_csv(target, records):
         writer.writerows(records)
 
 
-def pack(source, target, omni, vllm, control=None, *, clients=None, attempts=None):
+def pack(
+    source, target, omni, vllm, control=None, *, clients=None, attempts=None, seeded=False
+):
     rows = []
     plan = {"control": bool(control), "clients": clients, "attempts": attempts}
-    for _, group in levels(log_rows(source, omni, vllm, control), omni, **plan):
+    for _, group in levels(log_rows(source, omni, vllm, control, seeded=seeded), omni, **plan):
         for r in group:
             out = {k: r.get(k, "") for k in FIELDS}
             for key, value in out.items():
@@ -179,8 +182,14 @@ def pack(source, target, omni, vllm, control=None, *, clients=None, attempts=Non
     return dict(levels(read_rows(target), omni, **plan))
 
 
+def open_csv(path):
+    if path.suffix == ".gz":
+        return gzip.open(path, "rt", encoding="utf-8", newline="")
+    return path.open(newline="")
+
+
 def read_rows(source):
-    with source.open(newline="") as file:
+    with open_csv(source) as file:
         for r in csv.DictReader(file):
             if tuple(r) != FIELDS:
                 raise ValueError(f"unexpected columns in {source}")
@@ -256,7 +265,7 @@ def pack_batches(log, groups, warmed, target, omni, *, configuration=None):
 
 
 def check_batches(path, groups, omni, slots, *, configuration=None):
-    with path.open() as file:
+    with open_csv(path) as file:
         rows = []
         for r in csv.DictReader(file):
             if configuration and any(r.pop(k) != str(v) for k, v in configuration.items()):
