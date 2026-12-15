@@ -137,6 +137,8 @@ int main(int argc, char** argv) try {
     if (const char* us = std::getenv("FLASH_POLL_US")) l.poll_us = number(us);
     if (const char* steps = std::getenv("FLASH_PREFILL_DELAY_STEPS"))
         l.prefill_delay_steps = number(steps);
+    if (const char* minimum = std::getenv("FLASH_PREFILL_DELAY_MIN_DECODE"))
+        l.prefill_delay_min_decode = number(minimum);
     l.validate();
     if (l.slots > 1024 || l.context > 40960 || l.rows > 16384)
         throw std::invalid_argument("invalid slots, context or token budget");

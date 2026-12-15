@@ -149,6 +149,7 @@ struct Config {
     unsigned seed = 0;
     int qwen35 = 0, draft_vocab = 0, graphs = 1, early_readback = 1, check_before_launch = 1;
     int prefill_delay_steps = 0;
+    int prefill_delay_min_decode = 0;
 };
 } // namespace
 
@@ -156,7 +157,9 @@ extern "C" void* flash_stream_open_config(const char* model, const Config* confi
                                           char* error, size_t bytes) noexcept {
     try {
         constexpr size_t original = offsetof(Config, prefill_delay_steps);
-        if (!model || !fd || !config || (size != original && size != sizeof(Config)))
+        constexpr size_t with_delay = offsetof(Config, prefill_delay_min_decode);
+        if (!model || !fd || !config ||
+            (size != original && size != with_delay && size != sizeof(Config)))
             throw std::invalid_argument("invalid stream configuration or library version");
         Config c{};
         std::memcpy(&c, config, size);
@@ -166,7 +169,8 @@ extern "C" void* flash_stream_open_config(const char* model, const Config* confi
                       c.depth,
                       {c.temperature, c.top_p, c.seed},
                       c.poll_us,
-                      c.prefill_delay_steps};
+                      c.prefill_delay_steps,
+                      c.prefill_delay_min_decode};
         limits.validate();
         if (c.slots > 1024 || c.context > 40960 || c.rows > 16384)
             throw std::invalid_argument("invalid stream limits");

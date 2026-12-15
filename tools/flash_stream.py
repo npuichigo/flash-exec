@@ -46,7 +46,8 @@ class _Config(ct.Structure):
                 ("depth", ct.c_int), ("poll_us", ct.c_int), ("temperature", ct.c_float),
                 ("top_p", ct.c_float), ("seed", ct.c_uint), ("qwen35", ct.c_int),
                 ("draft_vocab", ct.c_int), ("graphs", ct.c_int), ("early_readback", ct.c_int),
-                ("check_before_launch", ct.c_int), ("prefill_delay_steps", ct.c_int)]
+                ("check_before_launch", ct.c_int), ("prefill_delay_steps", ct.c_int),
+                ("prefill_delay_min_decode", ct.c_int)]
 
 
 def configure(path):
@@ -80,9 +81,15 @@ def configure(path):
 
 def _open(lib, path, config, status):
     if hasattr(lib, "flash_stream_open_config"):
-        # Keep the original size when comparing builds predating deferred prefill.
-        size = ct.sizeof(config) if config.prefill_delay_steps else _Config.prefill_delay_steps.offset
+        # Use the shortest ABI prefix that expresses the requested settings.
+        size = _Config.prefill_delay_steps.offset
+        if config.prefill_delay_steps:
+            size = _Config.prefill_delay_min_decode.offset
+        if config.prefill_delay_min_decode:
+            size = ct.sizeof(config)
         return lib.flash_stream_open_config(path, ct.byref(config), size, *status)
+    if config.prefill_delay_min_decode:
+        raise RuntimeError("rebuild the stream library to enable prefill_delay_min_decode")
     if config.prefill_delay_steps:
         raise RuntimeError("rebuild the stream library to enable prefill_delay_steps")
     # The previous shared libraries support active polling only.
@@ -107,11 +114,12 @@ class FlashStream:
     poll_us is an interruptible wait between unsuccessful native device polls.
     Zero keeps the worker active. The event loop always receives fd notifications.
     prefill_delay_steps lets new prompts wait for up to this many decode launches.
+    prefill_delay_min_decode skips this delay below the given decode batch size.
     """
 
     def __init__(self, library, weights, slots, context=2048, rows=4096, depth=2, *,
                  stream_interval=1, temperature=0., top_p=1., top_k=20, min_p=0., seed=0,
-                 qwen35=None, poll_us=0, prefill_delay_steps=0):
+                 qwen35=None, poll_us=0, prefill_delay_steps=0, prefill_delay_min_decode=0):
         self.session = None
         slots = _integer(slots, "slots", 1024)
         context = _integer(context, "context", 40960)
@@ -119,6 +127,7 @@ class FlashStream:
         depth = _integer(depth, "depth", 2)
         poll_us = _integer(poll_us, "poll_us")
         prefill_delay_steps = _integer(prefill_delay_steps, "prefill_delay_steps")
+        prefill_delay_min_decode = _integer(prefill_delay_min_decode, "prefill_delay_min_decode")
         seed = _integer(seed, "seed", 2**32 - 1)
         stream_interval = _integer(stream_interval, "stream interval", 40960)
         weights = os.fsencode(weights)
@@ -144,6 +153,7 @@ class FlashStream:
         self.buffer = (ct.c_int * 8192)()
         config = _Config(slots, context, rows, depth, poll_us, temperature, top_p, seed)
         config.prefill_delay_steps = prefill_delay_steps
+        config.prefill_delay_min_decode = prefill_delay_min_decode
         status = (ct.byref(fd), self.error, len(self.error))
         if qwen35 is not None:
             if not isinstance(qwen35, Qwen35):

@@ -139,7 +139,8 @@ void replay(Engine& engine, std::span<const Tokens> prompts, int cap, const Toke
                                       : "composed")
               << "\"";
     std::cout << ",\"poll_us\":" << limits.poll_us << ",\"depth\":" << limits.depth
-              << ",\"prefill_delay_steps\":" << limits.prefill_delay_steps;
+              << ",\"prefill_delay_steps\":" << limits.prefill_delay_steps
+              << ",\"prefill_delay_min_decode\":" << limits.prefill_delay_min_decode;
     if (sender_bytes)
         std::cout << ",\"cpu_seconds\":" << cpu_seconds << ",\"sender_bytes\":" << sender_bytes
                   << ",\"clients\":" << (schedule.clients ? schedule.clients : fixed_clients)
@@ -204,6 +205,9 @@ int main(int argc, char** argv) try {
         } else if (flag == "--prefill-delay-steps" && pos + 1 < argc) {
             limits.prefill_delay_steps = bench::integer(argv[pos + 1], 0);
             pos += 2;
+        } else if (flag == "--prefill-delay-min-decode" && pos + 1 < argc) {
+            limits.prefill_delay_min_decode = bench::integer(argv[pos + 1], 0);
+            pos += 2;
         } else if (flag == "--repeat" && pos + 1 < argc) {
             repeat = bench::integer(argv[pos + 1]);
             pos += 2;
@@ -238,7 +242,7 @@ int main(int argc, char** argv) try {
     if (q35) ++pos;
     if (argc - pos < 2 || argc - pos > (q35 ? 4 : 3)) {
         std::cerr << "usage: bench-replay [--limits SLOTS CONTEXT ROWS] [--clients N] [--depth 1|2] "
-                     "[--poll-us US] [--prefill-delay-steps N] "
+                     "[--poll-us US] [--prefill-delay-steps N] [--prefill-delay-min-decode N] "
                      "[--repeat N | --arrivals FILE | --callback-arrivals FILE | "
                      "--compare-arrivals FILE PAIRS | --compare-refill PAIRS] [--qwen35] "
                      "MODEL.fxq PROMPTS.ids [MAX_TOKENS [DRAFT_VOCAB]]\n";

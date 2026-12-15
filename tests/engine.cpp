@@ -182,6 +182,36 @@ void deferred_prefill() {
         }
     }
 
+    // The first two requests finish prefill together. Once the short
+    // request retires the next batch drops from two decode rows to one.
+    // The waiting prompt must start even with unused delay steps.
+    for (int minimum : {0, 1, 2, 3}) {
+        Split device;
+        Limits l{.slots = 3,
+                 .context = 16,
+                 .rows = 6,
+                 .depth = 1,
+                 .prefill_delay_steps = 3,
+                 .prefill_delay_min_decode = minimum};
+        {
+            Engine e(device, l, 100);
+            Task next(e, {{30}, 1});
+            Task a(e, {{10}, 6, -1, {}, [&](int token) {
+                           if (token == 11) next.start();
+                       }});
+            Task b(e, {{20}, 2});
+            {
+                Engine::Group group(e);
+                a.start();
+                b.start();
+            }
+            assert(a.get().size() == 6 && b.get().size() == 2);
+            assert(next.get() == Tokens({31}));
+        }
+        int waited = minimum <= 1 ? 3 : minimum == 2 ? 1 : 0;
+        assert(device.prompts.after == std::vector<int>({0, waited}));
+    }
+
     // A partial prompt resumes on the very next step. A later arrival
     // can still stop while its first prefill is deferred.
     Mock device;
@@ -224,6 +254,13 @@ void deferred_prefill() {
     assert(packed.trace[3].size() == 3);
     assert(packed.trace[4].size() == 2 && packed.trace[4].back().token == 30);
 
+    limits.prefill_delay_min_decode = -1;
+    try {
+        limits.validate();
+        assert(false);
+    } catch (const std::invalid_argument&) {
+    }
+    limits.prefill_delay_min_decode = 0;
     limits.prefill_delay_steps = -1;
     try {
         limits.validate();

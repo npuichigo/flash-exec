@@ -279,9 +279,11 @@ struct Engine::Worker {
             }
         }
         if (prefill && prefill->full()) return;
-        // A nonempty decode batch will launch on this turn. Count launches
-        // only, so a busy device or an idle engine cannot spend the budget.
+        // Count requests that will decode on this turn, excluding waiting
+        // prompts and leased slots that have already finished. Recheck on
+        // each turn so a shrinking batch ends a delay immediately.
         if (prefills && !partial && !f.rows.empty() &&
+            int(f.rows.size()) >= engine.limits_.prefill_delay_min_decode &&
             deferred_steps < engine.limits_.prefill_delay_steps) {
             ++deferred_steps;
             return;

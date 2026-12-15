@@ -226,24 +226,30 @@ done
 | `Limits::depth` | Two frames allow one step of lookahead. One waits for readback before the next step. The CLI reads `FLASH_DEPTH`. |
 | `Limits::poll_us` | Zero yields and retries on a device miss. A positive value enables an interruptible wait in microseconds. The CLI reads `FLASH_POLL_US`. |
 | `Limits::prefill_delay_steps` | How many decode batches may launch while new prompts accumulate. Zero starts prefill at the first opportunity. The CLI reads `FLASH_PREFILL_DELAY_STEPS`. |
+| `Limits::prefill_delay_min_decode` | Minimum number of requests decoding on the current step for a delay to apply. Zero allows any nonempty decode batch. The CLI reads `FLASH_PREFILL_DELAY_MIN_DECODE`. |
 | `Limits::sampling` | Zero temperature selects greedy decoding. On Hopper, Qwen3 also supports temperature, top-20 and top-p with a seed. Set `Request::random_stream` for independent streams. |
 
 For a backend with a separate prompt pass, grouping staggered arrivals
 can reduce the number of passes. Start with the default of zero when
-first-token latency matters. To try a two-step delay on Qwen3.5, use
+first-token latency matters. To allow up to four decode launches on
+Qwen3.5 only while at least 32 requests are decoding, use
 
 ```cpp
-flash::Limits limits{.slots = 64, .context = 1020, .rows = 8192, .prefill_delay_steps = 2};
+flash::Limits limits{.slots = 64, .context = 1020, .rows = 8192,
+                     .prefill_delay_steps = 4, .prefill_delay_min_decode = 32};
 auto engine = flash::qwen35::load("qwen35.fxq", limits);
 ```
 
 The [worker](../src/engine/engine.cpp) counts decode launches. A single
 MTP launch may return two tokens. Later arrivals share the remaining
-budget. An idle engine starts immediately, and a split prompt resumes
+budget. If the next batch drops to 31 decodes, the worker starts the
+waiting prompts on that step. It counts only requests with a decode
+row, excluding prompts and finished requests awaiting slot release.
+An idle engine starts immediately, and a split prompt resumes
 at the next opportunity. A request can still wait for a free slot, the
 prompt runner or space in the row budget. The setting gives no bound
-in milliseconds. The Python adapter accepts the same keyword,
-`prefill_delay_steps`.
+in milliseconds. The Python adapter accepts `prefill_delay_steps` and
+`prefill_delay_min_decode` as keyword arguments.
 
 Tune depth and the wait together. With two frames, device feedback lets
 the GPU keep working while the CPU waits for IDs. With one frame every

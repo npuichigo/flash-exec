@@ -97,7 +97,9 @@ def summarize(report):
         seconds = sum(r["seconds"] for r in group)
         tokens = sum(r["output_tokens"] for r in group)
         extra = dict(poll_us=report.get("poll_us", ""),
-                     prefill_delay_steps=report.get("prefill_delay_steps", ""), cpu_cores="")
+                     prefill_delay_steps=report.get("prefill_delay_steps", ""),
+                     prefill_delay_min_decode=report.get("prefill_delay_min_decode", ""),
+                     cpu_cores="")
         for key in clocks:
             if key != "ttft_p95_ms" and key in group[0]:
                 extra["mean_" + key] = mean(r[key] for r in group)
