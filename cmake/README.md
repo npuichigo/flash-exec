@@ -11,10 +11,11 @@ cmake --build build/cpu -j4
 ctest --test-dir build/cpu --output-on-failure
 ```
 
-The optional [Qwen2.5-Omni package](../docs/omni.md) builds with
-`-DFLASH_EXEC_BUILD_OMNI=ON`. It needs CUDA driver headers and the
-driver library. It can be built independently of the Qwen3 and Qwen3.5
-backends. Its Python dependencies are only needed at runtime.
+Build [Qwen2.5-Omni](../docs/omni.md) with `-DFLASH_EXEC_BUILD_OMNI=ON`
+or [Qwen3-TTS](../docs/tts.md) with `-DFLASH_EXEC_BUILD_TTS=ON`.
+Both optional packages use CUDA driver headers and the driver library.
+They build independently of the Qwen3 and Qwen3.5 text backends.
+Their Python dependencies are only needed at runtime.
 
 ## Getting stdexec
 

@@ -303,6 +303,23 @@ Over six warm runs per schedule, median first audio arrived at
 
 [See the timeline and replay the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
 
+### From text to streaming speech
+
+[Qwen3-TTS](docs/tts.md) takes the Thinker out of the pipeline.
+Each 80 ms frame needs 16 speech codes. The Talker publishes a frame
+only when all 16 are ready. To play the first frame while generating
+the rest, the [sender graph](src/models/qwen3_tts/pipeline.hpp) joins
+two coroutines.
+
+```cpp
+return ex::when_all(until_finished(ready_, speak()), play());
+```
+
+The audio coroutine can ask for one frame up front and four at a
+time after that. It flushes the short final chunk on EOS. Switching
+to `let_value` at the same boundary makes playback wait for the
+entire utterance, with the same model and CUDA Graphs.
+
 ### What happens when the speech budget runs out?
 
 Suppose the Talker hits its step limit just as Token2Wav starts a
