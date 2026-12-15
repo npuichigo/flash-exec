@@ -214,6 +214,7 @@ def main():
         type=Path,
         help="write width, active rows and total lanes to a new CSV file",
     )
+    o.add_argument("--dit-projection", choices=["fp32", "split-bf16"], default="fp32")
     t.add_argument("--backend", choices=["cuda", "torch"], required=True)
     for command, port in ((t, 19634), (o, 19635)):
         command.add_argument("--snapshot", type=Path, required=True)
@@ -250,7 +251,7 @@ def main():
         else:
             from qwen25_omni import CHECKPOINT, Model
 
-            server.model = Model(args.snapshot)
+            server.model = Model(args.snapshot, dit_projection=args.dit_projection)
             options = {"capacity": 256, "first_window": 48, "window": 96}
             if args.max_batch:
                 options["waveform_batch_budget"] = args.waveform_batch_budget

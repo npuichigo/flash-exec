@@ -113,6 +113,23 @@ so the renderer projects speech codes and speaker features once per
 window. Both terms use FP32. The change in summation order can cause
 small differences in the waveform.
 
+**Optional Tensor Core projections.** The CUDA 12.8 build shown below
+also supports `Model(dit_projection="split-bf16")` or the CLI option
+`--dit-projection split-bf16`. This works with both a single session
+and a continuous batcher. It requires compute capability 8.0 or newer
+and the PyTorch version in the setup above.
+
+The [projection code](../src/models/qwen25_omni/projection.py) checks
+that the six linear maps in each diffusion block have weights that
+round-trip through BF16 exactly. At load time it packs three copies of
+each matrix side by side. The [CUDA kernel](../src/models/qwen25_omni/projection.cu)
+rounds each FP32 activation to BF16, subtracts that value and repeats
+twice on the remaining error. One wide matrix multiply consumes all
+three parts and returns FP32. Bias, diffusion state and integration
+stay in FP32. The packed weights occupy 50% more space than those
+FP32 matrices. The change in arithmetic can affect the waveform.
+Use the default `fp32` for the original projections.
+
 **By default a window is interruptible.** Token2Wav runs nine diffusion
 steps per window. Repeatedly launching the same busy graph can hold
 the submitting thread inside the CUDA driver. The renderer awaits
@@ -429,7 +446,9 @@ For the conditional test use the `build/voice-loop` directory above
 in all three test commands.
 
 Both APIs use greedy BF16 text decoding, seeded speech sampling and
-FP32 Token2Wav. Changing the batch shape can change the sampled codes.
+FP32 Token2Wav by default. The CUDA test checks activation reconstruction,
+weight eligibility and a full spoken reply with the optional projections.
+Changing the batch shape can change the sampled codes.
 Windowing trades extra context work for earlier playback and can
 change the sound relative to whole-utterance synthesis. The replay
 timings start after prompt preparation and capture. They include

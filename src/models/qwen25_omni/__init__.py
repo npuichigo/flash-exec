@@ -5,6 +5,7 @@ import torch
 from transformers import Qwen2_5OmniForConditionalGeneration, Qwen2_5OmniProcessor
 
 from .batch import Batcher
+from .projection import PROJECTIONS, prepare_projections
 from .runtime import Session
 
 CHECKPOINT = "Qwen/Qwen2.5-Omni-3B"
@@ -19,7 +20,9 @@ SYSTEM = (
 class Model:
     """Load the pinned checkpoint or a local snapshot. Weights are shared by sessions."""
 
-    def __init__(self, path=None, device="cuda:0"):
+    def __init__(self, path=None, device="cuda:0", *, dit_projection="fp32"):
+        if dit_projection not in PROJECTIONS:
+            raise ValueError(f"unknown DiT projection {dit_projection!r}")
         if path is None:
             from huggingface_hub import snapshot_download
 
@@ -37,6 +40,9 @@ class Model:
             use_safetensors=True,
         ).eval()
         self.module.token2wav.float()
+        if dit_projection == "split-bf16":
+            with torch.cuda.device(self.device):
+                prepare_projections(self.module.token2wav.code2wav_dit_model)
 
     def prompt(self, text=None, *, image=None, audio=None):
         """Tokenize optional text, one RGB image and one mono 16 kHz audio array."""
