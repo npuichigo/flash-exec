@@ -122,9 +122,30 @@ For Omni, add `--waveform-batch-budget 384` to limit each waveform replay
 to 384 speech codes, including context and padded lanes. This can
 [bound the audio work](../../docs/omni.md#continuous-batching) independently
 of the number of requests decoding tokens.
+By default the first window covers 48 codes and later windows cover 96.
+Set `--first-window 24 --window 96` to test an earlier first delivery.
 Add `--wider-windows 192 288` to let the renderer process a longer
 prefix when the Talker has already produced it. The first delivery
-still uses the 48-code graph.
+still uses the first window. Every width must fit the replay budget.
+
+**Choose a diffusion graph.** Try the three [capture modes](../../docs/omni.md#put-an-entire-window-in-one-graph)
+with identical inputs and window sizes. The default `--diffusion step`
+returns control after each RK4 step. With `--diffusion conditional`,
+one CUDA graph loops while work remains and can observe a stop flag.
+It requires the CUDA 12.8 build. With `--diffusion window`, a single
+unrolled graph always finishes the window. All three modes support
+continuous batching. The server records the mode and both window
+widths with each completed response.
+
+```sh
+python benchmarks/speech/loopback.py omni --snapshot "$omni" --max-batch 16 \
+  --first-window 24 --window 96 --wider-windows 144 192 240 288 336 \
+  --waveform-batch-budget 384 --diffusion conditional
+```
+
+Measure both the time to first PCM and the earliest start without
+later gaps. A short first chunk can arrive sooner but cover less of
+the wait for the next one.
 
 With a CUDA 12.8 build, `--dit-projection split-bf16` selects the
 [optimized diffusion blocks](../../docs/omni.md). Add
