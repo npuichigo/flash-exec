@@ -16,7 +16,8 @@ def expect(error, fragment, fn):
 
 
 def main():
-    model = Model(sys.argv[1])
+    native = len(sys.argv) > 2 and sys.argv[2] == "cuda"
+    model = Model(sys.argv[1], backend="cuda" if native else "torch")
     text = "The capital of France is Paris."
     session = model.capture(capacity=64, limit=128)
 
@@ -59,6 +60,21 @@ def main():
     other = []
     session.run("Good morning. How are you?", other.append, voice="Vivian", seed=7)
     assert len(other) > 1 and np.isfinite(np.concatenate(other)).all()
+    if native:
+        # Cross the attention ring boundary. Reusing history must also work
+        # with a long first chunk, a short tail and another request.
+        sentence = "On Saturday morning we took the train to the coast. The sky was clear, the water was cold, and we walked along the beach until it was time for lunch."
+        a = model.capture(first=8, chunk=3)
+        b = model.capture(first=1, chunk=16)
+        for text in [sentence, "The capital of France is Paris."]:
+            chunks, other = [], []
+            a.run(text, chunks.append)
+            b.run(text, other.append)
+            assert len(chunks[0]) == 8 * 1920 and len(other[0]) == 1920
+            x, y = np.concatenate(chunks), np.concatenate(other)
+            assert len(x) == len(y)
+            assert np.corrcoef(x, y)[0, 1] > 0.98
+        assert "torch" not in sys.modules
     print("Qwen3-TTS streaming, EOS, limit, disconnect and session reuse passed")
 
 

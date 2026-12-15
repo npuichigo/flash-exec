@@ -1,3 +1,4 @@
+#include "pipeline.hpp"
 #include "graphs.hpp"
 #include "../../cuda/completion.hpp"
 #include <cstdio>
@@ -35,6 +36,8 @@ struct Codec {
     void launch(int, Segment s) {
         // The model is causal. Fill the unused right tail with the final
         // available code and return only the newly generated samples.
+        // A stateful codec carries context on device and takes new rows only.
+        s.begin = std::max(s.begin, s.first - graphs.front().history);
         auto it = std::find_if(graphs.begin(), graphs.end(),
                                [&](const Wave& g) { return g.width >= s.end - s.begin; });
         if (it == graphs.end()) throw std::invalid_argument("no codec graph fits the segment");
@@ -65,7 +68,8 @@ extern "C" int flash_tts(const Options* options, const Generator* model, const W
         options->validate();
         std::span<const Wave> windows(graphs, static_cast<size_t>(count));
         for (const auto& g : windows)
-            if (!g.stream || !g.graph || !g.range || !g.samples || g.width < 1 || g.width > 8000)
+            if (!g.stream || !g.graph || !g.range || !g.samples || g.width < 1 || g.width > 8000 ||
+                g.history < 0 || g.history > context || g.history != windows.front().history)
                 throw std::invalid_argument("invalid TTS audio graph");
         *times = {};
         cuda::Timer timer;

@@ -55,4 +55,14 @@ if(TARGET flash_tts)
     set_tests_properties(tts-checkpoint PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
                          ENVIRONMENT "PYTHONPATH=${PROJECT_BINARY_DIR}")
   endif()
+  if(FLASH_EXEC_BACKEND MATCHES "^(cuda|hopper)$")
+    set(FLASH_EXEC_TEST_TTS_CUDA "" CACHE PATH "Local CustomVoice snapshot for native CUDA tests")
+    if(FLASH_EXEC_TEST_TTS_CUDA)
+      find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+      add_test(NAME tts-native COMMAND "${Python3_EXECUTABLE}"
+               "${CMAKE_CURRENT_SOURCE_DIR}/tts_gpu.py" "${FLASH_EXEC_TEST_TTS_CUDA}" cuda)
+      set_tests_properties(tts-native PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE
+                           ENVIRONMENT "PYTHONPATH=${PROJECT_BINARY_DIR}")
+    endif()
+  endif()
 endif()
