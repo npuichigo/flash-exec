@@ -2,7 +2,7 @@
 
 A verified token can go to the client while the GPU prepares the next draft.
 A new request must wait until both the readback and the GPU state update
-finish. [VerificationWindow](../../../src/verification.hpp) represents that
+finish. [VerificationWindow](../../../src/engine/verification.hpp) represents that
 dependency with `when_all`. These measurements separate the cost of expressing
 the dependency from the cost of the work it controls.
 

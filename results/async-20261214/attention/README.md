@@ -5,8 +5,8 @@
 The same Qwen3 sender graph can use different BF16 attention kernels.
 The engine still owns admission, page leases and token delivery.
 FlashInfer prefill and FlashExec decode are the Hopper defaults.
-The [FA3 wrapper](../../../src/flash_attn.cu) reuses scheduler metadata across
-layers. The [XQA wrapper](../../../src/xqa.cu) addresses a 256-token page
+The [FA3 wrapper](../../../src/cuda/attention/flash_attn.cu) reuses scheduler metadata across
+layers. The [XQA wrapper](../../../src/cuda/attention/xqa.cu) addresses a 256-token page
 as two 128-token spans without copying KV.
 
 ## Build the optional providers

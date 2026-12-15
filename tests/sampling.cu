@@ -1,6 +1,6 @@
 // Exercise the real sampler, including ties across tiles, nucleus truncation,
 // graph replay, RNG keys, inactive slots and the readback frame offset.
-#include "sample.cuh"
+#include "cuda/sample.cuh"
 #include <algorithm>
 #include <cassert>
 #include <cmath>

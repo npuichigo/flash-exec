@@ -11,7 +11,7 @@ those branches run. These choices can be combined.
 
 Eight Qwen3-0.6B requests each have 64 input and 128 output tokens.
 One DiT-XL/2 image takes 25 DDIM steps and a VAE decode. The
-[paired runner](../../../src/paired.cpp) uses the engine scheduler and
+[paired runner](../../../src/workloads/paired.cpp) uses the engine scheduler and
 eight generation senders in every text case. The manual control drives
 image steps directly and waits for the text result. The composed case
 joins a step loop and the text group with `when_all`. The gated case
@@ -69,7 +69,7 @@ per cell.
   five image steps and matching text chunks into each joint replay.
 * **One graph** uses two parallel child graphs after prefill and a
   progress counter for host delivery. **Device loops** use two CUDA
-  WHILE nodes in one graph. See [the recording paths](../../../src/branches.cpp).
+  WHILE nodes in one graph. See [the recording paths](../../../src/workloads/branches.cpp).
   The loop test uses distinct green contexts because a prior attempt
   with ordinary streams faulted during instantiation on driver 615.71.09.
 
@@ -89,7 +89,7 @@ on the recorded paths and a host observation on the live paths.
 
 The fixed graphs use a known batch, ignore EOS and have no mid-run
 refill. The timing excludes model loading and graph recording. A
-changing set of requests can use the [live engine](../../../src/engine.cpp)
+changing set of requests can use the [live engine](../../../src/engine/engine.cpp)
 without recording a graph of the whole response. The two studies have
 different prefill settings and process layouts. Compare within a study.
 

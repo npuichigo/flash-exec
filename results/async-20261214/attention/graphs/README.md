@@ -3,7 +3,7 @@
 Yes, on these mixed Qwen3-0.6B batches. After writing the keys and
 values, two kernels can work on different rows. The prompt branch uses
 FlashInfer. The decode branch processes KV pages and merges the partial
-results. The output projection needs both. The [capture helper](../../../../src/capture.cuh)
+results. The output projection needs both. The [capture helper](../../../../src/cuda/capture.cuh)
 records those dependencies in one CUDA Graph on the existing stream.
 
 Each H100 trace contained **1,061 mixed graph launches**, or 29,708

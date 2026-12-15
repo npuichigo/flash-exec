@@ -1,4 +1,4 @@
-#include "capture.cuh"
+#include "cuda/capture.cuh"
 #include <algorithm>
 #include <array>
 #include <iostream>

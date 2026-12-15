@@ -12,7 +12,7 @@ GPU completion events participate in the same C++ expression.
 | `engine.generate(request)` | The complete answer is available to the caller. |
 | `stream.next()` | One token is ready, or the stream ended. |
 | `frames.step(id, batch)` | The selected token IDs are readable on the host. |
-| The [verification join](../src/verification.hpp) | IDs were published and the GPU finished updating speculative state. |
+| The [verification join](../src/engine/verification.hpp) | IDs were published and the GPU finished updating speculative state. |
 
 Those distinctions matter. A finished reply can still have GPU work
 outstanding. A submitted kernel can still be running.
@@ -33,7 +33,7 @@ access to this thread. Admission still depends on the queue, free slots,
 the row budget and KV capacity. A worker handle can submit follow-ups
 without retaining an engine after shutdown.
 
-When inputs are already available, [Engine::Group](../src/main.cpp)
+When inputs are already available, [Engine::Group](../src/adapters/cli.cpp)
 can keep admission closed while their operations start. Leave the group
 before waiting. For independent arrivals, the
 [online benchmark](../benchmarks/arrivals.hpp) composes a timer, a
@@ -83,7 +83,7 @@ GPU had already started the next graph or kernel in 45.8% of cases.
 With a 500 µs wait that rose to 99.0%. The median time between GPU
 steps stayed near 11 µs in both cases.
 
-If token n is EOS, [the worker](../src/engine.cpp) delivers it and
+If token n is EOS, [the worker](../src/engine/engine.cpp) delivers it and
 finishes the request. It discards any later IDs for that slot. A lease
 count keeps the slot and its KV pages unavailable to the next request
 until **all** frames that used them have retired. This also handles
@@ -92,10 +92,10 @@ leave a producer writing into freed request storage.
 
 ## Publish verified tokens while the next draft runs
 
-[Qwen3.5-0.8B](../src/qwen35/qwen35.cu) can verify one proposed token
+[Qwen3.5-0.8B](../src/models/qwen35/cuda.cu) can verify one proposed token
 per step. The target produces an accepted prefix and its length. The
 worker can send those IDs to clients while the GPU prepares subsequent
-state. In [VerificationWindow](../src/verification.hpp) the readback
+state. In [VerificationWindow](../src/engine/verification.hpp) the readback
 branch calls `publish` immediately. Its join with `updated.wait()`
 controls when the frame can release its leases.
 
@@ -126,15 +126,15 @@ The engine tracks cross-step lifetimes separately.
 **CUDA submission.** [DeviceOp](../include/flash/device_op.hpp) composes
 ordered enqueue calls on a stream. Eager execution and graph capture
 inline those calls. Replay reuses the captured CUDA work. The default
-backend [owns its streams and events](../src/cuda.cu). For contiguous
-Qwen3, [native nvexec](../src/nv_stream.cuh) can instead provide a stream
+backend [owns its streams and events](../src/models/qwen3/cuda.cu). For contiguous
+Qwen3, [native nvexec](../src/cuda/nv_stream.cuh) can instead provide a stream
 and launch device functions with `nvexec::launch`. It uses internal APIs
 from the pinned dependency. Both paths use stdexec for the request and
 readback boundaries. The host still polls CUDA events to observe
 completion.
 
 **Mixed batches.** A new prompt can join requests already decoding.
-With FlashInfer on Hopper, the [batch planner](../src/paged_backend.cuh)
+With FlashInfer on Hopper, the [batch planner](../src/models/qwen3/paged_backend.cuh)
 can give the dense layers a few extra rows to reuse a CUDA Graph. For
 example, 150 and 155 input rows both run at width 160. Attention uses
 the real spans. Padding has no KV address, and the sampling head still
@@ -150,7 +150,7 @@ both mixed and decode padding.
 
 **Independent attention branches.** Once the layer has written its keys
 and values, the two sets of rows can read them concurrently. During
-[stream capture](../src/capture.cuh) the FlashInfer path records both
+[stream capture](../src/cuda/capture.cuh) the FlashInfer path records both
 branches from that common producer. The output projection depends on
 both completions. CUDA can run them together. This uses the existing
 stream and adds no events, workers or host waits. With graphs disabled,
@@ -160,7 +160,7 @@ the same calls execute in stream order.
 **Application composition.** In [first-token](../examples/first_token.cpp),
 `let_value` starts a dependent generation at the first token and
 `when_all` joins it with collection of the remaining tokens. In
-[the paired workload](../src/paired.cpp), one connected sender combines
+[the paired workload](../src/workloads/paired.cpp), one connected sender combines
 eight requests with a repeated DiT image loop. Milestones can gate the
 image work on text progress. A separate experiment puts both fixed
 branches into one CUDA Graph. That path trades away mid-run admission

@@ -72,8 +72,8 @@ capacity, with no semantic score.
 We reran the mixed workload with four configurations of the same Flash
 Exec binary and fresh vLLM and SGLang processes. All four configurations
 use the same stdexec scheduler, graph settings and memory budget.
-[XQA](../../src/xqa.cu) changes paged decode attention and the
-[cuBLASLt search](../../src/gemm.cuh) tunes the matrix multiplications.
+[XQA](../../src/cuda/attention/xqa.cu) changes paged decode attention and the
+[cuBLASLt search](../../src/models/qwen3/gemm.cuh) tunes the matrix multiplications.
 Each process warmed up twice and measured three batches. The second
 series reversed the launch order.
 

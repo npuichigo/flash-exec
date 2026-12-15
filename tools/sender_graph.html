@@ -220,7 +220,7 @@ function select() {
   }
   for (let i=0; i<report.steps; ++i) element('span',$('steps'));
   text('code', [
-    '// Abridged from src/paired.cpp',
+    '// Abridged from src/workloads/paired.cpp',
     'auto text = ex::starts_on(engine.get_scheduler(),',
     '    ex::when_all(generation(I)...));',
     'auto image = ex::just()',

@@ -40,7 +40,7 @@ class Qwen35:
 
 
 class _Config(ct.Structure):
-    """Match Config in src/stream.cpp. Pass the size on every open."""
+    """Match Config in src/adapters/stream.cpp. Pass the size on every open."""
 
     _fields_ = [("slots", ct.c_int), ("context", ct.c_int), ("rows", ct.c_int),
                 ("depth", ct.c_int), ("poll_us", ct.c_int), ("temperature", ct.c_float),

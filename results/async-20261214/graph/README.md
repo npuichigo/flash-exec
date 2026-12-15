@@ -10,7 +10,7 @@ python3 tools/sender_graph.py results/async-20261214/graph/*.json -o sender-grap
 
 Choose **Paced**, select **8 × 512 tokens**, and drag the time control. At each gate the image branch waits until *all* eight requests have published enough tokens. Switch to **First token**. The first gate is unchanged, but the remaining waits are satisfied immediately. In these two individual traces the image completed at 864.97 and 452.55 ms respectively. The text branch still took about 864–866 ms.
 
-[Trial::run](../../../src/paired.cpp) connects the outer `when_all` to one receiver and starts the resulting operation once. The root contains the following expressions.
+[Trial::run](../../../src/workloads/paired.cpp) connects the outer `when_all` to one receiver and starts the resulting operation once. The root contains the following expressions.
 
 - `starts_on` starts an inner `when_all` on the engine worker. Each of its eight children is a generation followed by a continuation that stores the answer. On the gated paths, `finally` closes the token counter even on failure.
 - A reusable `repeat_n` drives image chunks on the CUDA context owner. In a gated iteration one `let_value` constructs the milestone sender, and a second constructs the CUDA event sender. Completion advances the step counter.

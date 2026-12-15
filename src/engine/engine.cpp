@@ -6,7 +6,7 @@
 #include <semaphore>
 #include <variant>
 #ifdef FLASH_EXEC_MANUAL_VERIFICATION
-#include "../benchmarks/manual_join.hpp"
+#include "manual_join.hpp"
 #endif
 
 namespace flash {

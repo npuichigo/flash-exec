@@ -143,5 +143,5 @@ For Hopper, `.kv_tokens = 131072` caps the paged cache at 512 pages of
 256 tokens each. Leave the field empty for an automatic budget or set it
 to zero for the full slot table. A positive budget must hold at least one
 complete context. The [provider tests](../tests/paged.py) cover page
-reuse and graph replay. See [the CLI mapping](../src/qwen_options.cpp)
+reuse and graph replay. See [the CLI mapping](../src/models/qwen3/options.cpp)
 for the matching `FLASH_*` variables. Boolean flags take `0` or `1`.
