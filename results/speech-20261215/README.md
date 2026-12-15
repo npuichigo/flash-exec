@@ -5,7 +5,8 @@ samples in **7.2 ms** with the codec running alongside the Talker.
 Making the codec wait for the full utterance took **229.4 ms**.
 All 30 pairs produced byte-identical audio. Both paths use stdexec.
 
-These are **single-request** tests. A [separate placement experiment](placement.md)
+These are **single-request** tests. For arrivals during active generation,
+see the [continuous batching study](load.md). A [separate placement experiment](placement.md)
 keeps the same CUDA Graphs and changes both the dependency and the
 number of replay streams. The codec can start early even on one stream.
 

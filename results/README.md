@@ -7,7 +7,8 @@ studies cover native scheduling and delivery of audio over HTTP.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
-| [How soon does speech arrive over HTTP?](speech-20261215/README.md) | Qwen3-TTS and Qwen2.5-Omni | Serial versus overlapped delivery, native CUDA versus PyTorch, vLLM-Omni and SGLang-Omni |
+| [How does speech scale with concurrent clients?](speech-20261215/load.md) | TTS with 1–32 clients and Omni with 1–16 | Completed requests, real batch sizes, throughput, first PCM and uninterrupted playback |
+| [How soon does speech arrive for one client?](speech-20261215/README.md) | Qwen3-TTS and Qwen2.5-Omni | Serial versus overlapped delivery, native CUDA versus PyTorch, vLLM-Omni and SGLang-Omni |
 | [Can one graph stop early?](omni-graphs-20261215/README.md) | Nine diffusion steps and a speech budget | Compute after cancellation, CPU time and delivery in three CUDA Graph layouts |
 | [When can playback begin?](omni-20261215/README.md) | Qwen2.5-Omni-3B with spoken, visual and text inputs | Time to first audio, playback gaps, text latency and cancellation |
 | [What does streaming cost on the CPU?](host-20261215/README.md) | Qwen3-0.6B, 64 clients, all three schedulers enabled | CPU µs per output token, correct answers/s and the effect of each overlap control |
