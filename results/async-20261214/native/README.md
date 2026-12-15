@@ -2,7 +2,7 @@
 
 Both paths use stdexec for admission, generation and readback. The difference
 is who submits CUDA work. The default Qwen3 runner owns a CUDA stream.
-The optional [NvStream](../../../src/nv_stream.cuh) obtains one from
+The optional [NvStream](../../../src/cuda/nv_stream.cuh) obtains one from
 NVIDIA's nvexec, schedules onto it and uses `nvexec::launch` for device
 functions. cuBLAS calls and graph launches enqueue work on the same stream.
 The stream receiver acknowledges submission. Both engines wait for a CUDA

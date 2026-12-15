@@ -1,12 +1,9 @@
 #pragma once
-#include <cuda_runtime_api.h>
+#include "check.cuh"
 #include <span>
-#include <stdexcept>
 
 namespace flash::capture {
-inline void check(cudaError_t status) {
-    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
-}
+using gpu::check;
 
 // CUDA owns this array until the next call on the stream. Copy any node
 // handles needed past that point. CUDA 13 adds an optional edge data argument.

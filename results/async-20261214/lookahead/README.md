@@ -13,7 +13,7 @@ flash::Limits limits{.slots = 128, .context = 2048, .rows = 8192,
                      .depth = 2, .poll_us = 500};
 ```
 
-The [worker](../../../src/engine.cpp#L343-L372) can queue the next
+The [worker](../../../src/engine/engine.cpp#L343-L372) can queue the next
 GPU step before it checks the previous readback. The GPU reads its own
 last sample. A second stream copies the IDs to the CPU. With only one
 frame the worker needs to observe completion before launching again.

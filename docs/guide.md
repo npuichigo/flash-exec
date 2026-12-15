@@ -176,7 +176,7 @@ compare CPU use, token gaps and throughput at 8 and 64 clients.
 
 For Qwen3 pass explicit [options](../include/flash/qwen_options.hpp)
 to `flash::qwen::load(checkpoint, limits, {})` for library defaults.
-Omitting the last argument reads [environment settings](../src/qwen_options.cpp).
+Omitting the last argument reads [environment settings](../src/models/qwen3/options.cpp).
 Qwen3.5 has its own [options](../include/flash/qwen35.hpp).
 
 * The Hopper backend uses FlashInfer prefill and paged decode. The KV

@@ -1,32 +1,20 @@
 #include "flash/qwen.hpp"
+#include "cuda/check.cuh"
 #ifdef FLASH_COMPOSE
 #include "flash/green.hpp"
-#include "sample.cuh"
+#include "cuda/sample.cuh"
 #include <cuda/atomic>
 #endif
 #ifdef FLASH_HOPPER
-#include "flash/paged.hpp"
-#include "capture.cuh"
+#include "cuda/attention/providers.cuh"
+#include "cuda/capture.cuh"
 #include <cublasLt.h>
 #include <cuda_runtime.h>
-namespace flash {
-#ifdef FLASH_XQA
-int xqa_group();
-cudaError_t xqa_decode(int, int, int, int, void*, void*, void*, void*, int*, int*, void*, cudaStream_t);
-#endif
-#ifdef FLASH_FA3
-cudaError_t fa3_attention(void*, void*, void*, void*, int, int, int, int, const PrefillPlan&, int*,
-                          float*, int*, bool, bool, cudaStream_t);
-#endif
-cudaError_t paged_prefill(void*, void*, void*, void*, int, int, int*, const PrefillPlan&, int*,
-                          cudaStream_t);
-} // namespace flash
 #endif
 #ifdef FLASH_NVEXEC
-#include "nv_stream.cuh"
+#include "cuda/nv_stream.cuh"
 #endif
 #include <cuda_bf16.h>
-#include <cublas_v2.h>
 #include <algorithm>
 #include <numeric>
 #include <cmath>
@@ -37,13 +25,7 @@ cudaError_t paged_prefill(void*, void*, void*, void*, int, int, int*, const Pref
 namespace flash::qwen {
 namespace {
 using B = __nv_bfloat16;
-
-void check(cudaError_t status) {
-    if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
-}
-void check(cublasStatus_t status) {
-    if (status != CUBLAS_STATUS_SUCCESS) throw std::runtime_error(cublasGetStatusString(status));
-}
+using gpu::check;
 
 __device__ float sum_warp(float x) {
     for (int d = 16; d; d >>= 1)

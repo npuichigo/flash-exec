@@ -143,7 +143,7 @@ The two changes together improved throughput by **13.9%** on 0.6B,
    small number of graph shapes. Dense work can pad to the next width.
    Attention sees the actual tokens. Page allocation and output
    selection still use the real rows.
-2. [Record two branches](../../src/capture.cuh) after a layer writes KV.
+2. [Record two branches](../../src/cuda/capture.cuh) after a layer writes KV.
    Prompt attention and the decode page reduction write disjoint rows.
    The projection waits for both. In a [node trace](../async-20261214/attention/graphs/README.md)
    this saved 5.63 µs per mixed layer.

@@ -1,6 +1,6 @@
 // Only this translation unit needs FlashInfer and sm_90a. No Python or
 // libtorch in the hot path, including CUDA graph capture and replay.
-#include "flash/paged.hpp"
+#include "providers.cuh"
 #include <flashinfer/attention/hopper/default_params.cuh>
 #include <flashinfer/attention/hopper/prefill_sm90.cuh>
 #include <flashinfer/attention/hopper/variants.cuh>

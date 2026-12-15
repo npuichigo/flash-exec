@@ -1,0 +1,53 @@
+# Adding a model
+
+The engine schedules **batches of token IDs**. A model decides how to
+compute the next IDs. Both sides meet at [`flash::Runner`](../include/flash/batch.hpp).
+For a small working implementation, read [CountUp](../examples/count_up.hpp)
+and the [first-token example](../examples/first_token.cpp) together.
+
+| Directory | Responsibility |
+| --- | --- |
+| [engine/](engine/) | Admission, batching, token streams, cancellation and frame lifetimes |
+| [models/](models/) | Checkpoint layout, model forward, cache state and backend implementations for each family |
+| [cuda/](cuda/) | CUDA status checks, stream and graph helpers, sampling and [attention providers](cuda/attention/providers.cuh) |
+| [adapters/](adapters/) | Token-ID CLI, Linux streaming adapter and borrowed CUDA graphs |
+| [workloads/](workloads/) | Applications that run text generation alongside image denoising |
+
+## Implement a batch first
+
+Create a directory under `src/models/` for the new model. Keep its
+weight loading, shape checks and state there. Start with the three
+required methods on `Runner`.
+
+1. **`launch(frame, batch)`** consumes the rows in order. Each row
+   names a request slot, a position and an input ID. For
+   `Row::previous`, use the last ID sampled for that slot. The next
+   launch can arrive before the host has polled the first one.
+2. **`poll(frame)`** returns `std::nullopt` while work is pending.
+   Once ready, return one ID per index in `batch.select`, in selection
+   order. A prompt chunk can have zero selections. An empty span
+   completes that frame. Keep the output valid until the frame index
+   is reused.
+3. **`drain()`** waits for outstanding work during shutdown or failure.
+   This method is `noexcept`. The engine can release borrowed input
+   storage once the work finishes.
+
+The [CPU reference](models/qwen3/cpu.cpp) and [CUDA implementation](models/qwen3/cuda.cu)
+show the same interface with different execution strategies. The engine
+turns each launch and poll into a [frame sender](../include/flash/frames.hpp).
+Clients keep using `generate()` and `stream()` when the model changes.
+
+## Add capabilities as needed
+
+* A paged cache can use `reserve` and `release` to manage a slot’s
+  pages. Failed reservations leave the slot available. The engine
+  releases an admitted slot after its final frame retires.
+* A separate prompt lane can implement `prompt_runner()`. The parent
+  owns admission and the two lanes share slot state.
+* A speculative model can provide [`Verification`](../include/flash/batch.hpp)
+  to publish accepted prefixes before its device state update completes.
+  See [Qwen3.5](models/qwen35/cuda.cu) and the [verification join](engine/verification.hpp).
+
+Check a known prompt end to end. Then exercise overlapping frames, a
+split prompt, early stopping and slot reuse. The [engine tests](../tests/engine.cpp)
+and [streaming consumer](../tests/consumer/main.cpp) show these cases.

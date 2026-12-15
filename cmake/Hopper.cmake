@@ -14,13 +14,13 @@ function(flash_add_provider target)
   target_sources(flash_qwen PRIVATE $<TARGET_OBJECTS:${target}>)
 endfunction()
 
-flash_add_provider(flash_hopper_kernels src/hopper.cu)
+flash_add_provider(flash_hopper_kernels src/cuda/attention/flashinfer.cu)
 # The wheel's CCCL headers must precede those in the CUDA toolkit.
 foreach(path IN ITEMS cccl/libcudacxx/include cccl/cub cccl/thrust include cutlass/include
                       cutlass/tools/util/include spdlog/include)
   target_include_directories(flash_hopper_kernels PRIVATE "${FLASH_EXEC_FLASHINFER_ROOT}/${path}")
 endforeach()
-target_sources(flash_qwen PRIVATE src/sample.cu)
+target_sources(flash_qwen PRIVATE src/cuda/sample.cu)
 target_compile_definitions(flash_qwen PRIVATE FLASH_HOPPER FLASH_COMPOSE)
 target_link_libraries(flash_qwen PRIVATE CUDA::cuda_driver)
 
@@ -39,7 +39,7 @@ if(FLASH_EXEC_FLASH_ATTENTION_ROOT)
       message(FATAL_ERROR "Missing ${path} in FLASH_EXEC_FLASH_ATTENTION_ROOT. Initialize csrc/cutlass.")
     endif()
   endforeach()
-  flash_add_provider(flash_fa3_kernels src/flash_attn.cu "${flash_fa3}/hopper/flash_prepare_scheduler.cu")
+  flash_add_provider(flash_fa3_kernels src/cuda/attention/flash_attn.cu "${flash_fa3}/hopper/flash_prepare_scheduler.cu")
   target_include_directories(flash_fa3_kernels PRIVATE "${flash_fa3}/hopper" "${flash_fa3}/csrc/cutlass/include")
   target_compile_definitions(flash_qwen PRIVATE FLASH_FA3)
 endif()
@@ -52,7 +52,7 @@ if(FLASH_EXEC_XQA_GROUP)
   if(NOT EXISTS "${flash_xqa}/mha.cu" OR NOT EXISTS "${flash_xqa}/mha.h")
     message(FATAL_ERROR "FLASH_EXEC_XQA_GROUP requires a FlashInfer wheel with csrc/xqa sources.")
   endif()
-  flash_add_provider(flash_xqa_kernels src/xqa.cu "${flash_xqa}/mha.cu")
+  flash_add_provider(flash_xqa_kernels src/cuda/attention/xqa.cu "${flash_xqa}/mha.cu")
   target_include_directories(flash_xqa_kernels PRIVATE "${flash_xqa}" "${FLASH_EXEC_FLASHINFER_ROOT}/include")
   target_compile_definitions(flash_xqa_kernels PRIVATE
     NDEBUG=1 BEAM_WIDTH=1 USE_INPUT_KV=0 USE_CUSTOM_BARRIER=1 TOKENS_PER_PAGE=128 HEAD_ELEMS=128

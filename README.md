@@ -143,7 +143,7 @@ void value() noexcept override {
 }
 ```
 
-`start()` puts a pointer to that object in the [request queue](src/engine.cpp#L443-L465).
+`start()` puts a pointer to that object in the [request queue](src/engine/engine.cpp#L443-L465).
 When generation finishes, the worker delivers the tokens directly
 to the receiver. Failures use `set_error` and cooperative cancellation
 uses `set_stopped`. No separate promise or waiting thread is needed
@@ -154,7 +154,7 @@ for each request.
 * **Where code runs.** Starting `ex::schedule(engine.get_scheduler())`
   posts a continuation to the engine’s progress thread. Keep it short.
   Use `continues_on` to move expensive work to another scheduler.
-* **Which requests run together.** The [batch planner](src/engine.cpp#L222-L307)
+* **Which requests run together.** The [batch planner](src/engine/engine.cpp#L222-L307)
   admits requests as slots and KV pages become free, then packs
   decode rows and prompt chunks into a batch.
 
@@ -189,16 +189,16 @@ This time we use `then`. Its callback, `retire`, consumes ready IDs
 synchronously.
 
 **The overlap comes from starting two operations before checking the
-first.** The [worker](src/engine.cpp#L343-L372) keeps two reusable frame
+first.** The [worker](src/engine/engine.cpp#L343-L372) keeps two reusable frame
 slots. Each submission constructs an operation in its slot and calls
 `ex::start`.
 
 1. **Compute.** The GPU keeps token *n* in device memory, so the next
    step can use it immediately.
-2. **Readback.** A [copy stream](src/cuda.cu#L862-L876) transfers the
+2. **Readback.** A [copy stream](src/models/qwen3/cuda.cu#L844-L858) transfers the
    same ID to pinned host memory. The worker polls a CUDA event. When
    it is ready, the sender completes and `then` runs `retire`.
-3. **Delivery.** The [engine](src/engine.cpp#L172-L220) appends the ID,
+3. **Delivery.** The [engine](src/engine/engine.cpp#L172-L220) appends the ID,
    calls the streaming callback and checks for a stop. If *n* ends the
    reply, the worker discards the extra result. It holds the request
    slot and KV pages until the GPU has finished using them.
@@ -222,7 +222,7 @@ auto join(auto publish) {
 }
 ```
 
-In the [verification window](src/verification.hpp#L7-L64), `publish`
+In the [verification window](src/engine/verification.hpp#L7-L64), `publish`
 is a readback sender with a `then` that sends verified tokens to the
 client. `updated.wait()` completes when the GPU state is ready.
 Moving delivery after `when_all` would make the client wait for the
@@ -235,9 +235,9 @@ state update too.
   <img src="docs/first-token.svg" alt="The first token from each of eight Qwen3 requests lets DiT start denoising. Text keeps streaming. One join waits for both branches.">
 </picture>
 
-The opening example starts B on one token. In [the paired workload](src/paired.cpp#L165-L200),
+The opening example starts B on one token. In [the paired workload](src/workloads/paired.cpp#L165-L200),
 the trigger is the first token from **each of eight Qwen3 requests**.
-The [image branch](src/paired.cpp#L120-L135) uses `let_value` to start
+The [image branch](src/workloads/paired.cpp#L120-L135) uses `let_value` to start
 denoising when that condition holds. Text keeps streaming. One outer
 `when_all` joins the eight replies and the image.
 [Replay that sender graph](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/graph).
@@ -248,6 +248,7 @@ Flash Exec accepts token IDs in process on one device. **Qwen3 and
 Qwen3.5 are the first model families.** Both implement the same
 [`Runner` interface](include/flash/batch.hpp) and share the engine’s
 batch planner, streaming API and cancellation logic.
+[Add a model](src/README.md) by implementing `launch`, `poll` and `drain`.
 
 * **Qwen3** supports paged KV, CUDA Graphs, FlashInfer, FlashAttention 3
   and XQA on Hopper.

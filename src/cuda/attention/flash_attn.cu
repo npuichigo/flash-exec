@@ -1,6 +1,6 @@
 // Direct FlashAttention-3 integration, isolated from both PyTorch and
 // FlashInfer. Compile one causal BF16 head-128 Hopper specialization.
-#include "flash/paged.hpp"
+#include "providers.cuh"
 #include <cuda_runtime.h>
 #include <stdexcept>
 #include "cuda_check.h"

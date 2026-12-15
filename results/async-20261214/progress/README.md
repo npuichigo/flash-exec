@@ -4,7 +4,7 @@ For the updated Qwen3 build, see the [lookahead comparison](../lookahead/README.
 It varies the number of frames and tests longer waits. This earlier
 comparison also covers multi-token prediction.
 
-The [engine worker](../../../src/engine.cpp) sleeps when idle. With
+The [engine worker](../../../src/engine/engine.cpp) sleeps when idle. With
 device work outstanding, it normally checks for completions and yields
 between misses. Giving that thread a **50 µs interruptible wait** after
 a miss reduced average CPU use by **71–88%** on one H100. Correct

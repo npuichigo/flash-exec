@@ -2,7 +2,7 @@
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
 #include <math_constants.h>
-#include <cublas_v2.h>
+#include "cuda/check.cuh"
 #include "flash/qwen35.hpp"
 #include <cmath>
 #include <cstdint>
@@ -11,6 +11,7 @@
 
 namespace flash::qwen35 {
 using B = __nv_bfloat16;
+using gpu::check;
 static constexpr int hidden = 1024, inner = 3584, vocab = vocabulary_size, layers = 24;
 static constexpr int heads = 8, kvheads = 2, dim = 256, rotary = 64;
 static constexpr int d = 128, groups = 16, values = groups * d, channels = 3 * values;
@@ -19,12 +20,6 @@ static constexpr int gd_width = 4 * values + 2 * groups,
 static constexpr int gd_layers = 18, full_layers = 6;
 static constexpr int verify_width = 2;
 constexpr float eps = 1e-6f;
-inline void check(cudaError_t s) {
-    if (s != cudaSuccess) throw std::runtime_error(cudaGetErrorString(s));
-}
-inline void check(cublasStatus_t s) {
-    if (s != CUBLAS_STATUS_SUCCESS) throw std::runtime_error(cublasGetStatusString(s));
-}
 
 struct Layer {
     const B* input;

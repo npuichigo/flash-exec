@@ -2,6 +2,7 @@
 // The same 256-token HND storage is addressed as two 128-token spans.
 // Each virtual page ID includes the physical page and its half, so the
 // KV cache does not need a transpose, a copy or a second allocation.
+#include "providers.cuh"
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 #include <cuda_fp8.h>
