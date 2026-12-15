@@ -1,10 +1,10 @@
 # Measure speech at the client
 
-Time one warm request at a time on a persistent HTTP/1.1 connection.
-The [client](client.py) runs against an existing server. The optional
-[loopback adapter](loopback.py) exposes one Flash Exec session for this
-comparison. It accepts only the benchmark workloads, binds to
-`127.0.0.1` and handles one connection at a time.
+Time [one request at a time](client.py) or [staggered concurrent
+clients](continuous.py) on persistent HTTP/1.1 connections. Both clients
+work with an existing server. The optional [loopback adapter](loopback.py)
+exposes one Flash Exec session or a shared batcher for these fixed
+workloads. It binds to `127.0.0.1` for local benchmarking only.
 
 ## Qwen3-TTS
 
@@ -63,6 +63,56 @@ The [request builder](workloads.py) sends a text question about Paris
 and a spoken question about red and blue squares. The client warms up
 with Paris and blue, then repeats all three cases six times. It records
 text and audio from the same streamed response.
+
+## Continuous arrivals
+
+Launch one adapter at a time. Set `--max-batch` to reserve that many
+live request slots. Each connection submits individual prompts to the
+same service. The C++ scheduler chooses compatible rows separately on
+each stream. Eight slots can serve sixteen concurrent clients. At most
+eight requests occupy slots, with the rest waiting for admission. The
+adapter uses blocking sockets on CPU workers, so use a local client
+that reads continuously. The serial scheduling control requires a
+dedicated session without `--max-batch`.
+
+```sh
+python benchmarks/speech/loopback.py tts --snapshot "$tts" --backend cuda --max-batch 8
+python benchmarks/speech/loopback.py omni --snapshot "$omni" --max-batch 4
+```
+
+Run the matching client from another terminal. For TTS on vLLM-Omni,
+add `--vllm`. Use a different output directory for each configuration.
+
+```sh
+python benchmarks/speech/continuous.py tts --port 19634 --clients 1 4 8 16 \
+  --output build/speech/load-tts
+python benchmarks/speech/continuous.py omni --port 19635 --clients 1 2 4 8 \
+  --question "$question" --output build/speech/load-omni
+```
+
+Each client has one outstanding request. The first requests start
+`--stagger-ms` apart (5 ms for TTS, 30 ms for Omni). Whichever client
+finishes takes the next prompt immediately. Each level warms all three
+prompts and runs at least one warmup per client. It then measures
+`3 × --repeat` requests in total (48 for TTS, 24 for Omni by default).
+Every level uses the same prompt mix and TTS seeds. The client checks
+the expected city or color in each Omni response and saves WAVs and
+timings for the [same transcript check](#verify-the-output).
+
+The client prints one JSON summary per level with medians and
+nearest-rank p95s. Throughput uses the interval from the first timed
+POST to the last response end. It includes startup stagger, server
+queueing, client work between requests and the final drain. Connections
+are opened before the first POST and WAVs are written after the drain.
+The `start_ms` field in each record is relative to the common start
+of that level.
+
+The client stops on a failed warmup. During measurement it records
+failed requests once, closes the affected connection and continues
+with the next prompt. Only successful replies count toward latency
+percentiles, completions and audio seconds. All attempts count toward
+elapsed time. A failed request has an `error` field and no WAV. The
+client exits with a nonzero status if any measured request failed.
 
 ## Understand the clocks
 

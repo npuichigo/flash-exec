@@ -1,16 +1,21 @@
-"""Benchmark adapter for one local session. Only accepts the two fixed workloads."""
+"""Serve the two fixed workloads on a dedicated session or a shared batcher."""
 
 import argparse
 import base64
 import io
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
 from metrics import RATE
 
 from workloads import SYSTEM
+
+
+class ConcurrentServer(ThreadingHTTPServer):
+    request_queue_size = 128
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -44,6 +49,10 @@ class Handler(BaseHTTPRequestHandler):
             stats = self.generate(body)
             self.wfile.write(b"0\r\n\r\n")
             print(json.dumps(stats), flush=True)
+        except BufferError:
+            self.close_connection = True
+            if not self.started:
+                self.send_error(503, "speech admission full")
         except (KeyError, ValueError, TypeError, RuntimeError, OSError) as exc:
             self.close_connection = True
             self.log_error("%s", exc)
@@ -81,14 +90,15 @@ class Speech(Handler):
             or body["max_new_tokens"] != 256
         ):
             raise ValueError("expected the streaming CustomVoice workload")
-        timing = self.server.session.run(
-            body["input"],
-            self.send,
-            voice=body["voice"],
-            language=body["language"],
-            seed=body["seed"],
-            overlap=mode == "overlap",
-        )
+        options = {"voice": body["voice"], "language": body["language"], "seed": body["seed"]}
+        if self.server.service is not None:
+            if mode != "overlap":
+                raise ValueError("serial playback needs a dedicated session")
+            timing = self.server.service.submit(body["input"], self.send, **options).result()
+        else:
+            timing = self.server.session.run(
+                body["input"], self.send, **options, overlap=mode == "overlap"
+            )
         return {"schedule": mode, **timing}
 
 
@@ -130,6 +140,8 @@ class Omni(Handler):
     route = "/v1/chat/completions"
 
     def dispatch(self, modality, content):
+        if not self.started:
+            self.begin("text/event-stream")
         obj = {"modality": modality, "choices": [{"delta": {"content": content}}]}
         self.write_chunk(b"data: " + json.dumps(obj).encode() + b"\n\n")
 
@@ -142,12 +154,17 @@ class Omni(Handler):
 
     def generate(self, body):
         model = self.server.model
-        session = self.server.session
-        session.prepare(prepare(model, body))
-        self.begin("text/event-stream")
-        timing = session.run(
-            lambda token: self.dispatch("text", model.decode([token])), self.send
-        )
+        inputs = prepare(model, body)
+
+        def token(value):
+            self.dispatch("text", model.decode([value]))
+
+        if self.server.service is None:
+            self.server.session.prepare(inputs)
+            self.begin("text/event-stream")
+            timing = self.server.session.run(token, self.send)
+        else:
+            timing = self.server.service.submit(inputs, token, self.send).result()
         self.write_chunk(b"data: [DONE]\n\n")
         return timing
 
@@ -161,23 +178,36 @@ def main():
     for command, port in ((t, 19634), (o, 19635)):
         command.add_argument("--snapshot", type=Path, required=True)
         command.add_argument("--port", type=int, default=port)
+        command.add_argument(
+            "--max-batch", type=int, help="enable continuous batching with N slots"
+        )
     args = parser.parse_args()
+    if args.max_batch is not None and not 1 <= args.max_batch <= 64:
+        parser.error("--max-batch must be between 1 and 64")
 
-    with HTTPServer(
-        ("127.0.0.1", args.port), Speech if args.model == "tts" else Omni
-    ) as server:
+    server_type = ConcurrentServer if args.max_batch else HTTPServer
+    with ExitStack() as stack:
+        server = stack.enter_context(
+            server_type(("127.0.0.1", args.port), Speech if args.model == "tts" else Omni)
+        )
         if args.model == "tts":
             from qwen3_tts import CHECKPOINT, Model
 
             server.model = Model(args.snapshot, backend=args.backend)
-            server.session = server.model.capture(capacity=96, limit=256, first=1, chunk=4)
+            options = {"capacity": 96, "limit": 256, "first": 1, "chunk": 4}
         else:
             from qwen25_omni import CHECKPOINT, Model
 
             server.model = Model(args.snapshot)
-            server.session = server.model.capture(
-                server.model.prompt("Hello"), capacity=256, first_window=48, window=96
+            options = {"capacity": 256, "first_window": 48, "window": 96}
+        server.service = None
+        if args.max_batch:
+            server.service = stack.enter_context(
+                server.model.batcher(args.max_batch, **options)
             )
+        else:
+            initial = () if args.model == "tts" else (server.model.prompt("Hello"),)
+            server.session = server.model.capture(*initial, **options)
         server.checkpoint = CHECKPOINT
         print(f"Ready on loopback port {args.port}", flush=True)
         try:

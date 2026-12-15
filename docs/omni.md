@@ -228,7 +228,8 @@ One [C++ worker](../src/speech/serve.hpp) drives all of them. A
 [single slot table](../src/speech/plan.hpp) records the next operation
 for each request. A bit mask per CUDA stream identifies which slots
 can run. The three streams can have different batch sizes at the same
-instant.
+instant. The [TTS example](tts.md#continuous-batching) shows how a
+single slot can participate in two different batches at once.
 
 The [preparation worker](../src/models/qwen25_omni/batch.py) reserves
 free slots for new inputs. It packs images, pads variable-length audio
