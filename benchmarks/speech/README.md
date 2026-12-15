@@ -131,10 +131,10 @@ The client logs warmups separately in `warmup.jsonl` without saving
 their audio. It stops early if every warmup in a level fails. Otherwise
 it measures that level and reports `warmup_failures` separately. During
 measurement it records failed requests once in `runs.jsonl`, closes the
-affected connection and continues with the next prompt. Only
-successful replies count toward latency
-percentiles, completions and audio seconds. All attempts count toward
-elapsed time. A failed request has an `error` field and no WAV. The
+affected connection and continues with the next prompt. Only successful
+replies count toward latency percentiles, completions and audio seconds.
+All attempts count toward elapsed time. A failed request has an
+`error` field and no WAV. The
 client exits with a nonzero status if any warmup or measured request failed.
 
 ## Understand the clocks
@@ -142,9 +142,9 @@ client exits with a nonzero status if any warmup or measured request failed.
 Times start before the POST and exclude input construction. For TTS
 the client timestamps each raw HTTP read. For Omni it timestamps
 each parsed text or audio delta before base64 decoding. Wall time
-ends at the end of the HTTP response. Saving WAVs, computing
-[metrics](metrics.py) and running speech recognition are outside the
-timed interval.
+ends at the end of the HTTP response. The concurrent throughput interval
+includes [client processing](metrics.py) between requests. Both clients
+exclude saving WAVs and running speech recognition from the timings.
 
 | Field | Meaning |
 | --- | --- |
@@ -165,10 +165,19 @@ perception can all affect when someone actually hears speech.
 
 ## Verify the output
 
+Both clients check for identical PCM across different prompts after the
+run. Repeating the same prompt may produce the same recording. The three
+distinct prompts in each workload require different spoken answers.
+The check exits with a nonzero status on a conflict and retains the
+recordings for inspection.
+
 The optional transcript check validates each WAV against its saved
 SHA-256 and arrival metrics before running Whisper on the CPU. Set
 `asr` to a local `Systran/faster-whisper-base.en` snapshot. The
-command writes `checked.jsonl` alongside the original data.
+command writes `checked.jsonl` alongside the original data. For Omni,
+it also checks for the expected city or color in each transcript. A
+missing word returns a nonzero status after all runs have been saved.
+Inspect flagged recordings since transcription itself can make errors.
 
 ```sh
 python -m pip install numpy scipy faster-whisper==1.2.1

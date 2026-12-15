@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import re
 from time import perf_counter
 
 from metrics import RATE, measure
@@ -31,6 +32,38 @@ def post(connection, route, request, headers=None):
     if response.status != 200:
         raise RuntimeError((response.status, response.read(512)))
     return start, response
+
+
+def mentions(text, case):
+    return re.search(rf"\b{re.escape(case)}\b", text, re.IGNORECASE) is not None
+
+
+def reply_errors(rows):
+    """Check the fixed, distinct answers after measurement. Repeats are intentional."""
+    prompts, errors, misses = {}, [], []
+    for row in rows:
+        if "error" in row:
+            continue
+        prompt, name = row["prompt"], row["id"]
+        original, first = prompts.setdefault(row["sha256"], (prompt, name))
+        if prompt != original and not errors:
+            errors.append(
+                f"identical PCM across different prompts including {first} and {name}"
+            )
+        if "text" in row and "transcript" in row and not mentions(row["transcript"], prompt):
+            misses.append(name)
+    if misses:
+        errors.append(
+            f"missing spoken answer in {len(misses)} of the transcripts including {misses[0]}"
+        )
+    return errors
+
+
+def check_recordings(directory):
+    with (directory / "runs.jsonl").open() as source:
+        errors = reply_errors(map(json.loads, source))
+    if errors:
+        raise SystemExit(f"{directory}: " + ", ".join(errors))
 
 
 def scheduled_post(connection, route, request, schedule):
