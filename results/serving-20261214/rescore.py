@@ -15,7 +15,7 @@ from math_sweep import INVALID, check_saved, prepare
 
 def rescore(reports, data, family, model, reference=ROOT):
     source = reference / "reports"
-    flags = outcomes(reference)
+    flags = outcomes(reference, include_times=True)
     options = SimpleNamespace(model=model, data=data, qwen35=family == "qwen3.5-0.8b",
                               thinking=False, max_tokens=512, limit=1319, regrade=None,
                               context=1020 if family == "qwen3.5-0.8b" else 2048)
@@ -30,7 +30,13 @@ def rescore(reports, data, family, model, reference=ROOT):
             for i, _ in enumerate(json.loads(path.read_text())["runs"]):
                 result = saved[f"pred{i}"][:, 0]
                 symbols = np.where(result == saved["gold"], "+", np.where(result == INVALID, ".", "-"))
-                require("".join(symbols) == flags.pop((relative.with_suffix("").as_posix(), i)), relative)
+                expected, count = flags.pop((relative.with_suffix("").as_posix(), i))
+                require("".join(symbols) == expected, relative)
+                if count is not None:
+                    # Each row has one initial delivery. Positive offsets
+                    # after the first token mark a new delivery timestamp.
+                    extra = np.count_nonzero(saved[f"us{i}"][:, 2:-1] > 0)
+                    require(len(result) + extra == count, (relative, i, "delivery timestamps"))
                 passed += 1
     require(passed > 0 and not any(key.startswith(family + "/") for key, _ in flags), family)
     print(f"Verified {passed} passes and {passed * 1319:,} answers for {family}")

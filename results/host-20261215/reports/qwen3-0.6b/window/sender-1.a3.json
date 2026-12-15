@@ -1,0 +1,146 @@
+{
+  "engine": "flash",
+  "model": "qwen3_0_6b",
+  "dtype": "bfloat16",
+  "slots": 128,
+  "thinking": false,
+  "sampling": {},
+  "seed": 73,
+  "stream_interval": 1,
+  "clients": 64,
+  "context": 2048,
+  "rows": 8192,
+  "temperature": 0,
+  "prefix_cache": false,
+  "max_tokens": 512,
+  "stop_ids": [
+    151645,
+    151643
+  ],
+  "depth": 1,
+  "warmup": 2,
+  "warmup_questions": 128,
+  "repeat": 4,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "instruction": "Solve this math word problem. Show your reasoning briefly. End with a line of the form #### <number>, with only your numeric answer after ####.",
+  "workload_sha256": "e0df94ac719c0dc40df6165302fb89210b8fc425d4c4d732857daec40b525704",
+  "input_tokens": 137582,
+  "runs": [
+    {
+      "seconds": 5.635960873,
+      "requests": 1319,
+      "strict_hits": 667,
+      "last_number_hits": 671,
+      "strict_answers": 1236,
+      "stopped": 1311,
+      "output_tokens": 159587,
+      "output_tokens_s": 28315.845974823536,
+      "questions_s": 234.0328525556107,
+      "correct_s": 118.34716653115416,
+      "ttft_p95_ms": 13.934999999999999,
+      "itl_p95_ms": 2.394,
+      "latency_p95_ms": 427.4752,
+      "completion_sha256": "8735a8d0cda1ecaf5aca5dbaac696217279acf38135de82477cfa0bcfdc50501"
+    },
+    {
+      "seconds": 5.336128344,
+      "requests": 1319,
+      "strict_hits": 667,
+      "last_number_hits": 671,
+      "strict_answers": 1239,
+      "stopped": 1310,
+      "output_tokens": 159355,
+      "output_tokens_s": 29863.412145845497,
+      "questions_s": 247.18296018556185,
+      "correct_s": 124.99699351309307,
+      "ttft_p95_ms": 5.222099999999977,
+      "itl_p95_ms": 2.401,
+      "latency_p95_ms": 413.2246999999999,
+      "completion_sha256": "e77c0ba3dd3ea835b8d6b6bd5c2693957b0c2ef72e70ed992f6d6037317999e6"
+    },
+    {
+      "seconds": 5.388527567,
+      "requests": 1319,
+      "strict_hits": 667,
+      "last_number_hits": 669,
+      "strict_answers": 1234,
+      "stopped": 1311,
+      "output_tokens": 159610,
+      "output_tokens_s": 29620.336541928657,
+      "questions_s": 244.7792989086141,
+      "correct_s": 123.78149535409068,
+      "ttft_p95_ms": 14.700899999999997,
+      "itl_p95_ms": 2.4005,
+      "latency_p95_ms": 422.3683,
+      "completion_sha256": "76e477e6f349134a9a60acfa4d0a4e01f346a1223705998137a3c48cd955c50c"
+    },
+    {
+      "seconds": 5.346368615,
+      "requests": 1319,
+      "strict_hits": 669,
+      "last_number_hits": 672,
+      "strict_answers": 1236,
+      "stopped": 1311,
+      "output_tokens": 159622,
+      "output_tokens_s": 29856.153118989532,
+      "questions_s": 246.70951350031444,
+      "correct_s": 125.13166378446579,
+      "ttft_p95_ms": 6.233799999999985,
+      "itl_p95_ms": 2.426,
+      "latency_p95_ms": 419.4316,
+      "completion_sha256": "56a6d18faec765e1ad8a0abd8377a4adce2de7a3ff9fca461adc2a7921ea2524"
+    }
+  ],
+  "version": "c4dd92a12ddf844ab27f7222e2b92f2db08ea7bcca6ddb937b4379d463027e23",
+  "poll_us": 50,
+  "settings": {
+    "FLASH_ATTENTION": "flashinfer",
+    "FLASH_BACKEND": "custom",
+    "FLASH_FAST": "1",
+    "FLASH_GRAPHS": "1",
+    "FLASH_KV_TOKENS": "131072",
+    "FLASH_MMA": "0",
+    "FLASH_OPS": "sender"
+  },
+  "warmup_cap": 512,
+  "gpu_active_pct": [
+    93.45687474285211,
+    94.93118212247114,
+    92.9064720048476,
+    93.1527144372864
+  ],
+  "host_cpu": [
+    {
+      "processes": 1,
+      "allowed_cpus": 16,
+      "ticks_per_second": 100,
+      "ticks": 133,
+      "root_ticks": 133,
+      "span_seconds": 5.640590597
+    },
+    {
+      "processes": 1,
+      "allowed_cpus": 16,
+      "ticks_per_second": 100,
+      "ticks": 141,
+      "root_ticks": 141,
+      "span_seconds": 5.337193629
+    },
+    {
+      "processes": 1,
+      "allowed_cpus": 16,
+      "ticks_per_second": 100,
+      "ticks": 137,
+      "root_ticks": 137,
+      "span_seconds": 5.38947691
+    },
+    {
+      "processes": 1,
+      "allowed_cpus": 16,
+      "ticks_per_second": 100,
+      "ticks": 147,
+      "root_ticks": 147,
+      "span_seconds": 5.347312249
+    }
+  ]
+}
