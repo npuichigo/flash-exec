@@ -50,11 +50,49 @@ The manifest checks the extracted contents. The build prints a separate
 digest of the whole ZIP. A build using an installed stdexec package leaves
 that dependency to the package manager and omits the ZIP target.
 
+## Build just the engine
+
+If your application supplies a [`Runner`](../src/README.md), build
+`FlashExec::engine` with the bundled models disabled. The following
+commands install the engine and build the first-token example in a
+separate CMake project against that installation. They need no CUDA
+toolkit or model weights.
+
+```sh
+cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BUILD_QWEN=OFF
+cmake --build build/core -j4
+ctest --test-dir build/core --output-on-failure
+cmake --install build/core --prefix "$PWD/build/core-prefix"
+cmake -S tests/consumer -B build/core-consumer -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/build/core-prefix"
+cmake --build build/core-consumer -j4
+ctest --test-dir build/core-consumer --output-on-failure
+```
+
+Your application can then link the engine and include `<flash/engine.hpp>`.
+
+```cmake
+find_package(FlashExec CONFIG REQUIRED)
+target_link_libraries(app PRIVATE FlashExec::engine)
+```
+
+For an application that already owns CUDA graphs, add
+`-DFLASH_EXEC_BUILD_GRAPH_LOOP=ON` at configure time. This builds
+`graph-loop.so` with the CUDA toolkit’s driver headers and library.
+The [DiT example](../tools/dit.py) lends three captured graphs to
+the [frame queue](../include/flash/graph.hpp) for one denoising run.
+
 ## Use the installed library
 
-The installed package exports two CMake targets. The core target
+The default package exports two CMake targets. The core target
 `FlashExec::engine` provides the scheduler, runner interface and streams.
 `FlashExec::qwen` adds the selected model backend and links the core.
+Use [`<flash/models/qwen3.hpp>`](../include/flash/models/qwen3.hpp) or
+[`<flash/models/qwen35.hpp>`](../include/flash/models/qwen35.hpp) for
+the corresponding loader. The latter requires the Qwen3.5 CUDA build.
+[`<flash/inference.hpp>`](../include/flash/inference.hpp) includes
+the enabled Qwen loaders for existing applications.
 The [standalone consumer](../tests/consumer/main.cpp) reads token IDs via
 `co_await` and checks a Qwen3-0.6B completion.
 
@@ -113,7 +151,7 @@ engine's own event polling.
 
 ## Configure each Qwen3 engine
 
-Pass [`qwen::Options`](../include/flash/qwen_options.hpp) to `load` or
+Pass [`qwen::Options`](../include/flash/models/qwen3/options.hpp) to `load` or
 `make_runner` to choose a backend, attention provider, graph capture
 policy and memory budget per instance. For example, these engines use
 different streams and graph policies in a CUDA build with nvexec.

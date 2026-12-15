@@ -1,6 +1,6 @@
 // Two independent Qwen3 requests. The engine owns the CUDA work and the
 // application awaits each token on the caller's scheduler.
-#include "flash/inference.hpp"
+#include "flash/models/qwen3.hpp"
 #include <iostream>
 
 namespace ex = stdexec;

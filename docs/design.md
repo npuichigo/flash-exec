@@ -114,7 +114,7 @@ join with `when_all`. These affect different clocks.
 
 ## What goes into a graph?
 
-**Model definition.** The default [Qwen3 forward](../include/flash/qwen.hpp)
+**Model definition.** The default [Qwen3 forward](../include/flash/models/qwen3/model.hpp)
 uses the same typed operations for execution and symbolic tracing.
 The [trace](../include/flash/trace.hpp) tracks dependencies and packs
 temporary storage across regions. The backbone runs over input rows.

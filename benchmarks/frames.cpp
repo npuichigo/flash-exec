@@ -1,7 +1,7 @@
 // Fixed-position decode. Hold KV length and tokens constant while measuring
 // submission and time until the host can consume the resulting IDs.
 #include "flash/frames.hpp"
-#include "flash/qwen.hpp"
+#include "flash/models/qwen3/model.hpp"
 #include <array>
 #include <chrono>
 #include <iostream>

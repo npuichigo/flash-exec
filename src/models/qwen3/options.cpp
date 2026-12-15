@@ -1,4 +1,4 @@
-#include "flash/qwen_options.hpp"
+#include "flash/models/qwen3/options.hpp"
 #include <charconv>
 #include <cstdlib>
 #include <stdexcept>

@@ -63,7 +63,7 @@ per cell.
 * **Shared streams** use ordinary CUDA streams. **Full green** gives
   each stream its own green context with access to all 132 SMs. The
   other columns divide SMs between text and image. The runner probed
-  [SM coverage](../../../include/flash/green.hpp) on replay before timing.
+  [SM coverage](../../../include/flash/models/qwen3/green.hpp) on replay before timing.
 * **Live** cases still admit requests through the engine. **Two graphs**
   starts the image stream after the prefill event. **Windows** groups
   five image steps and matching text chunks into each joint replay.

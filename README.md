@@ -249,10 +249,12 @@ Qwen3.5 are the first model families.** Both implement the same
 [`Runner` interface](include/flash/batch.hpp) and share the engine’s
 batch planner, streaming API and cancellation logic.
 [Add a model](src/README.md) by implementing `launch`, `poll` and `drain`.
+You can [build just the engine](cmake/README.md#build-just-the-engine)
+with `-DFLASH_EXEC_BUILD_QWEN=OFF`.
 
-* **Qwen3** supports paged KV, CUDA Graphs, FlashInfer, FlashAttention 3
+* [**Qwen3**](include/flash/models/qwen3.hpp) supports paged KV, CUDA Graphs, FlashInfer, FlashAttention 3
   and XQA on Hopper.
-* **Qwen3.5-0.8B** supports greedy text generation with an optional
+* [**Qwen3.5-0.8B**](include/flash/models/qwen35.hpp) supports greedy text generation with an optional
   single draft token per step.
 
 [GPU setup](docs/guide.md#generate-tokens-on-an-h100) · [Embed in C++](docs/guide.md#c-embedding) · [Python streaming](docs/guide.md#python-streaming) · [Install or build offline](cmake/README.md) · [Measurements](https://github.com/npuichigo/flash-exec/tree/main/results)

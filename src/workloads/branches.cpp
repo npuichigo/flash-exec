@@ -2,7 +2,7 @@
 // use the same model kernels, pinned results and timing events.
 #include "flash/graph_loop.hpp"
 #include "flash/progress.hpp"
-#include "flash/recording.hpp"
+#include "flash/models/qwen3/recording.hpp"
 #include <exec/single_thread_context.hpp>
 #include <chrono>
 #include <cstdio>

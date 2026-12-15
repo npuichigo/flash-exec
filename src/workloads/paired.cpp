@@ -3,7 +3,7 @@
 #include "flash/engine.hpp"
 #include "flash/graph.hpp"
 #include "flash/progress.hpp"
-#include "flash/green.hpp"
+#include "flash/models/qwen3/green.hpp"
 #include <exec/finally.hpp>
 #include <exec/repeat_n.hpp>
 #include <array>

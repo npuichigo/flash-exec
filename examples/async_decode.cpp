@@ -1,6 +1,6 @@
 // Two consecutive steps for a single request with a known output length.
 // Use Engine::generate for dynamic batching, cancellation and EOS.
-#include "flash/qwen.hpp"
+#include "flash/models/qwen3/model.hpp"
 #include "await_readback.hpp"
 #include "count_up.hpp"
 #include <array>

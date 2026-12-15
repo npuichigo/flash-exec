@@ -1,0 +1,13 @@
+add_executable(first-token first_token.cpp)
+target_link_libraries(first-token PRIVATE FlashExec::engine)
+
+if(TARGET flash_qwen)
+  add_executable(async-decode async_decode.cpp)
+  target_link_libraries(async-decode PRIVATE FlashExec::qwen)
+  add_executable(stream-tokens stream_tokens.cpp)
+  target_link_libraries(stream-tokens PRIVATE FlashExec::qwen)
+  if(flash_needs_cuda AND FLASH_EXEC_BUILD_QWEN35)
+    add_executable(choose-city composed.cpp)
+    target_link_libraries(choose-city PRIVATE FlashExec::qwen)
+  endif()
+endif()

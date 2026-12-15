@@ -1,6 +1,6 @@
 // Use the actual exported MTP weights. Observe the verifier through the same
 // public Runner interface that the engine uses, including on prompt splits.
-#include "flash/inference.hpp"
+#include "flash/models/qwen35.hpp"
 #include <cassert>
 #include <iostream>
 

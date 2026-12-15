@@ -74,12 +74,15 @@ the streaming APIs for online arrivals and stop tokens.
 
 ### C++ embedding
 
-Link [FlashExec::qwen](../cmake/README.md#use-the-installed-library).
+Link [FlashExec::engine](../cmake/README.md#build-just-the-engine) for
+an application that supplies its own runner. Link
+[FlashExec::qwen](../cmake/README.md#use-the-installed-library) to use
+the bundled models.
 Start a separate sender on each arrival. For example, this coroutine
 collects the tokens of one request and can run alongside other work.
 
 ```cpp
-#include <flash/inference.hpp>
+#include <flash/engine.hpp>
 
 stdexec::task<flash::Tokens> reply(flash::Engine& engine, flash::Request request) {
     auto stream = engine.stream(std::move(request));
@@ -174,10 +177,10 @@ the GPU keep working while the CPU waits for IDs. With one frame every
 late check can delay the next launch. The [H100 measurements](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/lookahead)
 compare CPU use, token gaps and throughput at 8 and 64 clients.
 
-For Qwen3 pass explicit [options](../include/flash/qwen_options.hpp)
+For Qwen3 pass explicit [options](../include/flash/models/qwen3/options.hpp)
 to `flash::qwen::load(checkpoint, limits, {})` for library defaults.
 Omitting the last argument reads [environment settings](../src/models/qwen3/options.cpp).
-Qwen3.5 has its own [options](../include/flash/qwen35.hpp).
+Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
 
 * The Hopper backend uses FlashInfer prefill and paged decode. The KV
   pool uses 256-token pages. A positive `FLASH_KV_TOKENS` must cover one

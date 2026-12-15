@@ -7,8 +7,8 @@
 namespace flash {
 inline constexpr int max_frames = 2;
 struct Sampling {
-    // Temperature zero selects argmax. Positive values use the Qwen3
-    // top-20 distribution followed by nucleus truncation.
+    // Temperature zero selects argmax. The runner validates support for
+    // positive temperatures and applies its own sampling distribution.
     float temperature = 0.f;
     float top_p = 1.f;
     unsigned seed = 0;

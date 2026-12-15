@@ -19,7 +19,7 @@ finishes.
   calls `launch`, checks `poll` and invokes that handler directly.
   This patch applies only to a separate benchmark build. Both builds
   still use senders for request submission and completion.
-* The [Qwen3 operator path](../../../include/flash/qwen.hpp) submits
+* The [Qwen3 operator path](../../../include/flash/models/qwen3/model.hpp) submits
   bound operators as senders or calls the forward function directly
   (`raw`). CUDA Graph replay bypasses much of that host work once a
   shape has been captured. Every variant uses the same CUDA kernels,

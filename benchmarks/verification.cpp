@@ -1,6 +1,6 @@
 // Native fixed and stop-aware MTP measurements. The slowest first token,
 // the joined result and the last device lease have distinct timestamps.
-#include "flash/inference.hpp"
+#include "flash/models/qwen35.hpp"
 #include <array>
 #include "prompts.hpp"
 #include "manual_join.hpp"
