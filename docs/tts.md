@@ -119,6 +119,25 @@ different frame numbers. Their audio windows can run at different times.
 The scheduler reuses a slot as soon as the last branch retires, even
 if other requests are still speaking.
 
+For example, take three native CUDA slots with one frame in the
+first chunk, then four per chunk. Count frames from one.
+
+| Slot | Talker | Codec |
+| --- | --- | --- |
+| A | Generate frame 3 | Waiting for more codes |
+| B | Generate frame 14 | Render frames 10–13 |
+| C | Finished | Render frames 38–41 |
+
+The Talker can run A and B while the codec runs B and C. B appears
+in both launches because the codec reads earlier frames. Both use
+the same slot. [The sender graph](../src/models/qwen3_tts/pipeline.hpp)
+determines when each operation becomes ready. [The planner](../src/speech/plan.hpp)
+groups those operations into launches. Neither waits for A or C to
+reach B's position.
+
+Try [staggered clients](../benchmarks/speech/README.md#continuous-arrivals)
+to see how latency changes as the number of clients exceeds the slot count.
+
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.
   KV caches and codec history grow with the slot count. Native CUDA
   captures each width and requires `max_batch * capacity <= 65535`.

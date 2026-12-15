@@ -33,7 +33,7 @@ def post(connection, route, request, headers=None):
     return start, response
 
 
-def tts(connection, prompt, seed, schedule, vllm):
+def tts(connection, prompt, seed, schedule, vllm, *, epoch=None):
     body = {
         "voice": "Ryan",
         "task_type": "CustomVoice",
@@ -57,7 +57,10 @@ def tts(connection, prompt, seed, schedule, vllm):
         buffers.append(data)
     elapsed = 1000 * (perf_counter() - start)
     pcm = b"".join(buffers)
-    return {"request": body, **measure(pcm, arrivals, elapsed)}, pcm
+    stats = measure(pcm, arrivals, elapsed)
+    if epoch is not None:
+        stats["start_ms"] = 1000 * (start - epoch)
+    return {"request": body, **stats}, pcm
 
 
 def omni_request(model, case, question):
@@ -112,7 +115,7 @@ def events(response):
     raise ValueError("missing end of stream")
 
 
-def omni(connection, request):
+def omni(connection, request, *, epoch=None):
     import numpy as np
     import soundfile as sf
 
@@ -144,4 +147,7 @@ def omni(connection, request):
         arrivals.append((ms, len(chunk)))
         buffers.append(chunk)
     pcm = b"".join(buffers)
-    return {"text": "".join(tokens), "text_ms": text_ms, **measure(pcm, arrivals, elapsed)}, pcm
+    stats = measure(pcm, arrivals, elapsed)
+    if epoch is not None:
+        stats["start_ms"] = 1000 * (start - epoch)
+    return {"text": "".join(tokens), "text_ms": text_ms, **stats}, pcm

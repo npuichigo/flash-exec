@@ -5,12 +5,14 @@ import struct
 import sys
 import unittest
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "speech"))
 
 from client import tts_trials
+from continuous import run_level, summarize
 from metrics import BLOCK, measure
 
 from workloads import events, tts
@@ -20,6 +22,66 @@ LOUD = struct.pack("<h", -328) * BLOCK
 
 
 class TimingTests(unittest.TestCase):
+    def test_concurrent_interval(self):
+        def row(i, start, latency):
+            return {
+                "id": i,
+                "clients": 2,
+                "start_ms": start,
+                "seconds": 1.5,
+                "first_ms": latency,
+                "continuous_ms": latency,
+                "active_ms": latency + 10,
+                "wall_ms": 500,
+            }
+
+        a, b = row(1, 100, 30), row(2, 350, 50)
+        result = summarize([b, a])
+        self.assertEqual(result["wall_s"], 0.75)
+        self.assertEqual(result["audio_s_per_s"], 4)
+        self.assertEqual(result["median_first_ms"], 40)
+        self.assertEqual(result["p95_first_ms"], 50)
+        failed = {"clients": 2, "id": 3, "start_ms": 850, "wall_ms": 250, "error": "timeout"}
+        result = summarize([a, b, failed])
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(result["requests_s"], 2)
+        self.assertEqual(result["audio_s_per_s"], 3)
+        self.assertEqual(result["median_first_ms"], 40)
+        self.assertNotIn("p95_first_ms", summarize([failed]))
+        for invalid in ([], [a, a], [a, {**b, "clients": 1}]):
+            with self.assertRaises(ValueError):
+                summarize(invalid)
+
+    def test_refill_without_round_barrier(self):
+        # The second connection must be able to finish another request
+        # even though the first connection has not finished its first.
+        refill = Event()
+
+        def generate(connection, i, epoch):
+            if i == 0:
+                self.assertTrue(refill.wait(3))
+            if i == 2:
+                refill.set()
+            return {"index": i, "epoch": epoch}, LOUD
+
+        with patch("continuous.HTTPConnection") as connect:
+            runs = run_level(generate, 0, 2, 3, 0)
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual([row["client"] for row, _ in runs], [0, 1, 1])
+        self.assertEqual(len({row["epoch"] for row, _ in runs}), 1)
+
+    def test_disconnected_request_is_recorded_once(self):
+        def generate(connection, i, epoch):
+            if i == 1:
+                raise ConnectionError("disconnected")
+            return {}, LOUD
+
+        with patch("continuous.HTTPConnection"):
+            runs = run_level(generate, 0, 1, 3, 0)
+        self.assertEqual([r["index"] for r, _ in runs], [0, 1, 2])
+        self.assertEqual(runs[1][0]["error"], "ConnectionError")
+        self.assertEqual([pcm for _, pcm in runs], [LOUD, None, LOUD])
+
     def test_gap_and_leading_silence_are_independent(self):
         # The first 80 ms of audio arrive at t=7 but cover only up to t=87.
         # The next read arrives at t=104, so starting at t=24 avoids a gap.

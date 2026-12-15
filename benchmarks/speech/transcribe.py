@@ -15,6 +15,9 @@ def annotate(run, verifier):
     with (run / "runs.jsonl").open() as source:
         for line in source:
             row = json.loads(line)
+            if "error" in row:
+                yield row
+                continue
             with wave.open(str(run / f"{row['id']}.wav"), "rb") as wav:
                 if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
                     raise ValueError("expected mono PCM16 at 24 kHz")
@@ -46,7 +49,7 @@ def main():
         with (run / "checked.jsonl").open("x") as report:
             for row in records:
                 print(json.dumps(row, allow_nan=False), file=report)
-        print(run.name, len(records), "transcripts", flush=True)
+        print(run.name, sum("transcript" in row for row in records), "transcripts", flush=True)
 
 
 if __name__ == "__main__":
