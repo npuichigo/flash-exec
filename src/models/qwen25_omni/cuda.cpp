@@ -116,16 +116,19 @@ struct Renderer {
     Event event;
     int current = 0;
 
-    void launch(int, Window w) {
+    int steps(Window w) const { return windows[w.first ? 1 : 0].steps; }
+    void launch(int, Denoise step) {
+        const auto& w = step.window;
         current = w.first ? 1 : 0;
         auto& graphs = windows[current];
-        if (!times.chunks) times.render_start = timer.ms();
-        graphs.range[0] = w.begin;
-        graphs.range[1] = w.end;
-        check(cuGraphLaunch(graphs.begin, graphs.stream));
-        for (int i = 0; i < graphs.steps; ++i)
-            check(cuGraphLaunch(graphs.step, graphs.stream));
-        check(cuGraphLaunch(graphs.end, graphs.stream));
+        if (step.begin) {
+            if (!times.chunks) times.render_start = timer.ms();
+            graphs.range[0] = w.begin;
+            graphs.range[1] = w.end;
+            check(cuGraphLaunch(graphs.begin, graphs.stream));
+        }
+        check(cuGraphLaunch(graphs.step, graphs.stream));
+        if (step.end) check(cuGraphLaunch(graphs.end, graphs.stream));
         event.record(graphs.stream);
     }
     std::optional<std::span<float>> poll(int) {

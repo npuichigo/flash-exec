@@ -89,6 +89,22 @@ the window on each interior side for context and blend 40 ms at
 each seam. Every code contributes exactly 480 output samples. Try
 `--first-window 96 --window 96` to use one size throughout.
 
+**A window is still interruptible.** Token2Wav runs nine diffusion
+steps per window. Repeatedly launching the same busy graph can hold
+the submitting thread inside the CUDA driver. The renderer awaits
+one step at a time. The Talker can keep producing codes, and an error
+in a sibling task can stop the renderer before it starts another
+step. Only the last step hands audio to the client.
+
+```cpp
+for (int i = 0; i < steps; ++i) {
+    Denoise step{window, i == 0, i + 1 == steps};
+    auto samples = co_await renderer_.step(0, step);
+    if (stop.stop_requested()) co_return;
+    if (step.end) sink_.audio(window, samples);
+}
+```
+
 ### Choose where to wait
 
 Use `--schedule overlap` (the default) to start each consumer as

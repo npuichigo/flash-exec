@@ -23,13 +23,19 @@ struct Window {
     bool final;
 };
 
+struct Denoise {
+    Window window;
+    bool begin, end;
+};
+
 // One request, one progress thread. The three drivers have independent
 // queues. Only counts cross the host boundary between stages. The model
 // keeps embeddings and speech codes in append-only device buffers.
 template <class Decoder, class Renderer, class Sink> class Pipeline {
     Limits limits_;
     FrameQueue<Decoder, int, int> thinker_, talker_;
-    FrameQueue<Renderer, Window, std::span<float>> renderer_;
+    const Renderer& waveform_;
+    FrameQueue<Renderer, Denoise, std::span<float>> renderer_;
     Milestones features_, codes_;
     Sink& sink_;
 
@@ -88,9 +94,16 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
             if (final) begin = std::max(0, count - width);
             int end = final ? count : begin + width;
             Window window{begin, end, first, final ? end : end - context, final};
-            auto samples = co_await renderer_.step(0, window);
-            if (stop.stop_requested()) co_return;
-            sink_.audio(window, samples);
+            // Repeatedly submitting a busy graph executable can block the
+            // progress thread inside the driver. Keep one diffusion step
+            // in flight and check for cancellation between steps.
+            const int steps = waveform_.steps(window);
+            for (int i = 0; i < steps; ++i) {
+                Denoise step{window, i == 0, i + 1 == steps};
+                auto samples = co_await renderer_.step(0, step);
+                if (stop.stop_requested()) co_return;
+                if (step.end) sink_.audio(window, samples);
+            }
             if (final) co_return;
             first = window.last;
         }
@@ -98,7 +111,8 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
 
   public:
     Pipeline(Limits limits, Decoder& thinker, Decoder& talker, Renderer& renderer, Sink& sink)
-        : limits_(limits), thinker_(thinker), talker_(talker), renderer_(renderer), sink_(sink) {
+        : limits_(limits), thinker_(thinker), talker_(talker), waveform_(renderer), renderer_(renderer),
+          sink_(sink) {
         limits_.validate();
     }
 
