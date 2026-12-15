@@ -82,12 +82,47 @@ class ScoreTests(unittest.TestCase):
                            np.ones(2), [51], arrivals)
         self.assertEqual(trial(None)["ttft_p95_ms"], 1)
         timed = trial(np.array([0, 2000]))
+        self.assertAlmostEqual(timed["ttft_p50_ms"], 5)
+        self.assertNotIn("refill_ttft_p50_ms", timed)
         self.assertAlmostEqual(timed["dispatch_p95_ms"], 7.6)
         self.assertAlmostEqual(timed["post_dispatch_ttft_p95_ms"], 1)
         self.assertAlmostEqual(timed["ttft_p95_ms"], 8.6)
         self.assertAlmostEqual(timed["latency_p95_ms"], 9.6)
         with self.assertRaises(ValueError):
             trial(np.array([0, 11000]))
+
+    def test_first_batch_and_refill_clocks(self):
+        us = np.array([[0, 9000, 9000], [0, 8000, 8000],
+                       [8000, 11000, 11000], [9000, 10000, 10000]])
+
+        def trial(clients, trace=None):
+            return metrics(.012, np.full((4, 1), 51), us, np.ones((4, 2)),
+                           np.ones(4), [51], trace, refill_from=clients)
+
+        run = trial(2)
+        self.assertEqual(run["ttft_p50_ms"], 5.5)
+        self.assertAlmostEqual(run["ttft_p95_ms"], 8.85)
+        self.assertEqual(run["refill_ttft_p50_ms"], 2)
+        self.assertAlmostEqual(run["refill_ttft_p90_ms"], 2.8)
+        self.assertAlmostEqual(run["refill_ttft_p95_ms"], 2.9)
+        self.assertAlmostEqual(run["refill_ttft_p99_ms"], 2.98)
+        for count in (None, 4, 5):
+            self.assertNotIn("refill_ttft_p50_ms", trial(count))
+        for count in (0, -1, True, 1.5):
+            with self.assertRaises(ValueError):
+                trial(count)
+        with self.assertRaises(ValueError):
+            trial(2, np.zeros(4))
+
+        report = {"engine": "flash", "clients": 2, "max_tokens": 1,
+                  "policies": ["waves", "continuous"], "runs": [trial(None), run]}
+        waves, continuous = summarize(report)
+        self.assertEqual(waves["mean_ttft_p50_ms"], 5.5)
+        self.assertNotIn("mean_refill_ttft_p50_ms", waves)
+        self.assertEqual(continuous["mean_refill_ttft_p50_ms"], 2)
+        for invalid in (trial(None), dict(run, ttft_p90_ms=1), dict(run, refill_ttft_p99_ms=None)):
+            with self.assertRaises(ValueError):
+                list(summarize(dict(report, runs=[trial(None), invalid])))
 
     def test_post_dispatch_uses_paired_clocks(self):
         # Equal arrival-to-token durations with opposite sources of delay.

@@ -83,8 +83,16 @@ python tools/compare_serving.py build/{flash,vllm,sglang}.json
   output lengths, interactivity and throughput together.
 
 Each run produces JSON and a companion NPZ containing generated IDs,
-predictions, reference answers and compressed timestamps. With the original
-tokenizer and test file, recheck a run without a GPU.
+predictions, reference answers and compressed timestamps. Time to first
+token (TTFT) includes every request at p50, p90, p95 and p99. In a
+continuous run with 64 clients, the initial 64 submissions account for
+4.85% of 1,319 questions. A slow first batch can put p95 right on that
+boundary. The additional `refill_ttft_*` percentiles cover questions
+65 through 1,319 in submission order. These fields appear only when
+continuous clients issue more requests than the initial group. Waves
+and timed arrivals retain their full distributions.
+
+With the original tokenizer and test file, recheck a run without a GPU.
 
 ```bash
 python tools/math_sweep.py flash "${common[@]}" --rescore --out build/flash.json
@@ -234,8 +242,8 @@ The slowest dispatches and slowest first tokens can belong to different
 requests, so the percentiles need not add up. The native C++ benchmark
 submits on arrival and queues in the engine instead.
 
-Use `--rescore` to verify an older report as recorded. To recover this
-additional percentile from the same saved timestamps, use `--regrade`
+Use `--rescore` to verify an older report as recorded. To recover the
+additional percentiles from the same saved timestamps, use `--regrade`
 with a fresh output path and the original tokenizer.
 
 Rate measurements include the initial ramp and final drain. At low

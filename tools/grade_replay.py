@@ -104,7 +104,8 @@ def run(args):
                     if report["draft_tokens"] and not args.qwen35:
                         raise ValueError("a speculative replay requires --qwen35")
             pred = grade(tok, ids)
-            scores = metrics(meta["seconds"], ids, us, pred, gold, stops)
+            scores = metrics(meta["seconds"], ids, us, pred, gold, stops,
+                             refill_from=meta.get("clients") if meta["mode"] == "continuous" else None)
             if "cpu_seconds" in meta:
                 report.setdefault("cpu_seconds", []).append(meta["cpu_seconds"])
             report["runs"].append(scores)
