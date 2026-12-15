@@ -110,12 +110,22 @@ class Batcher(batching.Batcher):
         )
 
     def submit(
-        self, text, on_audio, *, voice="Ryan", language="English", seed=42, speech_budget=None
+        self,
+        text,
+        on_audio,
+        *,
+        voice="Ryan",
+        language="English",
+        seed=42,
+        speech_budget=None,
+        overlap=True,
     ):
-        """Enqueue one utterance. The worker delivers owned PCM chunks in order."""
+        """Enqueue one utterance. Set overlap=False to wait for all codes before playback."""
+        if not isinstance(overlap, bool):
+            raise TypeError("overlap must be a boolean")
         inputs = _inputs(self._prompt, text, voice, language, seed, self._capacity, self._limit)
         budget = self._limit if speech_budget is None else speech_budget
-        return self._service.submit(inputs, budget, on_audio, None)
+        return self._service.submit(inputs, budget, int(overlap), on_audio, None)
 
 
 class Session:

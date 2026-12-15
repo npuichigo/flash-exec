@@ -1,5 +1,6 @@
 #pragma once
 #include "flash/progress.hpp"
+#include <exec/variant_sender.hpp>
 #include <algorithm>
 #include <span>
 
@@ -76,6 +77,13 @@ template <class Talker, class Codec, class Sink> class Pipeline {
         return until_finished(ready_, speak()) | ex::let_value([this] { return play(); });
     }
 
+    // Choose just once per request. Both alternatives use the same
+    // Talker and codec endpoints, so their rows can share a batch.
+    auto select(bool overlap) {
+        using Reply = exec::variant_sender<decltype(stream()), decltype(serial())>;
+        return overlap ? Reply{stream()} : Reply{serial()};
+    }
+
     // The batcher polls pipelines with a completed row before dispatching
     // another batch. A dedicated session drives just this pipeline.
     void poll() noexcept {
@@ -86,18 +94,12 @@ template <class Talker, class Codec, class Sink> class Pipeline {
 
     template <class Wait = NoPoll> void run(bool overlap, Wait wait = {}) {
         static_assert(std::is_nothrow_invocable_v<Wait&>);
-        auto drive = [this, &wait](auto work) {
-            drive_until_complete(ex::starts_on(ex::inline_scheduler{}, std::move(work)),
+        try {
+            drive_until_complete(ex::starts_on(ex::inline_scheduler{}, select(overlap)),
                                  [this, &wait]() noexcept {
                                      wait();
                                      poll();
                                  });
-        };
-        try {
-            if (overlap)
-                drive(stream());
-            else
-                drive(serial());
         } catch (...) {
             auto error = std::current_exception();
             talker_.shutdown(error);

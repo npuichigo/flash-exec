@@ -13,7 +13,7 @@ namespace flash::speech {
 // cancellation and shutdown.
 template <class Service, class Inbox, class Planner>
 void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
-    using Work = decltype(service.admit(0, 0));
+    using Work = decltype(service.admit(0, Admission{}));
     std::vector<Work> active(slots);
     int live = 0;
     bool closed = false;
@@ -27,7 +27,7 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
                 auto& job = active.at(slot);
                 if (input.admit & bit(slot)) {
                     if (job) throw std::logic_error("speech slot already active");
-                    job = service.admit(slot, input.budgets[slot]);
+                    job = service.admit(slot, input.requests[slot]);
                     if (job->result.done) resume |= bit(slot);
                     ++live;
                 }

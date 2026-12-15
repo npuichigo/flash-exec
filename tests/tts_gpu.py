@@ -88,6 +88,18 @@ def continuous(model, streams):
         finally:
             unblock.set()
         expect(CancelledError, "", lambda: slow_request.result(10))
+        expect(TypeError, "overlap", lambda: service.submit(text, print, overlap="false"))
+        # One listener streams, another asks to buffer the codes until EOS.
+        # The Talker can still batch their decode rows.
+        buffered, live = [], []
+        archive = service.submit(long_text, buffered.append, overlap=False)
+        stream = service.submit(text, live.append)
+        delayed, early = archive.result(30), stream.result(30)
+        assert delayed["first_audio"] >= delayed["codes_done"]
+        assert early["first_audio"] < early["codes_done"]
+        for pieces, result in ((buffered, delayed), (live, early)):
+            assert result["batches"]["talker"]["shared"] > 0
+            assert sum(map(len, pieces)) == result["frames"] * 1920
         tail = service.submit(text, lambda _: None)
     assert tail.result()["frames"] > 1
     expect(RuntimeError, "open speech service", lambda: service.submit(text, print))

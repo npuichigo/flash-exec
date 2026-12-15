@@ -64,6 +64,7 @@ struct Batch {
         std::vector<int> tokens;
         Milestones available;
         int slot;
+        Schedule schedule;
         cuda::Timer timer;
         Timings times{};
         speech::Stats stats[3];
@@ -72,19 +73,20 @@ struct Batch {
         Render renderer;
         Pipeline<Decode, Render, Request> pipeline;
 
-        Request(Batch& b, const speech::Client& c, int s, int budget)
-            : client(c), delivery(b.delivery), slot(s), thinker{{b.plan, 0, s, stats[0]},
-                                                                timer,
-                                                                times.first_text,
-                                                                times.text_done,
-                                                                times.text_tokens},
+        Request(Batch& b, const speech::Client& c, int s, speech::Admission a)
+            : client(c), delivery(b.delivery), slot(s), schedule(static_cast<Schedule>(a.schedule)),
+              thinker{{b.plan, 0, s, stats[0]},
+                      timer,
+                      times.first_text,
+                      times.text_done,
+                      times.text_tokens},
               talker{{b.plan, 1, s, stats[1]}, timer,
                      times.first_code,         times.codes_done,
                      times.speech_codes,       &times.talk_start},
               renderer{{b.plan, 2, s, stats[2]}, b, timer, times},
-              pipeline({b.limits.text, budget, b.limits.first_window, b.limits.window}, thinker, talker,
-                       renderer, *this) {
-            if (budget > b.limits.codes) throw std::invalid_argument("Omni speech budget");
+              pipeline({b.limits.text, a.budget, b.limits.first_window, b.limits.window}, thinker,
+                       talker, renderer, *this) {
+            if (a.budget > b.limits.codes) throw std::invalid_argument("Omni speech budget");
             b.waveform.reset(s);
             tokens.reserve(b.limits.text);
         }
@@ -107,7 +109,7 @@ struct Batch {
             }
         }
         auto stream() {
-            return ex::when_all(until_finished(available, pipeline.stream()), write_text());
+            return ex::when_all(until_finished(available, pipeline.select(schedule)), write_text());
         }
         void poll() noexcept {
             pipeline.poll();

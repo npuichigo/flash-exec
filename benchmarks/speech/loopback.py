@@ -20,6 +20,7 @@ class ConcurrentServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    schedules = ("overlap", "serial")
     disable_nagle_algorithm = True
     timeout = 180
 
@@ -40,6 +41,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.started = False
         try:
+            self.schedule = self.headers.get("X-Flash-Exec-Schedule")
+            if self.schedule is not None and self.schedule not in self.schedules:
+                raise ValueError("unknown schedule")
             length = int(self.headers.get("Content-Length", "0"))
             if self.headers.get("Transfer-Encoding") or not 0 < length <= 1048576:
                 raise ValueError("expected a bounded request with Content-Length")
@@ -64,9 +68,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Transfer-Encoding", "chunked")
-        schedule = self.headers.get("X-Flash-Exec-Schedule")
-        if self.route == "/v1/audio/speech" and schedule in ("overlap", "serial"):
-            self.send_header("X-Flash-Exec-Schedule", schedule)
+        if self.schedule is not None:
+            self.send_header("X-Flash-Exec-Schedule", self.schedule)
         self.end_headers()
 
     def write_chunk(self, data):
@@ -82,10 +85,9 @@ class Speech(Handler):
         self.write_chunk((np.clip(chunk, -1, 1) * 32767).astype("<i2").tobytes())
 
     def generate(self, body):
-        mode = self.headers.get("X-Flash-Exec-Schedule", "overlap")
+        mode = self.schedule or "overlap"
         if (
-            mode not in ("serial", "overlap")
-            or body["task_type"] != "CustomVoice"
+            body["task_type"] != "CustomVoice"
             or body["response_format"] != "pcm"
             or body["max_new_tokens"] != 256
         ):
@@ -96,9 +98,9 @@ class Speech(Handler):
             "seed": body.get("seed"),
         }
         if self.server.service is not None:
-            if mode != "overlap":
-                raise ValueError("serial playback needs a dedicated session")
-            timing = self.server.service.submit(body["input"], self.send, **options).result()
+            timing = self.server.service.submit(
+                body["input"], self.send, overlap=mode == "overlap", **options
+            ).result()
         else:
             timing = self.server.session.run(
                 body["input"], self.send, **options, overlap=mode == "overlap"
@@ -142,6 +144,7 @@ def prepare(model, body):
 
 class Omni(Handler):
     route = "/v1/chat/completions"
+    schedules = (*Handler.schedules, "text-first")
 
     def dispatch(self, modality, content):
         if not self.started:
@@ -158,6 +161,7 @@ class Omni(Handler):
 
     def generate(self, body):
         model = self.server.model
+        mode = self.schedule or "overlap"
         inputs = prepare(model, body)
 
         def token(value):
@@ -166,11 +170,13 @@ class Omni(Handler):
         if self.server.service is None:
             self.server.session.prepare(inputs)
             self.begin("text/event-stream")
-            timing = self.server.session.run(token, self.send)
+            timing = self.server.session.run(token, self.send, schedule=mode)
         else:
-            timing = self.server.service.submit(inputs, token, self.send).result()
+            timing = self.server.service.submit(
+                inputs, token, self.send, schedule=mode
+            ).result()
         self.write_chunk(b"data: [DONE]\n\n")
-        return timing
+        return {"schedule": mode, **timing}
 
 
 def main():

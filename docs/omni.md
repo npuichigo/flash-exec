@@ -289,8 +289,13 @@ Padding uses private scratch rows.
 
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.
   Slot storage, the captured widths and prompt capacity all cost memory.
-  Use one speaker, seed and diffusion mode per batcher. The batcher
-  uses the overlapping sender graph.
+  Use one speaker, seed and diffusion mode per batcher.
+* Choose [when speech starts](#choose-where-to-wait) separately for each
+  request. `service.submit(prompt, on_text, on_audio, schedule="text-first")`
+  lets the Thinker finish before the Talker starts. Another request on
+  the same service can use the default `"overlap"` or `"serial"`. The
+  [sender choice](../src/models/qwen25_omni/pipeline.hpp) happens once
+  at admission. Ready rows from different schedules can share a replay.
 * `submit` is thread-safe. At most `max_batch + max_pending` requests
   can be outstanding. The default pending allowance is 128. A full
   queue raises `BufferError`. Keep submitted input tensors unchanged

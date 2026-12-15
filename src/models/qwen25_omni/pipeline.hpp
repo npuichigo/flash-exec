@@ -1,5 +1,6 @@
 #pragma once
 #include "flash/progress.hpp"
+#include <exec/variant_sender.hpp>
 #include <algorithm>
 #include <span>
 
@@ -137,6 +138,21 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
                ex::let_value([this] { return render(); });
     }
 
+    auto select(Schedule schedule) {
+        using Reply =
+            exec::variant_sender<decltype(stream()), decltype(text_first()), decltype(serial())>;
+        switch (schedule) {
+        case Schedule::serial:
+            return Reply{serial()};
+        case Schedule::overlap:
+            return Reply{stream()};
+        case Schedule::text_first:
+            return Reply{text_first()};
+        default:
+            throw std::invalid_argument("unknown Omni schedule");
+        }
+    }
+
     void poll() noexcept {
         thinker_.poll(0);
         talker_.poll(0);
@@ -149,24 +165,12 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
 
     template <class Wait = NoPoll> void run(Schedule schedule, Wait wait = {}) {
         static_assert(std::is_nothrow_invocable_v<Wait&>);
-        auto drive = [this, &wait](auto work) {
-            drive_until_complete(ex::starts_on(ex::inline_scheduler{}, std::move(work)),
+        try {
+            drive_until_complete(ex::starts_on(ex::inline_scheduler{}, select(schedule)),
                                  [this, &wait]() noexcept {
                                      wait();
                                      poll();
                                  });
-        };
-        try {
-            switch (schedule) {
-            case Schedule::serial:
-                return drive(serial());
-            case Schedule::overlap:
-                return drive(stream());
-            case Schedule::text_first:
-                return drive(text_first());
-            default:
-                throw std::invalid_argument("unknown Omni schedule");
-            }
         } catch (...) {
             auto error = std::current_exception();
             thinker_.shutdown(error);

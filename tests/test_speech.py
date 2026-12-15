@@ -173,7 +173,9 @@ class TimingTests(unittest.TestCase):
 
     def test_load_client_omits_seed_unless_requested(self):
         for explicit in (False, True):
-            generate = workload(SimpleNamespace(model="tts", vllm=True, seeded=explicit))
+            generate = workload(
+                SimpleNamespace(model="tts", vllm=True, seeded=explicit, schedule=None)
+            )
             response = Mock()
             response.read1.side_effect = [LOUD, b""]
             with patch("workloads.post", return_value=(0, response)) as post:
@@ -186,6 +188,16 @@ class TimingTests(unittest.TestCase):
                 self.assertEqual(body["seed"], 43)
             else:
                 self.assertNotIn("seed", body)
+
+    def test_load_client_records_acknowledged_schedule(self):
+        args = SimpleNamespace(model="tts", vllm=False, seeded=True, schedule="serial")
+        response = Mock()
+        response.read1.side_effect = [LOUD, b""]
+        response.getheader.return_value = "serial"
+        with patch("workloads.post", return_value=(0, response)) as post:
+            row, _ = workload(args)(None, 5, 0)
+        self.assertEqual(post.call_args.args[3], {"X-Flash-Exec-Schedule": "serial"})
+        self.assertEqual(row["schedule"], "serial")
 
 
 if __name__ == "__main__":

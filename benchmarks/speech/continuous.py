@@ -54,7 +54,9 @@ def workload(args):
         def generate(connection, i, epoch):
             prompt = i % len(TEXTS)
             seed = 42 + i // len(TEXTS) if args.seeded else None
-            stats, pcm = tts(connection, prompt, seed, None, args.vllm, epoch=epoch)
+            stats, pcm = tts(connection, prompt, seed, args.schedule, args.vllm, epoch=epoch)
+            if args.schedule:
+                stats["schedule"] = args.schedule
             return {"prompt": prompt, **stats}, pcm
 
         return generate
@@ -77,7 +79,9 @@ def workload(args):
 
     def generate(connection, i, epoch):
         case = cases[i % len(cases)]
-        stats, pcm = omni(connection, bodies[case], epoch=epoch)
+        stats, pcm = omni(connection, bodies[case], epoch=epoch, schedule=args.schedule)
+        if args.schedule:
+            stats["schedule"] = args.schedule
         if case not in stats["text"].lower():
             raise ValueError(f"missing {case} in reply {stats['text']!r}")
         return {
@@ -179,6 +183,10 @@ def main():
         help="send explicit seeds (some servers isolate these requests from batches)",
     )
     o.add_argument("--question", type=Path, required=True)
+    t.add_argument("--schedule", choices=("overlap", "serial"), help="Flash Exec only")
+    o.add_argument(
+        "--schedule", choices=("overlap", "text-first", "serial"), help="Flash Exec only"
+    )
     for command, repeat, delay in ((t, 16, 5), (o, 8, 30)):
         command.add_argument("--port", type=int, required=True)
         command.add_argument("--output", type=Path, required=True, help="new directory")
@@ -188,6 +196,8 @@ def main():
             "--repeat", type=int, default=repeat, help="rounds of three prompts per level"
         )
     args = parser.parse_args()
+    if args.model == "tts" and args.vllm and args.schedule:
+        parser.error("--schedule requires the Flash Exec adapter")
     if not math.isfinite(args.stagger_ms) or args.stagger_ms < 0:
         parser.error("use a nonnegative finite stagger")
     if (

@@ -33,6 +33,14 @@ def post(connection, route, request, headers=None):
     return start, response
 
 
+def scheduled_post(connection, route, request, schedule):
+    headers = {"X-Flash-Exec-Schedule": schedule} if schedule else {}
+    start, response = post(connection, route, request, headers)
+    if schedule and response.getheader("X-Flash-Exec-Schedule") != schedule:
+        raise RuntimeError("a schedule requires the Flash Exec benchmark adapter")
+    return start, response
+
+
 def tts(connection, prompt, seed, schedule, vllm, *, epoch=None):
     body = {
         "voice": "Ryan",
@@ -48,10 +56,7 @@ def tts(connection, prompt, seed, schedule, vllm, *, epoch=None):
     if vllm:
         # Condition on all the text, stream the audio as raw PCM.
         body.update(stream_format="audio", non_streaming_mode=True)
-    headers = {"X-Flash-Exec-Schedule": schedule} if schedule else {}
-    start, response = post(connection, "/v1/audio/speech", body, headers)
-    if schedule and response.getheader("X-Flash-Exec-Schedule") != schedule:
-        raise RuntimeError("paired mode requires the Flash Exec benchmark adapter")
+    start, response = scheduled_post(connection, "/v1/audio/speech", body, schedule)
     arrivals, buffers = [], []
     while data := response.read1(131072):
         arrivals.append((1000 * (perf_counter() - start), len(data)))
@@ -116,11 +121,11 @@ def events(response):
     raise ValueError("missing end of stream")
 
 
-def omni(connection, request, *, epoch=None):
+def omni(connection, request, *, epoch=None, schedule=None):
     import numpy as np
     import soundfile as sf
 
-    start, response = post(connection, "/v1/chat/completions", request)
+    start, response = scheduled_post(connection, "/v1/chat/completions", request, schedule)
     tokens, audio, text_ms = [], [], []
     for kind, value in events(response):
         ms = 1000 * (perf_counter() - start)
