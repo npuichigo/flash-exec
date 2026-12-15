@@ -73,6 +73,12 @@ if(TARGET flash_tts)
     set(FLASH_EXEC_TEST_TTS_CUDA "" CACHE PATH "Local CustomVoice snapshot for native CUDA tests")
     if(FLASH_EXEC_TEST_TTS_CUDA)
       find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+      add_executable(test-codec-phases codec_phases.cu)
+      target_link_libraries(test-codec-phases PRIVATE CUDA::cudart CUDA::cublas)
+      set_target_properties(test-codec-phases PROPERTIES CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED YES
+                            CUDA_RUNTIME_LIBRARY Shared)
+      add_test(NAME codec-phases COMMAND test-codec-phases)
+      set_tests_properties(codec-phases PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
       add_test(NAME tts-native COMMAND "${Python3_EXECUTABLE}"
                "${CMAKE_CURRENT_SOURCE_DIR}/tts_gpu.py" "${FLASH_EXEC_TEST_TTS_CUDA}" cuda)
       set_tests_properties(tts-native PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE

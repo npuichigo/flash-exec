@@ -4,7 +4,7 @@
 namespace flash::qwen3_tts::native {
 // Use time-major activations throughout. Reorder convolution filters
 // once on upload so every dense projection is a row-major GEMM.
-enum class Layout { identity, conv, transpose };
+enum class Layout { identity, conv, transpose, alpha, inverse_beta };
 
 __global__ void convert(BF* out, const float* in, int rows, int cols, int width, Layout layout) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -17,7 +17,13 @@ __global__ void convert(BF* out, const float* in, int rows, int cols, int width,
         int k = i / rows / cols, c = i / rows % cols, r = i % rows;
         src = (r * cols + c) * width + k;
     }
-    out[i] = bf(in[src]);
+    BF value = bf(in[src]);
+    // Snake uses the same channel scales at every sample in every replay.
+    if (layout == Layout::alpha || layout == Layout::inverse_beta) {
+        value = bf(__expf(f32(value)));
+        if (layout == Layout::inverse_beta) value = bf(1.f / f32(value));
+    }
+    out[i] = value;
 }
 
 __global__ void centroids(BF* out, const BF* count, const BF* totals) {
@@ -129,9 +135,11 @@ struct Upsample {
 };
 
 struct Snake {
-    BF *alpha, *beta;
+    BF *alpha, *inverse_beta;
+    Snake(BF* alpha, BF* inverse_beta) : alpha(alpha), inverse_beta(inverse_beta) {}
     Snake(CodecLoader& l, const std::string& key, int n)
-        : alpha(l.load(key + ".alpha", {n})), beta(l.load(key + ".beta", {n})) {}
+        : alpha(l.load(key + ".alpha", {n}, Layout::alpha)),
+          inverse_beta(l.load(key + ".beta", {n}, Layout::inverse_beta)) {}
 };
 
 struct Residual {
