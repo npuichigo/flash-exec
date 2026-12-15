@@ -1,7 +1,7 @@
-#include "flash/qwen.hpp"
+#include "flash/models/qwen3/model.hpp"
 #include "cuda/check.cuh"
 #ifdef FLASH_COMPOSE
-#include "flash/green.hpp"
+#include "flash/models/qwen3/green.hpp"
 #include "cuda/sample.cuh"
 #include <cuda/atomic>
 #endif

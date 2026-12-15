@@ -1,4 +1,4 @@
-#include "flash/qwen_options.hpp"
+#include "flash/models/qwen3/options.hpp"
 #include <cassert>
 #include <stdexcept>
 #include <string_view>

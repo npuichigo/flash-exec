@@ -1,5 +1,5 @@
 // Measure host-side traversal only. No model math, CUDA API calls or device waits.
-#include "flash/qwen.hpp"
+#include "flash/models/qwen3/model.hpp"
 #include "flash/submit.hpp"
 #include <array>
 #include <chrono>

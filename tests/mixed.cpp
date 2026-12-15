@@ -1,4 +1,4 @@
-#include <flash/qwen.hpp>
+#include <flash/models/qwen3/model.hpp>
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>

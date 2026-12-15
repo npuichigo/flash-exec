@@ -3,7 +3,7 @@
 #include <cuda_runtime.h>
 #include <math_constants.h>
 #include "cuda/check.cuh"
-#include "flash/qwen35.hpp"
+#include "flash/models/qwen35/model.hpp"
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>

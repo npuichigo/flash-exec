@@ -15,9 +15,10 @@ and the [first-token example](../examples/first_token.cpp) together.
 
 ## Implement a batch first
 
-Create a directory under `src/models/` for the new model. Keep its
-weight loading, shape checks and state there. Start with the three
-required methods on `Runner`.
+An application can link [`FlashExec::engine`](../cmake/README.md#build-just-the-engine)
+and supply its own runner. For a model in this repository, create a
+directory under `src/models/` for weight loading, shape checks and
+device state. Start with the three required methods on `Runner`.
 
 1. **`launch(frame, batch)`** consumes the rows in order. Each row
    names a request slot, a position and an input ID. For
@@ -36,6 +37,25 @@ The [CPU reference](models/qwen3/cpu.cpp) and [CUDA implementation](models/qwen3
 show the same interface with different execution strategies. The engine
 turns each launch and poll into a [frame sender](../include/flash/frames.hpp).
 Clients keep using `generate()` and `stream()` when the model changes.
+
+## Connect the runner to the engine
+
+Pass a `std::unique_ptr<flash::Runner>`, the same limits used to size
+its buffers, and the vocabulary size to [`Engine`](../include/flash/engine.hpp).
+The engine takes ownership and drains the runner during shutdown.
+The reference overload borrows a runner that outlives the engine.
+
+Keep the public loader in `include/flash/models/<name>.hpp`. The
+[Qwen3 loader](../include/flash/models/qwen3.hpp) reads the vocabulary
+size from its checkpoint. The [Qwen3.5 loader](../include/flash/models/qwen35.hpp)
+uses a fixed size. Both return the same `flash::Engine`.
+
+For a new family, give its library a CMake target that links publicly
+to `FlashExec::engine`. List its public headers in a `HEADERS` file set
+and append the target to `flash_install_targets` for installation.
+See [the Qwen build](../cmake/Qwen.cmake) and the
+[package rules](../cmake/Install.cmake). The engine itself has no list
+of model names.
 
 ## Add capabilities as needed
 

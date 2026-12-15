@@ -1,6 +1,6 @@
 // One lazy sender for three real inferences. The prompt IDs are from
 // Qwen3.5-0.8B's chat template with thinking disabled.
-#include "flash/inference.hpp"
+#include "flash/models/qwen35.hpp"
 #include <iostream>
 
 using namespace flash;

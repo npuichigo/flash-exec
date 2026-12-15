@@ -1,4 +1,4 @@
-#include "flash/inference.hpp"
+#include "flash/models/qwen3.hpp"
 #include <iostream>
 #include <stdexcept>
 

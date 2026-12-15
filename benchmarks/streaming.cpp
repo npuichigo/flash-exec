@@ -1,7 +1,7 @@
 // Compare callback delivery against a suspended client coroutine on the same
 // model and worker. Only one batch runs at a time, including the final KV
 // release after EOS. Keep the GPU warm and balance all six orders per block.
-#include "flash/inference.hpp"
+#include "flash/models/qwen3.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>

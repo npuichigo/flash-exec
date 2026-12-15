@@ -1,0 +1,26 @@
+set(host_tests arrivals continuous engine frames readback refill scheduler token_stream verification)
+if(TARGET flash_qwen)
+  list(APPEND host_tests operators trace)
+endif()
+
+foreach(name IN LISTS host_tests)
+  add_executable(test-${name} ${name}.cpp)
+  target_link_libraries(test-${name} PRIVATE FlashExec::engine)
+  # These tests use assertions, including in Release builds.
+  target_compile_options(test-${name} PRIVATE -UNDEBUG)
+  add_test(NAME ${name} COMMAND test-${name})
+  set_tests_properties(${name} PROPERTIES TIMEOUT 30)
+endforeach()
+
+if(TARGET first-token)
+  add_test(NAME first-token COMMAND first-token)
+  add_test(NAME failed-producer COMMAND first-token --fail)
+  set_tests_properties(first-token failed-producer PROPERTIES TIMEOUT 10)
+endif()
+
+if(TARGET flash_qwen)
+  include(qwen3.cmake)
+  if(flash_needs_cuda AND FLASH_EXEC_BUILD_QWEN35)
+    include(qwen35.cmake)
+  endif()
+endif()

@@ -1,7 +1,7 @@
 // Compare the production frame window with a direct FIFO over the same two
 // runners. All inputs live until the last readback, including on errors.
 #include "flash/frames.hpp"
-#include "flash/qwen.hpp"
+#include "flash/models/qwen3/model.hpp"
 #include "prompts.hpp"
 #include <algorithm>
 #include <array>

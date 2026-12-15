@@ -1,4 +1,4 @@
-#include "flash/qwen35.hpp"
+#include "flash/models/qwen35/model.hpp"
 #include "device.cuh"
 #include "operators.cuh"
 #include "attention.cuh"
