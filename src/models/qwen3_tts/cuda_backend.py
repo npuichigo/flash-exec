@@ -49,6 +49,7 @@ def _library():
         ct.POINTER(ptr),
         ct.POINTER(Graph),
         integer,
+        ct.POINTER(ptr),
         *error,
     ]
     lib.tts_prepare.argtypes = [ptr, integer, ptr, ptr, integer, ptr, *error]
@@ -77,8 +78,8 @@ class CudaModel:
     def capture(self, capacity, limit, first, chunk, sample):
         return Graphs(self, capacity, limit, first, chunk, sample)
 
-    def capture_batch(self, slots, *, capacity, limit, first, chunk, sample):
-        return BatchGraphs(self, slots, capacity, limit, first, chunk, sample)
+    def capture_batch(self, slots, *, capacity, limit, first, chunk, sample, mix_prompts=False):
+        return BatchGraphs(self, slots, capacity, limit, first, chunk, sample, mix_prompts)
 
 
 def _destroy(model, handle):
@@ -134,7 +135,8 @@ class Graphs:
 class BatchGraphs(Graphs):
     history = 0
 
-    def __init__(self, model, slots, capacity, limit, first, chunk, sample):
+    def __init__(self, model, slots, capacity, limit, first, chunk, sample, mix_prompts):
+        self.mixed = ct.c_void_p()
         self.model = model
         self.handle = ct.c_void_p()
         self.graphs = (Graph * (slots * (3 if first == chunk else 4)))()
@@ -150,5 +152,6 @@ class BatchGraphs(Graphs):
             ct.byref(self.handle),
             self.graphs,
             len(self.graphs),
+            ct.byref(self.mixed) if mix_prompts else None,
         )
         finalize(self, _destroy, model, self.handle)

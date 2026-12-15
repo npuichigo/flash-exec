@@ -7,6 +7,7 @@ namespace flash::qwen3_tts {
 // These handles and pinned mailboxes are borrowed for one synchronous
 // submission. Their owner may reuse them once flash_tts returns.
 struct Options;
+
 struct Generator {
     CUstream stream;
     CUgraphExec prefill, step;

@@ -110,13 +110,21 @@ class Replays {
         return limit;
     }
 
-    void launch(int key, std::span<const Route> rows) {
+  protected:
+    const Graph& select(int key, size_t count) const {
         const Graph* next = nullptr;
         for (const auto& g : graphs_)
-            if (g.stage == stage_ && g.key == key && g.lanes >= int(rows.size()) &&
+            if (g.stage == stage_ && g.key == key && g.lanes >= int(count) &&
                 (!next || g.lanes < next->lanes))
                 next = &g;
         if (!next) throw std::invalid_argument("no speech graph for this batch");
+        return *next;
+    }
+
+    // A model may factor a step into several graphs with different
+    // batch sizes. They share a stream, a completion and one output map.
+    void launch(const Graph& g, std::span<const Route> rows, std::span<const CUgraphExec> prefix) {
+        const Graph* next = &g;
         current_ = next;
         std::copy(rows.begin(), rows.end(), next->control);
         // Slot [slots_] is a read-only source for padding on downstream
@@ -124,6 +132,8 @@ class Replays {
         // strictly above it, in a different scratch slot for each lane.
         for (int i = int(rows.size()); i < next->lanes; ++i)
             next->control[i] = {0, 1, slots_ + i};
+        for (auto replay : prefix)
+            graph::check(cuGraphLaunch(replay, next->stream));
         if (auto* seq = next->sequence) {
             for (auto row : rows)
                 active_ |= bit(int(row.slot));
@@ -134,8 +144,11 @@ class Replays {
             }
         }
         submit();
-        if (client_.trace) client_.trace(stage_, key, rows.data(), int(rows.size()), next->lanes);
+        if (client_.trace) client_.trace(stage_, next->key, rows.data(), int(rows.size()), next->lanes);
     }
+
+  public:
+    void launch(int key, std::span<const Route> rows) { launch(select(key, rows.size()), rows, {}); }
 
     bool ready() {
         if (!event_.ready(current_->stream)) return false;
@@ -159,8 +172,8 @@ class Replays {
 
 // A sender offers one row. Its continuation reads the borrowed
 // result on the tick thread before that stream can launch again.
-template <size_t N> struct Endpoint {
-    Plan<Replays, N>& plan;
+template <size_t N, class Driver = Replays> struct Endpoint {
+    Plan<Driver, N>& plan;
     size_t lane;
     int slot;
     Stats& stats;

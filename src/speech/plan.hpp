@@ -113,7 +113,7 @@ template <class Driver, size_t N> class Plan {
             s.ready &= ~s.rows;
             s.busy = s.rows;
             s.done = false;
-            drivers_[lane]->launch(key, std::span<const Route>(batch_.data(), count));
+            drivers_[lane]->launch(key, std::span<Route>(batch_.data(), count));
         }
     }
 

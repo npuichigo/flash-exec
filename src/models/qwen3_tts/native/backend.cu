@@ -87,7 +87,7 @@ extern "C" int tts_capture(Model* model, int capacity, int limit, int first, int
 
 extern "C" int tts_capture_batch(Model* model, int capacity, int limit, int first, int chunk,
                                  int sample, int slots, Session** result, speech::Graph* graphs,
-                                 int count, char* error, size_t bytes) noexcept {
+                                 int count, MixedTalker** mixed, char* error, size_t bytes) noexcept {
     return invoke(error, bytes, [&] {
         if (!model || !result || !graphs || capacity < 12 || capacity > 4096 || limit < 2 ||
             limit > 8000 || first < 1 || first > 64 || chunk < 1 || chunk > 64 || slots < 1 ||
@@ -96,12 +96,14 @@ extern "C" int tts_capture_batch(Model* model, int capacity, int limit, int firs
         Device guard(model->device);
         int a = std::min(first, chunk), b = std::max(first, chunk);
         auto owner = std::make_unique<Session>(*model, capacity, limit, a, b, sample != 0, slots);
+        if (mixed && slots > 1) owner->talker.enable_mixing();
         for (int n = 1; n <= slots; ++n) {
             *graphs++ = owner->talker.capture(n, false);
             *graphs++ = owner->talker.capture(n, true);
             *graphs++ = owner->codec.capture_batch(n, a);
             if (a != b) *graphs++ = owner->codec.capture_batch(n, b);
         }
+        if (mixed) *mixed = owner->talker.mixer.get();
         *result = owner.release();
     });
 }
