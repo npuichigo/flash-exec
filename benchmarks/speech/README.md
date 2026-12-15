@@ -80,8 +80,11 @@ same service. The C++ scheduler chooses compatible rows separately on
 each stream. Eight slots can serve sixteen concurrent clients. At most
 eight requests occupy slots, with the rest waiting for admission. The
 adapter uses blocking sockets on CPU workers, so use a local client
-that reads continuously. The serial scheduling control requires a
-dedicated session without `--max-batch`.
+that reads continuously. To change only the dependencies, run the
+client with `--schedule serial` or `--schedule overlap` (default on
+Flash Exec). Omni also supports `--schedule text-first`. This sets
+the per-request `X-Flash-Exec-Schedule` header and checks that the
+adapter acknowledges it. Omit the flag when measuring other servers.
 
 ```sh
 python benchmarks/speech/loopback.py tts --snapshot "$tts" --backend cuda --max-batch 8

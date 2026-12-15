@@ -7,7 +7,7 @@ from transformers import BatchFeature
 from . import batching
 from .cache import Talker, Thinker
 from .decoder import encode
-from .runtime import _Limits, _Timings, validate_limits, validate_prompt
+from .runtime import SCHEDULES, _Limits, _Timings, validate_limits, validate_prompt
 from .torch_graph import Replay
 from .waveform import Waveform
 
@@ -137,11 +137,15 @@ class Batcher(batching.Batcher):
             replay_streams,
         )
 
-    def submit(self, inputs, on_text, on_audio, *, speech_budget=None):
-        """Enqueue one unpadded prompt. Deliver text IDs and owned mono 24 kHz chunks."""
+    def submit(self, inputs, on_text, on_audio, *, speech_budget=None, schedule="overlap"):
+        """Choose overlap, text-first or serial for this prompt's text and audio streams."""
+        if schedule not in SCHEDULES:
+            raise ValueError(f"expected one of {SCHEDULES}")
         validate_prompt(inputs, self.device, self.capacity, self.config)
         if not callable(on_text):
             raise TypeError("a text callback is required")
         budget = self.code_limit if speech_budget is None else speech_budget
         ready = torch.cuda.current_stream(self.device).record_event()
-        return self._service.submit((inputs, ready), budget, on_audio, on_text)
+        return self._service.submit(
+            (inputs, ready), budget, SCHEDULES.index(schedule), on_audio, on_text
+        )

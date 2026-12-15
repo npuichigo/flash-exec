@@ -13,9 +13,9 @@ struct Inbox {
     Returns returns{events.mutex, events.changed};
     Changes input;
 
-    void publish(Mask ready, Mask stop, const int* budgets, bool close) noexcept {
+    void publish(Mask ready, Mask stop, const Admission* arrivals, bool close) noexcept {
         std::lock_guard lock(events.mutex);
-        input.publish(ready, stop, budgets, close);
+        input.publish(ready, stop, arrivals, close);
         events.changed.notify_one();
     }
     Changes take() noexcept {
@@ -43,9 +43,9 @@ extern "C" Inbox* speech_create() noexcept {
         return nullptr;
     }
 }
-extern "C" void speech_publish(Inbox* inbox, Mask ready, Mask stop, const int* budgets,
+extern "C" void speech_publish(Inbox* inbox, Mask ready, Mask stop, const Admission* arrivals,
                                int close) noexcept {
-    inbox->publish(ready, stop, budgets, close != 0);
+    inbox->publish(ready, stop, arrivals, close != 0);
 }
 extern "C" void speech_destroy(Inbox* inbox) noexcept {
     delete inbox;
@@ -171,8 +171,8 @@ template <class Model> struct Service {
     using Job = Active<typename Model::Request>;
 
     void dispatch() noexcept { model.delivery.dispatch(); }
-    std::unique_ptr<Job> admit(int slot, int budget) {
-        return std::make_unique<Job>(model, client, slot, budget);
+    std::unique_ptr<Job> admit(int slot, Admission request) {
+        return std::make_unique<Job>(model, client, slot, request);
     }
     void finish(int slot, Job& job) noexcept {
         auto& r = job.request;

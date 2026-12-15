@@ -138,6 +138,23 @@ reach B's position.
 Try [staggered clients](../benchmarks/speech/README.md#continuous-arrivals)
 to see how latency changes as the number of clients exceeds the slot count.
 
+Choose when to start the codec for each request. For example, a file
+writer can wait until the Talker reaches EOS while a listener receives
+the first frame immediately. Both requests can share Talker batches.
+
+```python
+with model.batcher(max_batch=8) as service:
+    archive = service.submit("Keep this recording.", save_chunk, overlap=False)
+    live = service.submit("Welcome back.", play_chunk)
+    live.result()
+    archive.result()
+```
+
+The [pipeline](../src/models/qwen3_tts/pipeline.hpp) selects a sender
+once per request with `exec::variant_sender`, an extension in NVIDIA
+stdexec. The same scheduler drives both. If a buffered request runs
+out of budget, the codec never starts for that request.
+
 * `replay_streams` chooses [where the branches run](#when-work-starts-and-where-it-runs)
   for the lifetime of this batcher.
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.

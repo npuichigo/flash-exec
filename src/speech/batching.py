@@ -23,6 +23,10 @@ class Graph(ct.Structure):
     )
 
 
+class _Admission(ct.Structure):
+    _fields_ = [("budget", ct.c_int), ("schedule", ct.c_int)]
+
+
 class _Stats(ct.Structure):
     _fields_ = [(name, ct.c_int) for name in ("steps", "shared", "peak")]
 
@@ -48,7 +52,7 @@ def _library():
         ct.c_void_p,
         ct.c_uint64,
         ct.c_uint64,
-        ct.POINTER(ct.c_int),
+        ct.POINTER(_Admission),
         ct.c_int,
     ]
     lib.speech_publish.restype = None
@@ -103,10 +107,10 @@ def bind_replays(count, *stages):
 class Request:
     """Cancellation of a running request completes after its last device work drains."""
 
-    def __init__(self, service, inputs, budget, on_audio, on_text):
+    def __init__(self, service, inputs, admission, on_audio, on_text):
         self._service = service
         self._inputs = inputs
-        self._budget = budget
+        self._admission = admission
         self._audio = on_audio
         self._text = on_text
         self._future = Future()
@@ -168,7 +172,7 @@ class _Service:
                 self.handle = None
                 raise
 
-    def submit(self, inputs, budget, on_audio, on_text):
+    def submit(self, inputs, budget, schedule, on_audio, on_text):
         if not callable(on_audio) or (on_text is not None and not callable(on_text)):
             raise TypeError("speech callbacks must be callable")
         if not isinstance(budget, int) or not 2 <= budget <= self.limit:
@@ -183,7 +187,7 @@ class _Service:
                 >= self.slots + self.pending
             ):
                 raise BufferError("speech queue is full")
-            request = Request(self, inputs, budget, on_audio, on_text)
+            request = Request(self, inputs, _Admission(budget, schedule), on_audio, on_text)
             self.waiting.append(request)
             self.changed.notify()
             return request
@@ -259,7 +263,7 @@ class _Service:
 
     def _feed(self):
         try:
-            budgets = (ct.c_int * self.slots)()
+            arrivals = (_Admission * self.slots)()
             with self.backend.activate():
                 while group := self._reserve():
                     prepared = self._prepare(group)
@@ -271,11 +275,11 @@ class _Service:
                             request._inputs = None
                             request._published = 1 << slot
                             ready |= request._published
-                            budgets[slot] = request._budget
+                            arrivals[slot] = request._admission
                             if request._stop:
                                 stop |= request._published
                         if ready:
-                            self.lib.speech_publish(self.handle, ready, stop, budgets, False)
+                            self.lib.speech_publish(self.handle, ready, stop, arrivals, False)
                             self.changed.notify_all()
                     del prepared, group
         except BaseException as exc:  # noqa: BLE001 - fail the service on a device error

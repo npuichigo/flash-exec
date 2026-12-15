@@ -70,20 +70,21 @@ struct Batch {
         speech::Delivery& delivery;
         std::vector<float> audio_buffer;
         int slot;
+        bool overlap;
         cuda::Timer timer;
         Times times{};
         speech::Stats stats[2];
         Decode decode;
         Render render;
         Pipeline<Decode, Render, Request> pipeline;
-        Request(Batch& b, const speech::Client& c, int s, int limit)
-            : client(c), delivery(b.delivery), slot(s), decode{{b.plan, 0, s, stats[0]}, timer, times},
-              render{{b.plan, 1, s, stats[1]}, b},
-              pipeline({limit, b.options.generation.first, b.options.generation.chunk}, decode, render,
-                       *this) {
-            if (limit > b.options.generation.limit) throw std::invalid_argument("TTS frame budget");
+        Request(Batch& b, const speech::Client& c, int s, speech::Admission a)
+            : client(c), delivery(b.delivery), slot(s), overlap(a.schedule != 0),
+              decode{{b.plan, 0, s, stats[0]}, timer, times}, render{{b.plan, 1, s, stats[1]}, b},
+              pipeline({a.budget, b.options.generation.first, b.options.generation.chunk}, decode,
+                       render, *this) {
+            if (a.budget > b.options.generation.limit) throw std::invalid_argument("TTS frame budget");
         }
-        auto stream() { return pipeline.stream(); }
+        auto stream() { return pipeline.select(overlap); }
         void poll() noexcept { pipeline.poll(); }
         auto operator()(std::span<float> pcm) {
             audio_buffer.assign(pcm.begin(), pcm.end());

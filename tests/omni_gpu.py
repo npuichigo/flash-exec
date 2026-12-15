@@ -163,7 +163,34 @@ def continuous(model, red, blue, heard, diffusion):
             assert 1 <= wave.index.item() < wave.steps
         if diffusion == "step":
             blocked_input(service, red, blue)
+            mixed_schedules(service, red, blue)
     print("Continuous batching passed", diffusion)
+
+
+def mixed_schedules(service, red, blue):
+    try:
+        service.submit(red, print, print, schedule="unknown")
+    except ValueError as exc:
+        assert "text-first" in str(exc)
+    else:
+        raise AssertionError("admitted an unknown schedule")
+
+    pieces = [[], [], []]
+    jobs = [
+        service.submit(prompt, lambda _: None, output.append, schedule=schedule)
+        for prompt, output, schedule in zip(
+            (red, blue, red), pieces, ("overlap", "text-first", "serial"), strict=True
+        )
+    ]
+    live, text, buffered = results = [job.result(60) for job in jobs]
+    assert live["talk_start"] < live["text_done"]
+    assert text["text_done"] <= text["talk_start"]
+    assert text["render_start"] < text["codes_done"]
+    assert buffered["text_done"] <= buffered["talk_start"]
+    assert buffered["codes_done"] <= buffered["render_start"]
+    for chunks, result in zip(pieces, results, strict=True):
+        assert sum(map(len, chunks)) == result["speech_codes"] * 480
+        assert result["batches"]["talker"]["shared"] > 0
 
 
 def blocked_input(service, red, blue):

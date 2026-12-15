@@ -102,7 +102,8 @@ struct Simulation {
             if (current[i] == 3 && tick == 32) input.cancel |= bit(i);
             if (current[i] < 0 && id < 5 && (!id || tick >= 3)) {
                 input.admit |= bit(i);
-                input.budgets[i] = id++;
+                input.requests[i] = {id, id % 3};
+                ++id;
             }
         }
         input.closed = id == 5;
@@ -114,7 +115,9 @@ struct Simulation {
         assert(!idle && tick < 500);
         ++tick;
     }
-    std::unique_ptr<Active<Request>> admit(int slot, int id) {
+    std::unique_ptr<Active<Request>> admit(int slot, Admission request) {
+        int id = request.budget;
+        assert(request.schedule == id % 3);
         assert(id == next++);
         int lengths[] = {91, 4, 25, 51, 11};
         assert(current[slot] == -1);
@@ -275,10 +278,11 @@ int main() {
     // A cancellation that races the last completion belongs to the
     // outgoing occupant. A later publication resets that bit.
     Changes input;
-    int budgets[2]{7, 8};
+    Admission requests[2]{{7, 1}, {8, 2}};
     input.publish(0, bit(1), nullptr, false);
-    input.publish(bit(0) | bit(1), bit(0), budgets, true);
-    assert(input.closed && input.cancel == bit(0) && input.budgets[1] == 8);
+    input.publish(bit(0) | bit(1), bit(0), requests, true);
+    assert(input.closed && input.cancel == bit(0) && input.requests[1].budget == 8);
+    assert(input.requests[0].schedule == 1 && input.requests[1].schedule == 2);
     simulate(false);
     simulate(true);
     std::cout << "Speech batching, staggered admission, refill and cancellation passed\n";
