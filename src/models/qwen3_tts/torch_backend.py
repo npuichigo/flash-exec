@@ -50,6 +50,7 @@ class Window:
             self.span.data_ptr(),
             self.pcm.data_ptr(),
             width,
+            72,
         )
 
 

@@ -71,8 +71,13 @@ class Prompt:
 class Model:
     """Load one local snapshot, or download the pinned public revision."""
 
-    def __init__(self, path=None, *, device=0):
-        from .torch_backend import TorchModel
+    def __init__(self, path=None, *, device=0, backend="torch"):
+        if backend == "torch":
+            from .torch_backend import TorchModel as Backend
+        elif backend == "cuda":
+            from .cuda_backend import CudaModel as Backend
+        else:
+            raise ValueError("backend must be torch or cuda")
 
         if path is None:
             from huggingface_hub import snapshot_download
@@ -80,7 +85,7 @@ class Model:
             path = snapshot_download(CHECKPOINT, revision=REVISION)
         path = Path(path)
         self.prompt = Prompt(path)
-        self.backend = TorchModel(path, device)
+        self.backend = Backend(path, device)
 
     def capture(self, *, capacity=96, limit=256, first=1, chunk=4, sample=True):
         """Capture a reusable session for one request at a time."""

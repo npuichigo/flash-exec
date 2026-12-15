@@ -16,6 +16,8 @@ or [Qwen3-TTS](../docs/tts.md) with `-DFLASH_EXEC_BUILD_TTS=ON`.
 Both optional packages use CUDA driver headers and the driver library.
 They build independently of the Qwen3 and Qwen3.5 text backends.
 Their Python dependencies are only needed at runtime.
+To include the [native TTS backend](../docs/tts.md#native-cuda), select
+`FLASH_EXEC_BACKEND=cuda` or `hopper` as well. This adds NVCC and cuBLAS.
 
 ## Getting stdexec
 

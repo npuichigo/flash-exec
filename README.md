@@ -320,6 +320,11 @@ time after that. It flushes the short final chunk on EOS. Switching
 to `let_value` at the same boundary makes playback wait for the
 entire utterance, with the same model and CUDA Graphs.
 
+The two coroutines also work with a [native CUDA backend](docs/tts.md#native-cuda)
+that loads safetensors directly. It keeps the codec's attention and
+convolution history on the GPU between chunks. The client can switch
+with `Model(backend="cuda")` and run without PyTorch.
+
 ### What happens when the speech budget runs out?
 
 Suppose the Talker hits its step limit just as Token2Wav starts a

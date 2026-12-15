@@ -17,7 +17,8 @@ class Generator(ct.Structure):
 
 class Wave(ct.Structure):
     _fields_ = [(k, ct.c_void_p) for k in ("stream", "graph", "span", "samples")] + [
-        ("width", ct.c_int)
+        ("width", ct.c_int),
+        ("history", ct.c_int),
     ]
 
 

@@ -1,11 +1,12 @@
 #pragma once
-#include "pipeline.hpp"
+#include <cstddef>
 #include <cuda.h>
 #include <cstdint>
 
 namespace flash::qwen3_tts {
 // These handles and pinned mailboxes are borrowed for one synchronous
 // submission. Their owner may reuse them once flash_tts returns.
+struct Options;
 struct Generator {
     CUstream stream;
     CUgraphExec prefill, step;
@@ -16,7 +17,7 @@ struct Wave {
     CUgraphExec graph;
     std::int64_t* range;
     float* samples;
-    int width;
+    int width, history;
 };
 struct Times {
     double prefill, first_frame, first_audio, codes_done, done;

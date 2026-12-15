@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("speech.wav"))
     parser.add_argument("--voice", default="Ryan")
     parser.add_argument("--language", default="English")
+    parser.add_argument("--backend", choices=("torch", "cuda"), default="torch")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument(
         "--capacity",
@@ -44,7 +45,7 @@ def main():
         help="generate all codes before rendering audio",
     )
     args = parser.parse_args()
-    model = Model(args.model, device=args.device)
+    model = Model(args.model, device=args.device, backend=args.backend)
     session = model.capture(
         capacity=args.capacity,
         limit=args.limit,

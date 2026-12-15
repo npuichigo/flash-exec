@@ -7,6 +7,43 @@ For an image or a spoken question, see [Qwen2.5-Omni](omni.md).
 
 ## Build and run
 
+Both backends run the [same sender graph](../src/models/qwen3_tts/pipeline.hpp).
+Choose the CUDA backend to load safetensors directly and keep the codec
+state between deliveries. Choose PyTorch to record graphs from the
+model package. Each backend has its own build and runtime dependencies.
+
+### Native CUDA
+
+Use a CUDA 12.8 toolkit with NVCC, cuBLAS and a GPU with compute
+capability 8.0 or newer. This example targets an H100. Set
+`CMAKE_CUDA_ARCHITECTURES` for your GPU.
+
+```sh
+python3.12 -m venv .venv-tts-cuda
+. .venv-tts-cuda/bin/activate
+python -m pip install numpy==2.2.6 tokenizers==0.22.2 soundfile==0.14.0
+cmake -S . -B build/tts-cuda -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BUILD_QWEN=OFF -DFLASH_EXEC_BUILD_TTS=ON \
+  -DFLASH_EXEC_BACKEND=cuda -DCMAKE_CUDA_ARCHITECTURES=90
+cmake --build build/tts-cuda --target flash_tts -j4
+export PYTHONPATH="$PWD/build/tts-cuda"
+python -m qwen3_tts 'The capital of France is Paris.' --backend cuda --output paris.wav
+```
+
+Python tokenizes the text, supplies uniform random draws and receives
+PCM. [Native code](../src/models/qwen3_tts/native/backend.cu) owns
+the weights and captures BF16 computation. The loader checks tensor
+shapes and converts the FP32 codec weights during upload. No Torch
+runtime, model package, SoX executable or weight conversion step is
+required. With a local snapshot you can omit the download.
+
+Set `-DFLASH_EXEC_TEST_TTS_CUDA=/path/to/snapshot` at configure time
+to enable `ctest --test-dir build/tts-cuda -R tts-native --output-on-failure`.
+The test streams multiple requests, interrupts the client and
+compares chunk sizes across a long utterance in a process without PyTorch.
+
+### PyTorch
+
 The following commands use Linux, CMake 3.24+, a C++20 compiler,
 CUDA 12.8 and a BF16-capable GPU. Install the SoX executable on your
 system for the Qwen package. We tested with Python 3.12 on an H100.
@@ -38,7 +75,7 @@ The [host test](../tests/tts.cpp) also runs in a CPU-only build.
 from qwen3_tts import Model
 import soundfile as sf
 
-model = Model()
+model = Model(backend="cuda")  # or Model(backend="torch")
 speech = model.capture(capacity=96, limit=256, first=1, chunk=4)
 for i, text in enumerate(["The meeting starts at nine.", "Please bring a pencil."]):
     with sf.SoundFile(f"line-{i}.wav", "w", 24000, 1, subtype="PCM_16") as out:
@@ -68,8 +105,8 @@ reaches the caller. One session serves one request at a time.
 
 ## What runs where
 
-PyTorch loads the checkpoint and records BF16 CUDA Graphs on two streams.
-It also embeds the input text. The [C++ driver](../src/models/qwen3_tts/cuda.cpp)
+Each backend records CUDA Graphs on two streams.
+The [C++ driver](../src/models/qwen3_tts/cuda.cpp)
 replays the graphs and reads pinned completion mailboxes. A CUDA callback
 only wakes the submitting thread. That thread resumes both coroutines.
 There is no Python token loop.
@@ -79,12 +116,25 @@ There is no Python token loop.
    The stop decision crosses to the host once per frame.
 2. The [producer](../src/models/qwen3_tts/pipeline.hpp) publishes complete
    frames. The renderer waits for its target count or the end of the stream.
-3. The codec reads up to 72 preceding frames for context. It fills unused
-   graph positions from the last available code so it can never read a
-   frame still being written. Only the new PCM samples reach the callback.
+3. The PyTorch codec replays up to 72 preceding frames for context.
+   The [native codec](../src/models/qwen3_tts/native/codec.cuh) reuses a
+   ring of attention keys and values, causal convolution inputs and the
+   overlapping tails of transposed convolutions. The first frame starts
+   fresh. Both backends fill unused graph positions from the last available
+   code. Only the new PCM samples reach the callback.
+
+The [native Talker](../src/models/qwen3_tts/native/talker.cuh) uses cuBLAS
+for the prompt and specialized matrix-vector kernels for generation.
+For a single row it combines normalization with QKV or gated projections
+and folds residual additions into the output. The residual predictor has
+its own 16-position attention path. These kernels, the stateful codec
+and the capture strategy all affect performance. Comparing the two
+backends measures their combined effect.
 
 The returned times are milliseconds from native submission. They exclude
-loading, capture, tokenization and prompt preparation. `first_audio` ends
+loading, capture, tokenization and work done before graph submission.
+Native prefill includes the text projection. The PyTorch backend prepares
+text embeddings before replay. `first_audio` ends
 just before the first callback. `done` includes all callback work.
 For playback measurements, time the receiving client as well.
 

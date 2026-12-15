@@ -1,0 +1,141 @@
+#pragma once
+#include "runtime.cuh"
+
+namespace flash::qwen3_tts::native {
+enum class Epilogue { linear, residual, gate };
+using Act = Epilogue;
+
+struct alignas(16) Pack {
+    __nv_bfloat162 halves[4];
+};
+
+__device__ inline float dot(Pack a, Pack b, float acc) {
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        float2 x = __bfloat1622float2(a.halves[i]);
+        float2 y = __bfloat1622float2(b.halves[i]);
+        acc = fmaf(x.y, y.y, fmaf(x.x, y.x, acc));
+    }
+    return acc;
+}
+
+// One warp streams one output row. The two-row initial predictor pass
+// shares each 128-bit weight load. Fuse the SiLU product or residual before
+// the output leaves the warp. All sums accumulate in FP32.
+template <int Rows, int K, Act Op>
+__global__ void gemv(const BF* __restrict__ input, const BF* __restrict__ weight, BF* output, int n) {
+    int col = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+    if (col >= n) return;
+    auto x = reinterpret_cast<const Pack*>(input);
+    auto w = reinterpret_cast<const Pack*>(weight) + col * (K / 8);
+    float acc[Rows] = {}, up[Rows] = {};
+#pragma unroll
+    for (int i = 0; i < K / 8; i += 32) {
+        Pack a = w[i + lane], b;
+        if constexpr (Op == Act::gate) b = w[n * (K / 8) + i + lane];
+#pragma unroll
+        for (int j = 0; j < Rows; ++j) {
+            Pack value = x[j * (K / 8) + i + lane];
+            acc[j] = dot(a, value, acc[j]);
+            if constexpr (Op == Act::gate) up[j] = dot(b, value, up[j]);
+        }
+    }
+#pragma unroll
+    for (int j = 0; j < Rows; ++j) {
+        float v = f32(bf(warp_sum(acc[j])));
+        if constexpr (Op == Act::gate) v = f32(bf(silu(v))) * f32(bf(warp_sum(up[j])));
+        if (!lane) {
+            if constexpr (Op == Act::residual) v += f32(output[j * n + col]);
+            output[j * n + col] = bf(v);
+        }
+    }
+}
+
+// Decode uses a single 1024-channel row for both projections. Load each
+// weight tile before reducing RMS and share the normalized row across
+// the four warps. This keeps the dependent projection in the same launch.
+template <bool Gate>
+__global__ void fused_input(const BF* __restrict__ in, const BF* __restrict__ norm,
+                            const BF* __restrict__ weight, BF* output, int n) {
+    __shared__ uint4 shared[128];
+    auto tile = reinterpret_cast<Pack*>(shared);
+    int t = threadIdx.x, col = blockIdx.x * 4 + t / 32, lane = t % 32;
+    auto w = reinterpret_cast<const Pack*>(weight) + col * 128 + lane;
+    auto x = reinterpret_cast<const Pack*>(in)[t];
+    auto scale = reinterpret_cast<const Pack*>(norm)[t];
+    Pack a[4], b[4];
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        a[j] = w[j * 32];
+        if constexpr (Gate) b[j] = w[n * 128 + j * 32];
+    }
+    float ss = dot(x, x, 0.f);
+    float inv = rsqrtf(sum<128>(ss) * (1.f / 1024) + 1.e-6f);
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        float2 z = __bfloat1622float2(x.halves[j]), p = __bfloat1622float2(scale.halves[j]);
+        x.halves[j] = __floats2bfloat162_rn(z.x * inv * p.x, z.y * inv * p.y);
+    }
+    tile[t] = x;
+    __syncthreads();
+    float acc = 0.f, up = 0.f;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        auto y = tile[j * 32 + lane];
+        acc = dot(a[j], y, acc);
+        if constexpr (Gate) up = dot(b[j], y, up);
+    }
+    float value = f32(bf(warp_sum(acc)));
+    if constexpr (Gate) value = f32(bf(silu(value))) * f32(bf(warp_sum(up)));
+    if (!lane) output[col] = bf(value);
+}
+
+__global__ void finish_gate(const BF* in, BF* out, int width) {
+    int r = blockIdx.y, i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < width)
+        out[r * width + i] =
+            bf(f32(bf(silu(f32(in[2 * r * width + i])))) * f32(in[(2 * r + 1) * width + i]));
+}
+
+__global__ void add(BF* x, const BF* y, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) x[i] = bf(f32(x[i]) + f32(y[i]));
+}
+
+template <int K, Act Op = Act::linear>
+void project(const Math& math, const BF* input, const BF* weights, BF* output, int rows, int n,
+             BF* scratch = nullptr) {
+    if (rows == 1)
+        gemv<1, K, Op><<<(n + 3) / 4, 128, 0, math.stream>>>(input, weights, output, n);
+    else if (rows == 2)
+        gemv<2, K, Op><<<(n + 3) / 4, 128, 0, math.stream>>>(input, weights, output, n);
+    else {
+        math.linear(input, weights, Op == Act::linear ? output : scratch, rows, K,
+                    Op == Act::gate ? 2 * n : n);
+        if constexpr (Op == Act::gate)
+            finish_gate<<<dim3((n + 255) / 256, rows), 256, 0, math.stream>>>(scratch, output, n);
+        if constexpr (Op == Act::residual)
+            add<<<(rows * n + 255) / 256, 256, 0, math.stream>>>(output, scratch, rows * n);
+    }
+}
+
+template <int K>
+__global__ void rms(const BF* x, const BF* weight, BF* out, float epsilon,
+                    const int* length = nullptr) {
+    int row = length ? *length - 1 : int(blockIdx.x);
+    int offset = row * K;
+    float a[K / 256], v = 0;
+#pragma unroll
+    for (int j = 0; j < K / 256; ++j) {
+        float z = f32(x[offset + j * 256 + threadIdx.x]);
+        a[j] = z;
+        v = fmaf(z, z, v);
+    }
+    float scale = rsqrtf(sum<256>(v) / K + epsilon);
+#pragma unroll
+    for (int j = 0; j < K / 256; ++j) {
+        int i = j * 256 + threadIdx.x;
+        out[blockIdx.x * K + i] = bf(a[j] * scale * f32(weight[i]));
+    }
+}
+} // namespace flash::qwen3_tts::native
