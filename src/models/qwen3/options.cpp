@@ -77,6 +77,7 @@ Options Options::from_environment() {
     o.fa3_min = number("FLASH_FA3_DECODE").value_or(o.fa3_min);
     o.xqa_min = number("FLASH_XQA").value_or(o.xqa_min);
     o.tune_gemm = flag("FLASH_TUNE_GEMM", o.tune_gemm);
+    o.suffix = flag("FLASH_SUFFIX", o.suffix);
     o.prefill_sms = number("FLASH_PHASE_SMS");
     o.fixed_partition = flag("FLASH_PHASE_FIXED", o.fixed_partition);
     o.full_prefill = flag("FLASH_FULL_PREFILL", o.full_prefill);
@@ -104,6 +105,10 @@ void Options::validate(Limits l) const {
         throw std::invalid_argument("a fixed partition requires a positive prefill SM budget");
     if (full_prefill && fixed_partition)
         throw std::invalid_argument("a fixed partition cannot use full-device prefill");
+    if (suffix && (l.sampling.temperature != 0 || prefill_sms || backend != Backend::custom ||
+                   attention == Attention::contiguous))
+        throw std::invalid_argument(
+            "suffix verification requires greedy paged decode on one custom compute stream");
     if (prepare_mixed && (!graphs || !buckets || !separate || prefill_sms || tune_gemm ||
                           attention == Attention::contiguous || attention == Attention::fa3))
         throw std::invalid_argument(
@@ -115,7 +120,7 @@ void Options::validate(Limits l) const {
 #endif
 #ifndef FLASH_HOPPER
     if (attention == Attention::flashinfer || attention == Attention::fa3 || prepare_mixed ||
-        tune_gemm || prefill_sms || full_prefill)
+        tune_gemm || prefill_sms || full_prefill || suffix)
         throw std::invalid_argument("this option requires FLASH_EXEC_BACKEND=hopper");
 #endif
 #ifndef FLASH_FA3

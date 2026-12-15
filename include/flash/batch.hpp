@@ -60,11 +60,16 @@ using Samples = std::span<const int>;
 // tentative tail. Row::position only counts confirmed tokens plus one per
 // outstanding verification. A separate prompt_runner returns ordinary IDs.
 struct Verification {
+    // The runner chooses a mode for each frame during launch. Ordinary
+    // frames return one ID per selection, without an acceptance vector.
+    // A verifier with device-side positions can overlap the next launch.
+    // A host-side planner needs the count before it can advance positions.
+    enum class Mode { ordinary, ahead, check_stop, wait_for_count };
     virtual ~Verification() = default;
     virtual int width() const noexcept = 0;
     virtual std::span<const int> accepted(int frame) const noexcept = 0;
     virtual bool state_ready(int frame) = 0;
-    virtual bool check_before_launch() const noexcept { return true; }
+    virtual Mode mode(int /*frame*/) const noexcept { return Mode::check_stop; }
 };
 
 // One submitting thread. Device state changes in launch order. Inputs are

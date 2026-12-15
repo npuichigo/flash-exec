@@ -16,11 +16,67 @@ using B = __nv_bfloat16;
 using gpu::check;
 #include "models/qwen3/vectors.cuh"
 #include "models/qwen3/paged.cuh"
+#include "models/qwen3/suffix.cuh"
 
 template <class T> auto buffer(size_t size) {
     T* data;
     check(cudaMallocManaged(&data, size * sizeof(T)));
     return std::unique_ptr<T[], decltype(&cudaFree)>(data, cudaFree);
+}
+
+__global__ void run_propose(const suffix::Inputs* input, Row* rows, int* select, int* feedback,
+                            const int* history, int context) {
+    suffix::propose(input, rows, select, feedback, history, context);
+}
+
+__global__ void run_accept(const suffix::Inputs* input, const Row* rows, int* samples, int* feedback,
+                           int count) {
+    suffix::accept(input, rows, samples, feedback, count);
+}
+
+void proposals() {
+    constexpr int count = 5, context = 24, width = suffix::width;
+    auto input = buffer<suffix::Inputs>(1);
+    auto rows = buffer<Row>(count * width);
+    auto select = buffer<int>(count * width + 1), feedback = buffer<int>(4);
+    auto words = buffer<int>(4 * context), output = buffer<int>(2 * count * (width + 1));
+    int offset = count * (width + 1);
+    input[0].output_offset = offset;
+    std::fill_n(output.get(), 2 * offset, -1);
+    for (int i = 0; i < 4; ++i) {
+        int slot = 3 - i;
+        int prefix[] = {5, 6, 7, 8, 9, 10, 5, 6, 7, 11 + i, 12, 13, 7, 5, 6};
+        std::copy_n(prefix, 15, words.get() + slot * context);
+        feedback[slot] = i ? 7 : 42;
+        input[0].requests[i] = {slot, 15, Row::previous};
+    }
+    input[0].requests[4] = {-1, 0, 0};
+    run_propose<<<count, 32>>>(input.get(), rows.get(), select.get() + 1, feedback.get(), words.get(),
+                               context);
+    check(cudaGetLastError());
+    check(cudaDeviceSynchronize());
+    if (select[0] != offset) throw std::runtime_error("wrong result ring offset");
+    for (int i = 0; i < count; ++i) {
+        // Two equal matches and a shorter, newer one. The first request
+        // has no matching prefix and must repeat the last token.
+        int expected[] = {7, 11 + i, 12, 13};
+        for (int j = 0; j < width; ++j) {
+            int r = i * width + j;
+            if (select[r + 1] != r || rows[r].slot != 3 - i ||
+                (i < 4 && (rows[r].position != 15 + j || rows[r].token != (i ? expected[j] : 42))))
+                throw std::runtime_error("incorrect suffix proposal");
+            // Force rejection at each position, then full acceptance.
+            output[offset + r] = j < i && j + 1 < width ? expected[j + 1] : 90 + j;
+        }
+    }
+    run_accept<<<1, 32>>>(input.get(), rows.get(), output.get(), feedback.get(), count);
+    check(cudaGetLastError());
+    check(cudaDeviceSynchronize());
+    for (int i = 0; i < 4; ++i)
+        if (feedback[3 - i] != 90 + i || output[offset + count * width + i] != i + 1)
+            throw std::runtime_error("incorrect accepted prefix or feedback");
+    for (int i = 0; i < offset; ++i)
+        if (output[i] != -1) throw std::runtime_error("clobbered pending readback");
 }
 
 __global__ void prepare(B* x, B* k, B* v, const Row* rows, KVMap map, int heads, PageNorm norm, int n,
@@ -39,12 +95,21 @@ __global__ void split(const B* x, B* k, B* v, Partial* states, const Row* rows, 
     split_decode(x, k, v, states, rows, map, heads, pieces, norm, out);
 }
 
+template <int Span>
 __global__ void merge(const Partial* states, B* out, const Row* rows, int heads, int pieces) {
-    merge_pages<split_span>(states, out, rows, heads, pieces, nullptr);
+    merge_pages<Span>(states, out, rows, heads, pieces, nullptr);
 }
 
-template <int G, int Mma, int pages, int N> void exercise(const int (&positions)[N]) {
-    constexpr int n = N + 1, kv = 2, heads = G * kv, width = (heads + 2 * kv) * head;
+template <int Group, bool Refine>
+__global__ void verify(const B* x, B* k, B* v, Partial* states, const Row* rows, KVMap map, int heads,
+                       int pages, B* out) {
+    verify_mma<Group, Refine>(x, k, v, states, rows, map, heads, pages, out);
+}
+
+template <int G, int Mma, int pages, bool verifying = false, int N>
+void exercise(const int (&positions)[N]) {
+    constexpr int span = verifying ? suffix::width : 1;
+    constexpr int n = (N + 1) * span, kv = 2, heads = G * kv, width = (heads + 2 * kv) * head;
     constexpr int tokens = pages * Pages::size, cache = N * kv * tokens * head;
     auto ids = buffer<int>(N * pages);
     // Reverse page order and wrap across slots. A logical page need not
@@ -52,9 +117,10 @@ template <int G, int Mma, int pages, int N> void exercise(const int (&positions)
     for (int i = 0; i < N * pages; ++i)
         ids[i] = (N * pages + 3 - i) % (N * pages);
     auto rows = buffer<Row>(n);
-    for (int i = 0; i < N; ++i)
-        rows[i] = {i, positions[i], 7};
-    rows[N] = {-1, 0, 0};
+    for (int i = 0; i < n; ++i) {
+        int slot = i / span;
+        rows[i] = slot < N ? Row{slot, positions[slot] + i % span, 7} : Row{-1, 0, 0};
+    }
     KVMap map{ids.get(), pages, kv};
     auto x = buffer<B>(n * width), k = buffer<B>(cache), v = buffer<B>(cache);
     auto rk = buffer<B>(cache), rv = buffer<B>(cache);
@@ -74,7 +140,21 @@ template <int G, int Mma, int pages, int N> void exercise(const int (&positions)
         result[j] = B(NAN);
     PageNorm norm{w.get(), w.get() + head, table.get()};
     auto states = buffer<Partial>(n * pages * 2 * heads);
-    if constexpr (pages == 1) {
+    auto prepared = buffer<B>(n * width);
+    if constexpr (verifying) {
+        // A proposal can straddle a physical page. The later tokens
+        // share KV loads with earlier queries but must stay invisible.
+        std::copy_n(x.get(), n * width, prepared.get());
+        prepare<<<(n * (heads + kv) + 3) / 4, 128>>>(prepared.get(), k.get(), v.get(), rows.get(), map,
+                                                     heads, norm, n, result.get());
+        check(cudaGetLastError());
+        verify<G, Mma == 0><<<n * heads / 8 * pages, 256>>>(prepared.get(), k.get(), v.get(),
+                                                            states.get(), rows.get(), map, heads, pages,
+                                                            result.get());
+        check(cudaGetLastError());
+        if constexpr (pages > 1)
+            merge<Pages::size><<<n * heads, 32>>>(states.get(), result.get(), rows.get(), heads, pages);
+    } else if constexpr (pages == 1) {
         fused<G, Mma>
             <<<n * kv, 256>>>(x.get(), k.get(), v.get(), rows.get(), map, heads, norm, result.get());
     } else {
@@ -83,7 +163,7 @@ template <int G, int Mma, int pages, int N> void exercise(const int (&positions)
         split<<<n * kv * pieces, 256>>>(x.get(), k.get(), v.get(), states.get(), rows.get(), map, heads,
                                         pieces, norm, result.get());
         check(cudaGetLastError());
-        merge<<<n * heads, 32>>>(states.get(), result.get(), rows.get(), heads, pieces);
+        merge<split_span><<<n * heads, 32>>>(states.get(), result.get(), rows.get(), heads, pieces);
     }
     check(cudaGetLastError());
     // This independent launch uses the normal prefill path to produce
@@ -101,8 +181,8 @@ template <int G, int Mma, int pages, int N> void exercise(const int (&positions)
             int off = (i * heads + a) * head;
             std::array<double, head> values{};
             double total = 0;
-            for (int t = 0; i < N && t <= positions[i]; ++t) {
-                int page = ids[i * pages + t / Pages::size];
+            for (int t = 0; rows[i].slot >= 0 && t <= rows[i].position; ++t) {
+                int page = ids[rows[i].slot * pages + t / Pages::size];
                 int base = ((page * kv + a / G) * Pages::size + t % Pages::size) * head;
                 double dot = 0;
                 for (int j = 0; j < head; ++j)
@@ -126,6 +206,7 @@ template <int G, int Mma, int pages, int N> void exercise(const int (&positions)
 } // namespace flash::qwen
 
 int main() try {
+    flash::qwen::proposals();
     constexpr int single[] = {0, 1, 31, 128, 255};
     flash::qwen::exercise<2, 0, 1>(single);
     flash::qwen::exercise<2, 2, 1>(single);
@@ -134,6 +215,13 @@ int main() try {
     flash::qwen::exercise<2, 0, 3>({127, 255, 384, 511, 512, 640, 767});
     flash::qwen::exercise<2, 0, 4>({256, 383, 640, 768, 895, 896, 1023});
     flash::qwen::exercise<2, 0, 8>({127, 1024, 2047});
+    flash::qwen::exercise<2, 0, 1, true>({0, 1, 30, 127, 252});
+    flash::qwen::exercise<4, 2, 1, true>({0, 1, 31, 128, 252});
+    constexpr int crossing[] = {2, 127, 253, 254, 255, 256, 509, 510, 511, 764};
+    flash::qwen::exercise<2, 0, 3, true>(crossing);
+    flash::qwen::exercise<2, 2, 3, true>(crossing);
+    flash::qwen::exercise<4, 0, 3, true>(crossing);
+    flash::qwen::exercise<4, 2, 3, true>(crossing);
     return 0;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

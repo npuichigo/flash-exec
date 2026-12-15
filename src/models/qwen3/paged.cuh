@@ -87,6 +87,8 @@ struct Page {
     Partial* partial;
     B* result;
 
+    __device__ const B* data(int g) const { return query + g * head; }
+    __device__ int visible(int) const { return length; }
     __device__ void store(int g, int d, float y, float z, float peak) const {
         if (result) {
             result[g * head + d] = B(y / z);
@@ -280,3 +282,5 @@ __device__ __forceinline__ void merge_pages(const Partial* input, B* out, const 
     for (int d = 0; d < 4; ++d)
         out[(i * heads + a) * head + t + d * 32] = B(x[d] / z);
 }
+
+#include "verify_mma.cuh"

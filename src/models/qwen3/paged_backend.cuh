@@ -30,7 +30,7 @@ struct PagedBackend {
     }
 
     int fa3_min = 0;
-    bool packed_decode = false;
+    bool packed_decode = false, verifying = false;
 #ifdef FLASH_XQA
     int xqa_min = 0;
     bool use_xqa = false;
@@ -52,7 +52,8 @@ struct PagedBackend {
         return n;
     }
 
-    PagedBackend(Resources& r, Shape shape, Limits limits, const Options& options, int capacity)
+    PagedBackend(Resources& r, Shape shape, Limits limits, const Options& options, int capacity,
+                 int max_queries)
         : res(r), s(shape), l(limits),
           pages(l.slots, l.context, capacity ? capacity * Pages::size : budget(s, options.kv_tokens)),
           plan(sms(), s.heads, l.slots, l.rows, pages.width), fa3(options.attention == Attention::fa3),
@@ -80,7 +81,7 @@ struct PagedBackend {
             scratch = res.allocate<int>(4 * ((l.slots + 3) / 4 * 4) + 1);
         }
         rotary = res.allocate<B>(size_t(l.context) * head);
-        size_t pairs = size_t(l.slots) * pages.width;
+        size_t pairs = size_t(max_queries) * pages.width;
         size_t states = can_split() ? std::max(pairs, 2 * std::min(pairs, split_limit)) : pairs;
         partial = res.allocate<Partial>(states * s.heads);
         for (auto& f : res.frames) {
@@ -147,19 +148,32 @@ struct PagedBackend {
         bool mixed_bucket = false;
     };
 
-    Staged stage(Staging& f, Batch b, bool capture) {
+    void begin(Staging& f) {
         if (pages.changed) {
             std::copy(pages.map.begin(), pages.map.end(), f.pages);
             check(cudaMemcpyAsync(table, f.pages, pages.map.size() * sizeof(int),
                                   cudaMemcpyHostToDevice, res.stream));
             pages.changed = false;
         }
-        int n = int(b.rows.size());
         mixed = false;
         packed_decode = false;
 #ifdef FLASH_XQA
         use_xqa = false;
 #endif
+    }
+    void plan_splits(std::span<const Row> requests, int width) {
+        int max_len = 1;
+        for (auto row : requests)
+            max_len = std::max(max_len, row.position + width);
+        splits = 1;
+        while (splits < Pages::count(max_len))
+            splits *= 2;
+        splits = std::min(splits, pages.width);
+    }
+
+    Staged stage(Staging& f, Batch b, bool capture) {
+        begin(f);
+        int n = int(b.rows.size());
         if (b.rows.size() != b.select.size()) {
             splits = 0;
             // A single-query slot would occupy a whole 128-row prefill
@@ -184,13 +198,7 @@ struct PagedBackend {
                     return {*width, int(b.select.size()), true};
             return {n, int(b.select.size())};
         }
-        int max_len = 1;
-        for (auto row : b.rows)
-            max_len = std::max(max_len, row.position + 1);
-        splits = 1;
-        while (splits < Pages::count(max_len))
-            splits *= 2;
-        splits = std::min(splits, pages.width);
+        plan_splits(b.rows, 1);
         int padded = capture && buckets && n > 16 ? std::min(l.slots, (n + 15) / 16 * 16) : n;
 #ifdef FLASH_XQA
         if (xqa_min && padded >= xqa_min) {
@@ -219,6 +227,18 @@ struct PagedBackend {
             res.launch<merge_pages<>>(n * s.heads, 32, partial, out, rows, s.heads, tiles, active);
     }
 
+    template <int Sharing> void verify(int n, B* qkv, B* k, B* v, B* out, Row* rows) {
+        int blocks = n * s.heads / 8 * splits;
+        if (!mma)
+            res.launch<verify_mma<Sharing, true>>(blocks, 256, qkv, k, v, partial, rows, map, s.heads,
+                                                  splits, out);
+        else
+            res.launch<verify_mma<Sharing, false>>(blocks, 256, qkv, k, v, partial, rows, map, s.heads,
+                                                   splits, out);
+        if (splits > 1)
+            res.launch<merge_pages<>>(n * s.heads, 32, partial, out, rows, s.heads, splits,
+                                      static_cast<const int*>(nullptr));
+    }
     void attention(int layer, int n, B* tmp, const B* qw, const B* kw, B* k, B* v, B* out, Row* rows) {
         int warps = n * (s.heads + s.kv_heads);
 #ifdef FLASH_XQA
@@ -230,8 +250,8 @@ struct PagedBackend {
             return;
         }
 #endif
-        if (splits > 1 && splits <= 8 && size_t(n) * splits <= split_limit && !packed_decode &&
-            can_split()) {
+        if (!verifying && splits > 1 && splits <= 8 && size_t(n) * splits <= split_limit &&
+            !packed_decode && can_split()) {
             int pieces = 2 * splits;
             PageNorm norm{qw, kw, rotary};
             res.launch<split_decode>(n * s.kv_heads * pieces, 256, tmp, k, v, partial, rows, map,
@@ -241,7 +261,7 @@ struct PagedBackend {
             return;
         }
         // When each KV group fits a single block it can also skip the merge.
-        if (splits == 1 && !packed_decode && s.heads == sharing * s.kv_heads) {
+        if (!verifying && splits == 1 && !packed_decode && s.heads == sharing * s.kv_heads) {
             PageNorm norm{qw, kw, rotary};
             if (sharing == 2 && mma == 2) return decode<2, 2, true>(n, tmp, k, v, out, rows, norm);
             if (sharing == 2) return decode<2, 0, true>(n, tmp, k, v, out, rows, norm);
@@ -253,6 +273,13 @@ struct PagedBackend {
         else
             res.launch<prepare_pages<4>>((warps + 3) / 4, 128, tmp, qw, kw, k, v, rows, map, s.heads,
                                          rotary, n, static_cast<B*>(nullptr), out);
+        // All draft KV writes must finish before any query reads its
+        // causal prefix. Direct decode only handles one position per slot.
+        if (verifying) {
+            if (sharing == 4 && s.heads == 4 * s.kv_heads) return verify<4>(n, tmp, k, v, out, rows);
+            if (sharing == 2 && s.heads == 2 * s.kv_heads) return verify<2>(n, tmp, k, v, out, rows);
+            return decode<1>(n, tmp, k, v, out, rows);
+        }
 #ifdef FLASH_FA3
         if (packed_decode) {
             check(fa3_attention(tmp, k, v, out, n, s.kv_heads, l.slots, pages.capacity, plan, schedule,

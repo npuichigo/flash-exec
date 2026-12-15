@@ -30,11 +30,18 @@ using gpu::check;
 
 #include "vectors.cuh"
 
+template <bool Remember>
 __device__ __forceinline__ void lookup(const B* w, B* residual, const Row* rows, int h,
-                                       const int* feedback) {
+                                       const int* feedback, int* history, int context) {
     int i = blockIdx.x;
     int token = rows[i].token;
     if (token == Row::previous) token = feedback[rows[i].slot];
+    if constexpr (Remember) {
+        // The next lookup searches only the accepted prefix. Rejected
+        // proposals are overwritten on the next pass, just like KV.
+        if (!threadIdx.x && rows[i].slot >= 0)
+            history[rows[i].slot * context + rows[i].position] = token;
+    }
     for (int j = threadIdx.x; j < h; j += blockDim.x)
         residual[i * h + j] = w[size_t(token) * h + j];
 }
@@ -358,7 +365,7 @@ __device__ __forceinline__ void argmax(const B* logits, Best* parts, int* result
                 // offset. Capture never specializes on the ring index.
                 result[select[-1] + row] = x.id;
                 int slot = rows[select[row]].slot;
-                if (slot >= 0) feedback[slot] = x.id;
+                if (feedback && slot >= 0) feedback[slot] = x.id;
             } else
                 parts[row * partitions + part] = x;
         }
@@ -478,11 +485,12 @@ struct Resources {
 };
 
 #ifdef FLASH_HOPPER
+#include "suffix.cuh"
 #include "paged_backend.cuh"
 #include "gemm.cuh"
 #endif
 
-struct Gpu final : Runner {
+struct Gpu : Runner {
 #ifdef FLASH_COMPOSE
     std::unique_ptr<Lanes> lanes;
     bool phase = false;
@@ -519,6 +527,8 @@ struct Gpu final : Runner {
     Best* parts;
     Row* rows;
     int *select, *result, *feedback;
+    int* history{};
+    int result_stride;
     Trace plan;
     int plan_layer = -1;
     bool capture;
@@ -536,6 +546,8 @@ struct Gpu final : Runner {
         : path(options.path), s(model.shape), l(limits), capture(options.graphs), fast(options.fast) {
         if (options.lookahead_layers > s.layers)
             throw std::invalid_argument("lookahead exceeds the model layer count");
+        if (options.suffix && borrowed)
+            throw std::invalid_argument("suffix verification requires the continuous Qwen3 runner");
         if (options.lookahead_layers && l.depth > 1 && !shared) {
             plan_layer = s.layers - options.lookahead_layers;
             check(cudaEventCreateWithFlags(&res.lookahead, cudaEventDisableTiming));
@@ -565,7 +577,20 @@ struct Gpu final : Runner {
             check(cudaStreamCreateWithFlags(&res.prefill, cudaStreamNonBlocking));
         }
 #endif
-        size_t n = l.rows;
+        Limits work = l;
+        result_stride = l.slots;
+#ifdef FLASH_HOPPER
+        if (options.suffix) {
+            // Only scratch and readback grow. Page counts, table stride
+            // and admission capacity always refer to real request slots.
+            int proposals = std::min(l.slots, suffix::max_batch);
+            work.slots = std::max(l.slots, proposals * suffix::width);
+            work.rows = std::max(l.rows, work.slots);
+            result_stride = std::max(l.slots, proposals * (suffix::width + 1));
+            history = res.allocate<int>(size_t(l.slots) * l.context);
+        }
+#endif
+        size_t n = work.rows;
         if (shared)
             w = shared->w;
         else {
@@ -573,7 +598,7 @@ struct Gpu final : Runner {
             check(
                 cudaMemcpy(w, model.words().data(), model.words().size() * 2, cudaMemcpyHostToDevice));
         }
-        auto layout = scratch(plan, s, l);
+        auto layout = scratch(plan, s, work);
         auto* arena = res.allocate<B>(layout.size);
         x = arena + layout.offset.at("x");
         residual = arena + layout.offset.at("residual");
@@ -586,13 +611,13 @@ struct Gpu final : Runner {
 #ifdef FLASH_HOPPER
         if (options.attention != Attention::contiguous) {
             int capacity = shared && shared->paged ? shared->paged->pages.capacity : 0;
-            paged = std::make_unique<PagedBackend>(res, s, l, options, capacity);
+            paged = std::make_unique<PagedBackend>(res, s, l, options, capacity, work.slots);
             stride = paged->layer_stride();
         }
 #endif
         keys = shared ? shared->keys : res.allocate<B>(size_t(s.layers) * stride);
         values = shared ? shared->values : res.allocate<B>(size_t(s.layers) * stride);
-        int selection_words = l.slots + 1;
+        int selection_words = work.slots + 1;
         if (l.sampling.temperature != 0) {
 #ifdef FLASH_COMPOSE
             if (!(l.sampling.temperature > 0.f && std::isfinite(l.sampling.temperature)) ||
@@ -605,17 +630,17 @@ struct Gpu final : Runner {
             throw std::invalid_argument("build the stream library for top-20 sampling");
 #endif
         }
-        parts = res.allocate<Best>(l.slots * partitions);
+        parts = res.allocate<Best>(work.slots * partitions);
         rows = res.allocate<Row>(n);
         select = res.allocate<int>(selection_words) + 1;
-        result = res.allocate<int>(max_frames * l.slots);
+        result = res.allocate<int>(max_frames * result_stride);
         feedback = shared ? shared->feedback : res.allocate<int>(l.slots);
         for (auto& f : res.frames) {
             if (res.copy) check(cudaEventCreateWithFlags(&f.produced, cudaEventDisableTiming));
             check(cudaEventCreateWithFlags(&f.ready, cudaEventDisableTiming));
             f.rows = res.allocate<Row>(n, true);
             f.selection = res.allocate<int>(selection_words, true);
-            f.output = res.allocate<int>(l.slots, true);
+            f.output = res.allocate<int>(result_stride, true);
         }
 #ifdef FLASH_HOPPER
         if (paged && paged->prepared) prepare_mixed();
@@ -623,7 +648,12 @@ struct Gpu final : Runner {
     }
     const B* weights() const { return w; }
     void embed(const B* table, int n) {
-        res.launch<lookup>(n, 256, table, residual, rows, s.hidden, feedback);
+        if (history)
+            res.launch<lookup<true>>(n, 256, table, residual, rows, s.hidden, feedback, history,
+                                     l.context);
+        else
+            res.launch<lookup<false>>(n, 256, table, residual, rows, s.hidden, feedback, history,
+                                      l.context);
     }
     void norm(const B* scale, int n, bool add, const int* indices = nullptr) {
         if (fast && s.hidden == 1024)
@@ -718,9 +748,15 @@ struct Gpu final : Runner {
             return;
         }
 #endif
+        int* next = feedback;
+#ifdef FLASH_HOPPER
+        // Verification owns the single feedback write for a group of
+        // positions. Their independent maxima must never race on a slot.
+        if (paged && paged->verifying) next = nullptr;
+#endif
         res.launch<argmax<false>>(n * partitions, 256, logits, parts, result, s.vocab, rows, select,
-                                  feedback);
-        res.launch<argmax<true>>(n, 256, logits, parts, result, s.vocab, rows, select, feedback);
+                                  next);
+        res.launch<argmax<true>>(n, 256, logits, parts, result, s.vocab, rows, select, next);
     }
 
     auto graph_id(int region, std::pair<int, int> key) const {
@@ -860,7 +896,7 @@ struct Gpu final : Runner {
 #endif
         check(cudaMemcpyAsync(rows, f.rows, n * sizeof(Row), cudaMemcpyHostToDevice, res.stream));
         if (count) {
-            f.selection[0] = id * l.slots;
+            f.selection[0] = id * result_stride;
             std::copy(b.select.begin(), b.select.end(), f.selection + 1);
             int words = count + 1;
             if (l.sampling.temperature > 0) {
@@ -904,11 +940,15 @@ struct Gpu final : Runner {
             if (f.ready) check(cudaEventRecordWithFlags(f.ready, res.stream, cudaEventRecordExternal));
             return;
         }
+        readback(id, f.count);
+    }
+    void readback(int id, int count) {
+        auto& f = res.frames[id];
         // A prompt fragment without samples completes on the producer.
         auto delivery = count && res.copy ? res.copy : res.stream;
         if (count) {
             if (res.copy) check(cudaStreamWaitEvent(delivery, f.produced, 0));
-            check(cudaMemcpyAsync(f.output, result + id * l.slots, f.count * sizeof(int),
+            check(cudaMemcpyAsync(f.output, result + id * result_stride, count * sizeof(int),
                                   cudaMemcpyDeviceToHost, delivery));
         }
         check(cudaEventRecord(f.ready, delivery));
@@ -933,7 +973,10 @@ struct Gpu final : Runner {
             for (auto& [id, g] : res.graphs) {
                 auto [region, n, count, full] = id;
                 if (full) std::fprintf(stderr, "full_device=1 ");
-                if (region < 0)
+                if (region == -2)
+                    std::fprintf(stderr, "graph=suffix rows=%d splits=%d replays=%llu\n", n, count,
+                                 g.replays);
+                else if (region < 0)
                     std::fprintf(stderr, "graph=decode rows=%d splits=%d replays=%llu\n", n, count,
                                  g.replays);
                 else if (!region)
@@ -946,9 +989,15 @@ struct Gpu final : Runner {
         }
     }
 };
+#ifdef FLASH_HOPPER
+#include "suffix_runner.cuh"
+#endif
 } // namespace
 std::unique_ptr<Runner> make_runner(const Weights& w, Limits l, Options options) {
     options.validate(l);
+#ifdef FLASH_HOPPER
+    if (options.suffix) return std::make_unique<SuffixRunner>(w, l, options);
+#endif
 #ifdef FLASH_COMPOSE
     if (options.prefill_sms) {
         int sms = *options.prefill_sms;

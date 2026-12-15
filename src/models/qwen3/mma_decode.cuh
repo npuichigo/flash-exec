@@ -2,13 +2,15 @@
 // groups of 16 tokens. Permuting K and Q dimensions together makes every
 // lane's vector loads contiguous. Transpose V in registers for the second
 // matrix product, leaving the HND cache usable by either prefill library.
-template <int G, bool Registers> __device__ __forceinline__ void mma_attention(Page page) {
+template <int G, bool Registers, bool Refine = false, class Block>
+__device__ __forceinline__ void mma_attention(Block page) {
+    static_assert(!Refine || Registers);
     using gpu::mma16;
     using gpu::transpose8;
-    static_assert((G == 2 || G == 4) && Pages::size == 256 && head == 128);
+    static_assert((G == 2 || G == 4 || G == 8) && Pages::size == 256 && head == 128);
     int t = threadIdx.x, warp = t / 32, r = t % 32 / 4, c = t % 4;
     int length = page.length;
-    auto* q = page.query + (r % G) * head;
+    auto* q = page.data(r % G);
     auto read = [](const B* p) { return *reinterpret_cast<const uint4*>(p); };
     auto load = [&](const B* p, int token, int column) {
         return token < length ? read(p + token * head + column) : uint4{};
@@ -31,21 +33,23 @@ template <int G, bool Registers> __device__ __forceinline__ void mma_attention(P
         }
     }
     float peak[G];
-    uint2 fragments[2];
+    uint2 fragments[2], rem[2];
     if constexpr (Registers) {
         // Each lane has two queries and four scores per query. Each
-        // head repeats across the eight columns of the MMA result.
+        // adjacent pair belongs to the same causal position. Short
+        // query groups repeat across the eight columns of the MMA result.
         // Keep logits, maxima and weights in registers. A register
         // transpose produces B for the PV product without shared memory.
+        int visible = page.visible(2 * c);
         float hi0 = -INFINITY, hi1 = -INFINITY;
 #pragma unroll
         for (int j = 0; j < 2; ++j) {
             int p = warp * 32 + j * 16 + r;
             auto& x = dot[j];
-            x.x = p < length ? x.x * 0.088388347648f : -INFINITY;
-            x.y = p < length ? x.y * 0.088388347648f : -INFINITY;
-            x.z = p + 8 < length ? x.z * 0.088388347648f : -INFINITY;
-            x.w = p + 8 < length ? x.w * 0.088388347648f : -INFINITY;
+            x.x = p < visible ? x.x * 0.088388347648f : -INFINITY;
+            x.y = p < visible ? x.y * 0.088388347648f : -INFINITY;
+            x.z = p + 8 < visible ? x.z * 0.088388347648f : -INFINITY;
+            x.w = p + 8 < visible ? x.w * 0.088388347648f : -INFINITY;
             hi0 = fmaxf(hi0, fmaxf(x.x, x.z));
             hi1 = fmaxf(hi1, fmaxf(x.y, x.w));
         }
@@ -59,7 +63,7 @@ template <int G, bool Registers> __device__ __forceinline__ void mma_attention(P
             peaks[2 * c + 1][warp] = hi1;
         }
         // Fully masked warps contribute zero to the page reduction.
-        if (warp * 32 >= length) hi0 = hi1 = 0;
+        if (warp * 32 >= visible) hi0 = hi1 = 0;
         float s0 = 0, s1 = 0;
         auto pair = [](float x, float y) {
             unsigned lo = __bfloat16_as_ushort(B(x)), hi = __bfloat16_as_ushort(B(y));
@@ -73,6 +77,11 @@ template <int G, bool Registers> __device__ __forceinline__ void mma_attention(P
             s0 += a0 + b0;
             s1 += a1 + b1;
             fragments[j] = {pair(a0, a1), pair(b0, b1)};
+            // At higher precision, apply the BF16 rounding residual
+            // to V in a second product without loading V again.
+            if constexpr (Refine)
+                rem[j] = {pair(a0 - float(B(a0)), a1 - float(B(a1))),
+                          pair(b0 - float(B(b0)), b1 - float(B(b1)))};
         }
 #pragma unroll
         for (int d = 4; d < 32; d *= 2) {
@@ -141,10 +150,14 @@ template <int G, bool Registers> __device__ __forceinline__ void mma_attention(P
             int d = j * 32 + c * 8;
             auto v0 = load(page.value, start + r, d);
             auto v1 = load(page.value, start + r + 8, d);
-            mma16(acc[j * 2], transpose8(v0.x), transpose8(v0.y), transpose8(v1.x), transpose8(v1.y),
-                  w0, w1);
-            mma16(acc[j * 2 + 1], transpose8(v0.z), transpose8(v0.w), transpose8(v1.z),
-                  transpose8(v1.w), w0, w1);
+            auto product = [&](uint2 w) {
+                mma16(acc[j * 2], transpose8(v0.x), transpose8(v0.y), transpose8(v1.x),
+                      transpose8(v1.y), w.x, w.y);
+                mma16(acc[j * 2 + 1], transpose8(v0.z), transpose8(v0.w), transpose8(v1.z),
+                      transpose8(v1.w), w.x, w.y);
+            };
+            product({w0, w1});
+            if constexpr (Refine) product(rem[b]);
         }
     }
     if (c < G / 2) {
