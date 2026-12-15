@@ -1,10 +1,12 @@
-"""The native sender graph borrows streams and graph handles for one call."""
+"""Graph owners and submission APIs for native TTS sender pipelines."""
 
 import ctypes as ct
 from pathlib import Path
 from threading import Lock
 
 import numpy as np
+
+from . import batching
 
 
 class Options(ct.Structure):
@@ -49,14 +51,70 @@ def _load():
     return run
 
 
+def _validate(capacity, limit, first, chunk):
+    if not 2 <= limit <= 8000 or not 12 <= capacity <= 4096:
+        raise ValueError("require capacity 12..4096 and limit 2..8000")
+    if not 1 <= first <= 64 or not 1 <= chunk <= 64:
+        raise ValueError("require first and chunk in 1..64")
+
+
+def _inputs(prompt, text, voice, language, seed, capacity, limit):
+    words, codes = prompt(text, voice, language)
+    if len(words) > capacity:
+        raise ValueError(f"prompt needs {len(words)} positions, capacity is {capacity}")
+    draws = np.random.default_rng(seed).random((limit + 1, 16), dtype=np.float32)
+    return words, codes, draws
+
+
+class BatchOptions(ct.Structure):
+    _fields_ = [("generation", Options), ("history", ct.c_int)]
+
+
+class Batcher(batching.Batcher):
+    """One shared Talker and one streaming codec for independently arriving requests."""
+
+    def __init__(
+        self,
+        model,
+        max_batch,
+        max_pending,
+        trace,
+        *,
+        capacity=96,
+        limit=256,
+        first=1,
+        chunk=4,
+        sample=True,
+    ):
+        _validate(capacity, limit, first, chunk)
+        self._prompt = model.prompt
+        self._capacity = capacity
+        self._limit = limit
+
+        def capture(slots):
+            backend = model.backend.capture_batch(
+                slots, capacity=capacity, limit=limit, first=first, chunk=chunk, sample=sample
+            )
+            return backend, BatchOptions(Options(limit, first, chunk), backend.history)
+
+        super().__init__(
+            max_batch, max_pending, trace, capture, limit, ("talker", "codec"), Times
+        )
+
+    def submit(
+        self, text, on_audio, *, voice="Ryan", language="English", seed=42, speech_budget=None
+    ):
+        """Enqueue one utterance. The worker delivers owned PCM chunks in order."""
+        inputs = _inputs(self._prompt, text, voice, language, seed, self._capacity, self._limit)
+        budget = self._limit if speech_budget is None else speech_budget
+        return self._service.submit(inputs, budget, on_audio, None)
+
+
 class Session:
     """Each session owns its KV cache, code history and audio buffers."""
 
     def __init__(self, model, capacity, limit, first, chunk, sample):
-        if not 2 <= limit <= 8000 or not 12 <= capacity <= 4096:
-            raise ValueError("require capacity 12..4096 and limit 2..8000")
-        if not 1 <= first <= 64 or not 1 <= chunk <= 64:
-            raise ValueError("require first and chunk in 1..64")
+        _validate(capacity, limit, first, chunk)
         self._lock = Lock()
         self._run = _load()
         self._prompt = model.prompt
@@ -64,9 +122,7 @@ class Session:
         self._options = Options(limit, first, chunk)
         self._graphs = model.backend.capture(capacity, limit, first, chunk, sample)
 
-    def run(
-        self, text, on_audio, *, voice="Ryan", language="English", seed=42, overlap=True
-    ):
+    def run(self, text, on_audio, *, voice="Ryan", language="English", seed=42, overlap=True):
         """Call on_audio with owned mono 24 kHz float32 chunks. Return timings in ms.
 
         Raising in on_audio cancels generation. The call drains outstanding
@@ -77,13 +133,8 @@ class Session:
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("session already in use")
         try:
-            words, codes = self._prompt(text, voice, language)
-            if len(words) > self._capacity:
-                raise ValueError(
-                    f"prompt needs {len(words)} positions, capacity is {self._capacity}"
-                )
-            draws = np.random.default_rng(seed).random(
-                (self._options.limit + 1, 16), dtype=np.float32
+            words, codes, draws = _inputs(
+                self._prompt, text, voice, language, seed, self._capacity, self._options.limit
             )
             with self._graphs.activate():
                 self._graphs.prepare(words, codes, draws)

@@ -22,10 +22,10 @@ struct Session {
     int device;
     Talker talker;
     Codec codec;
-    Session(Model& model, int capacity, int limit, int a, int b, bool sample)
-        : device(model.device), talker(*model.speech, capacity, limit, sample),
-          codec(*model.codec, talker.seq.codes, limit, b) {
-        codec.capture(a, b);
+    Session(Model& model, int capacity, int limit, int a, int b, bool sample, int slots = 0)
+        : device(model.device), talker(*model.speech, capacity, limit, sample, slots),
+          codec(*model.codec, talker.seq.codes, limit, b, slots) {
+        if (!slots) codec.capture(a, b);
     }
 };
 
@@ -51,7 +51,7 @@ template <class T> void release(T* obj) noexcept {
 }
 
 // Graphs and their buffers stay owned by Session. Python retains the model
-// until the last session has released its graphs.
+// until the last dedicated or shared session has released its graphs.
 extern "C" int tts_open(int device, const Tensor* tensors, int count, Model** result, char* error,
                         size_t bytes) noexcept {
     return invoke(error, bytes, [&] {
@@ -85,6 +85,27 @@ extern "C" int tts_capture(Model* model, int capacity, int limit, int first, int
     });
 }
 
+extern "C" int tts_capture_batch(Model* model, int capacity, int limit, int first, int chunk,
+                                 int sample, int slots, Session** result, speech::Graph* graphs,
+                                 int count, char* error, size_t bytes) noexcept {
+    return invoke(error, bytes, [&] {
+        if (!model || !result || !graphs || capacity < 12 || capacity > 4096 || limit < 2 ||
+            limit > 8000 || first < 1 || first > 64 || chunk < 1 || chunk > 64 || slots < 1 ||
+            slots > 64 || slots * capacity > 65535 || count != slots * (first == chunk ? 3 : 4))
+            throw std::invalid_argument("invalid native speech batch capture");
+        Device guard(model->device);
+        int a = std::min(first, chunk), b = std::max(first, chunk);
+        auto owner = std::make_unique<Session>(*model, capacity, limit, a, b, sample != 0, slots);
+        for (int n = 1; n <= slots; ++n) {
+            *graphs++ = owner->talker.capture(n, false);
+            *graphs++ = owner->talker.capture(n, true);
+            *graphs++ = owner->codec.capture_batch(n, a);
+            if (a != b) *graphs++ = owner->codec.capture_batch(n, b);
+        }
+        *result = owner.release();
+    });
+}
+
 extern "C" int tts_device(int device, int* previous, char* error, size_t bytes) noexcept {
     return invoke(error, bytes, [&] {
         if (previous) check(cudaGetDevice(previous));
@@ -92,11 +113,11 @@ extern "C" int tts_device(int device, int* previous, char* error, size_t bytes) 
     });
 }
 
-extern "C" int tts_prepare(Session* session, const int* words, const int* control, int count,
+extern "C" int tts_prepare(Session* session, int slot, const int* words, const int* control, int count,
                            const float* draws, char* error, size_t bytes) noexcept {
     return invoke(error, bytes, [&] {
         if (!session) throw std::invalid_argument("missing native speech session");
-        session->talker.prepare(words, control, count, draws);
+        session->talker.prepare(words, control, count, draws, slot);
     });
 }
 

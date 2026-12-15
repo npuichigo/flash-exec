@@ -1,0 +1,179 @@
+#pragma once
+#include "graph.hpp"
+#include "serve.hpp"
+#include "../cuda/completion.hpp"
+#include <cstdio>
+
+namespace flash::speech {
+
+struct Inbox {
+    cuda::Progress events;
+    bool notified = false;
+
+    void notify() noexcept {
+        std::lock_guard lock(events.mutex);
+        notified = true;
+        events.changed.notify_one();
+    }
+    bool changed() noexcept {
+        std::lock_guard lock(events.mutex);
+        return std::exchange(notified, false);
+    }
+    void wait(bool idle) noexcept {
+        if (!events.pending && !idle) return;
+        std::unique_lock lock(events.mutex);
+        auto wake = [&] { return notified || events.ready; };
+        if (idle) {
+            events.changed.wait(lock, wake);
+        } else {
+            events.timeout = !events.changed.wait_for(lock, std::chrono::milliseconds(50), wake);
+        }
+    }
+};
+
+// The submitting threads can wake the progress owner without calling CUDA.
+// Keep this object alive until the worker and all submitters have exited.
+extern "C" Inbox* speech_create() noexcept {
+    try {
+        return new Inbox;
+    } catch (...) {
+        return nullptr;
+    }
+}
+extern "C" void speech_notify(Inbox* inbox) noexcept {
+    inbox->notify();
+}
+extern "C" void speech_destroy(Inbox* inbox) noexcept {
+    delete inbox;
+}
+
+struct Stats {
+    int steps = 0, shared = 0, peak = 0;
+    void add(int n) {
+        ++steps;
+        shared += n > 1;
+        peak = std::max(peak, n);
+    }
+};
+
+// Functions are called only on the progress thread. A positive admission
+// returns the request budget, zero means temporarily empty and -1 closes
+// intake after all accepted work has drained.
+struct Client {
+    int (*admit)(int);
+    int (*cancelled)(int);
+    int (*deliver)(int, int, const float*, int);
+    void (*finish)(int, const void*, const Stats*, const char*);
+    void (*trace)(int, int, const Route*, int, int);
+};
+
+class Replays {
+    int stage_, slots_;
+    const Client& client_;
+    std::span<const Graph> graphs_;
+    const Graph* current_ = nullptr;
+    cuda::Event event_;
+
+  public:
+    Replays(int stage, int slots, const Client& client, std::span<const Graph> graphs, Inbox& inbox)
+        : stage_(stage), slots_(slots), client_(client), graphs_(graphs), event_{inbox.events} {}
+
+    void launch(int key, std::span<const Route> rows) {
+        const Graph* next = nullptr;
+        for (const auto& g : graphs_)
+            if (g.stage == stage_ && g.key == key && g.lanes >= int(rows.size()) &&
+                (!next || g.lanes < next->lanes))
+                next = &g;
+        if (!next) throw std::invalid_argument("no speech graph for this batch");
+        current_ = next;
+        std::copy(rows.begin(), rows.end(), next->control);
+        // Rounded widths have private padding slots. They must never
+        // update a real request, even when it is absent from this batch.
+        for (int i = int(rows.size()); i < next->lanes; ++i)
+            next->control[i] = {0, 1, slots_ + i};
+        graph::check(cuGraphLaunch(next->replay, next->stream));
+        event_.record(next->stream);
+        if (client_.trace) client_.trace(stage_, key, rows.data(), int(rows.size()), next->lanes);
+    }
+
+    bool ready() { return event_.ready(current_->stream); }
+    Result row(size_t i) const {
+        if (!current_->samples) return {int(static_cast<const std::int64_t*>(current_->output)[i])};
+        auto count = size_t(current_->samples);
+        return {0, {static_cast<float*>(current_->output) + i * count, count}};
+    }
+    void drain() noexcept {
+        if (current_) cuStreamSynchronize(current_->stream);
+    }
+};
+
+using Queue = Stage<Replays>;
+
+// One endpoint per request per stage. launch only records a row. The
+// scheduler submits the batch after all ready continuations have run.
+struct Endpoint {
+    Queue& queue;
+    int slot;
+    Stats& stats;
+    std::optional<Result> take() {
+        auto result = queue.take(slot);
+        if (result) stats.add(result->rows);
+        return result;
+    }
+    void drain() noexcept {} // The service owns all shared streams.
+};
+
+template <class Model> struct Service {
+    Model& model;
+    const Client& client;
+    bool closing = false;
+    using Job = Active<typename Model::Request>;
+
+    bool closed() const { return closing; }
+    bool cancelled(int slot) const { return client.cancelled(slot) != 0; }
+    std::unique_ptr<Job> admit(int slot) {
+        if (closing) return {};
+        int budget = client.admit(slot);
+        if (budget < 0) closing = true;
+        if (budget <= 0) return {};
+        return std::make_unique<Job>(model, client, slot, budget);
+    }
+    void finish(int slot, Job& job) noexcept {
+        auto& r = job.request;
+        try {
+            if (job.result.error) std::rethrow_exception(job.result.error);
+            r.finish();
+            client.finish(slot, &r.times, r.stats, nullptr);
+        } catch (const std::exception& e) {
+            client.finish(slot, nullptr, nullptr, e.what());
+        } catch (...) {
+            client.finish(slot, nullptr, nullptr, "unknown speech request failure");
+        }
+    }
+};
+
+template <class Model>
+int run(Inbox* inbox, int slots, const Graph* graphs, int count, const Client* client,
+        const typename Model::Options* options, char* error, size_t bytes) noexcept {
+    try {
+        if (!inbox || slots < 1 || slots > 64 || !graphs || count < 1 || count > 4096 || !client ||
+            !client->admit || !client->cancelled || !client->deliver || !client->finish || !options)
+            throw std::invalid_argument("invalid speech service");
+        options->validate();
+        std::span<const Graph> table(graphs, size_t(count));
+        for (const auto& g : table)
+            if (!g.stream || !g.replay || !g.control || !g.output || g.lanes < 1 || g.lanes > slots ||
+                g.samples < 0)
+                throw std::invalid_argument("invalid speech graph");
+        Model model(*options, slots, *client, table, *inbox);
+        Service<Model> service{model, *client};
+        model.run(slots, service, *inbox);
+        return 0;
+    } catch (const std::exception& e) {
+        if (error && bytes) std::snprintf(error, bytes, "%s", e.what());
+    } catch (...) {
+        if (error && bytes) std::snprintf(error, bytes, "unknown speech service failure");
+    }
+    return -1;
+}
+} // namespace flash::speech

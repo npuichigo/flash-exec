@@ -33,10 +33,14 @@ struct CodecWeights {
     }
 };
 
-__global__ void quantized(const BF* table, const int* codes, const I64* span, BF* semantic,
-                          BF* residual) {
+__global__ void quantized(const BF* table, const int* codes, const speech::Route* routes, int limit,
+                          BF* semantic, BF* residual) {
     int t = blockIdx.x, i = threadIdx.x;
-    int pos = min(int(span[0]) + t, int(span[1]) - 1);
+    auto route = routes[blockIdx.y];
+    codes += route.slot * limit * 16;
+    semantic += blockIdx.y * gridDim.x * 256;
+    residual += blockIdx.y * gridDim.x * 256;
+    int pos = min(int(route.begin) + t, int(route.end) - 1);
     auto ids = codes + pos * 16;
     semantic[t * 256 + i] = table[ids[0] * 256 + i];
     BF sum = bf(0.f);

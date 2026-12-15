@@ -1,8 +1,10 @@
 # Stream speech from text
 
 Run [Qwen3-TTS-12Hz-0.6B-CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5)
-with one reusable session on a CUDA GPU. The model accepts a complete
-text prompt and a built-in voice. It produces mono 24 kHz audio.
+on a CUDA GPU. Use a [continuous batcher](#continuous-batching)
+for online requests or a dedicated session for a single stream.
+The model accepts a complete text prompt and a built-in voice.
+It produces mono 24 kHz audio.
 For an image or a spoken question, see [Qwen2.5-Omni](omni.md).
 
 ## Build and run
@@ -68,6 +70,69 @@ pass `--model /path/to/snapshot` with the tokenizer files, weights and
 `-DFLASH_EXEC_TEST_TTS=/path/to/snapshot` at configure time and run
 `ctest --test-dir build/tts -R tts-checkpoint --output-on-failure`.
 The [host test](../tests/tts.cpp) also runs in a CPU-only build.
+
+## Continuous batching
+
+Submit requests as they arrive. Here the second request arrives after
+the first stream has already delivered a chunk. One worker drives the
+two stages for all clients. Both the CUDA and PyTorch backends support
+this API.
+
+```python
+from threading import Event
+
+import numpy as np
+import soundfile as sf
+from qwen3_tts import Model
+
+model = Model(backend="cuda")
+started = Event()
+alice, bob = [], []
+
+def receive(chunk):
+    alice.append(chunk)
+    started.set()
+
+with model.batcher(max_batch=8, max_pending=64) as service:
+    first = service.submit("On Saturday we took the train to the coast.", receive)
+    if not started.wait(30):
+        first.result(timeout=1)
+    second = service.submit("Good morning!", bob.append, voice="Vivian", seed=7)
+    print(second.result()["batches"])
+    print(first.result()["batches"])
+
+sf.write("alice.wav", np.concatenate(alice), 24000)
+sf.write("bob.wav", np.concatenate(bob), 24000)
+```
+
+The [scheduler](../src/speech/serve.hpp) gives each request a slot and
+starts its own [sender graph](../src/models/qwen3_tts/pipeline.hpp).
+The [Talker and codec](../src/models/qwen3_tts/batch.cpp) each batch
+ready rows independently. The oldest row selects a compatible graph
+and all matching rows join it. Two requests can share a Talker step at
+different frame numbers. Their audio windows can run at different times.
+The scheduler reuses a slot as soon as the last branch retires, even
+if other requests are still speaking.
+
+* `max_batch` sets the number of live slots, from 1 to 64. Start small.
+  KV caches and codec history grow with the slot count. Native CUDA
+  captures each width and requires `max_batch * capacity <= 65535`.
+  PyTorch rounds up to captured widths with separate padding slots.
+* `submit` is thread-safe. It returns a handle without waiting for a
+  full batch. At most `max_batch + max_pending` requests can be
+  outstanding. A full queue raises `BufferError`.
+* `result(timeout=None)` waits for one request. The returned `slot` is
+  reusable. For each stage, `batches` reports the number of `steps`,
+  the number `shared` with another request and the `peak` live row count.
+  Times start at admission. Measure queue time at the submitting client.
+* `cancel()` requests stop. An in-flight row drains before `result()`
+  raises `concurrent.futures.CancelledError`. Passing `speech_budget`
+  to `submit` sets a per-request frame limit up to the captured `limit`.
+  A budget error or callback exception affects only its own request.
+* Audio callbacks run on the shared progress thread. Hand off owned
+  arrays promptly. Blocking network or disk I/O here delays all streams.
+  Normal context exit drains accepted work. Exceptional exit requests
+  cancellation. A CUDA execution failure fails the service.
 
 ## Choose the delivery policy
 
@@ -145,8 +210,9 @@ just before the first callback. `done` includes all callback work.
 For playback measurements, time the receiving client as well.
 
 This package covers the 0.6B CustomVoice checkpoint, one GPU and a fixed
-prompt capacity. It omits cloning, voice design, dynamic batching and
-network admission. The codec uses a bounded left context, so the waveform
+prompt capacity. It omits cloning, voice design and network admission.
+Kernel selection can vary with batch size and change sampled codes.
+The codec uses a bounded left context, so the waveform
 can differ from decoding the whole utterance in one pass.
 
 ## Measure streaming speech

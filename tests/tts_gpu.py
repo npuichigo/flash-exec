@@ -1,6 +1,8 @@
 """Checkpoint smoke tests. The output is streamed, cancelled and reused."""
 
 import sys
+from concurrent.futures import CancelledError
+from threading import Event
 
 import numpy as np
 from qwen3_tts import Model
@@ -13,6 +15,63 @@ def expect(error, fragment, fn):
         assert fragment in str(exc), str(exc)
     else:
         raise AssertionError(f"expected {error.__name__}")
+
+
+def continuous(model):
+    # Park the first callback while clients arrive to make the staggering
+    # deterministic. Real callbacks should hand off the chunk immediately.
+    audible, resume = Event(), Event()
+    trace, first, last = [], [], []
+
+    def receive(chunk):
+        first.append(chunk)
+        if len(first) == 1:
+            audible.set()
+            assert resume.wait(10)
+
+    def disconnect(_):
+        raise ConnectionError("disconnected")
+
+    def observe(stage, key, rows, lanes):
+        trace.append((stage, key, rows, lanes))
+
+    text = "The capital of France is Paris."
+    long_text = "On Saturday morning we took the train to the coast. The sky was clear."
+    with model.batcher(3, trace=observe, max_pending=2) as service:
+        a = service.submit(long_text, receive)
+        assert audible.wait(30)
+        try:
+            b = service.submit(text, lambda _: b.cancel(), voice="Vivian")
+            c = service.submit(text, disconnect)
+            d = service.submit(text, last.append, voice="Serena", seed=7)
+            queued = service.submit(text, print)
+            expect(BufferError, "queue is full", lambda: service.submit(text, print))
+            assert queued.cancel() and queued.done()
+            expect(CancelledError, "", queued.result)
+            short = service.submit(text, lambda _: None, speech_budget=3)
+        finally:
+            resume.set()
+        expect(CancelledError, "", lambda: b.result(30))
+        expect(ConnectionError, "disconnected", lambda: c.result(30))
+        expect(RuntimeError, "frame limit", lambda: short.result(30))
+        x, y = a.result(30), d.result(30)
+        assert x["slot"] == 0 and y["slot"] in (1, 2)
+        assert x["batches"]["talker"]["peak"] == 3
+        assert y["batches"]["talker"]["shared"] > 0
+        assert any(
+            stage == "talker" and key == 1 and len({row[1] for row in rows}) > 1
+            for stage, key, rows, _ in trace
+        )
+        assert any(stage == "codec" and len(rows) >= 2 for stage, _, rows, _ in trace)
+        for chunks, info in [(first, x), (last, y)]:
+            pcm = np.concatenate(chunks)
+            assert len(pcm) == info["frames"] * 1920
+            assert len(chunks) == info["chunks"] > 1 and np.isfinite(pcm).all()
+            assert np.sqrt(np.mean(pcm * pcm)) > 0.002
+        assert not a.cancel()
+        tail = service.submit(text, lambda _: None)
+    assert tail.result()["frames"] > 1
+    expect(RuntimeError, "open speech service", lambda: service.submit(text, print))
 
 
 def main():
@@ -32,12 +91,7 @@ def main():
         assert y.dtype == np.float32 and np.isfinite(y).all()
         assert len(y) == 1920 * times["frames"]
         assert 1 < len(y) / 24000 < 9 and np.sqrt(np.mean(y * y)) > 0.002
-        assert (
-            times["prefill"]
-            <= times["first_frame"]
-            <= times["first_audio"]
-            <= times["done"]
-        )
+        assert times["prefill"] <= times["first_frame"] <= times["first_audio"] <= times["done"]
         assert (times["first_audio"] < times["codes_done"]) == overlap
         return y
 
@@ -84,7 +138,10 @@ def main():
             assert len(x) == len(y)
             assert np.corrcoef(x, y)[0, 1] > 0.98
         assert "torch" not in sys.modules
-    print("Qwen3-TTS streaming, EOS, limit, disconnect and session reuse passed")
+    continuous(model)
+    if native:
+        assert "torch" not in sys.modules
+    print("Qwen3-TTS streaming, batching, cancellation, limits and reuse passed")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from weakref import finalize
 
 import numpy as np
 
+from .batching import Graph
 from .runtime import Generator, Wave
 from .weights import Tensor, checkpoint
 
@@ -37,7 +38,20 @@ def _library():
         ct.POINTER(Wave),
         *error,
     ]
-    lib.tts_prepare.argtypes = [ptr, ptr, ptr, integer, ptr, *error]
+    lib.tts_capture_batch.argtypes = [
+        ptr,
+        integer,
+        integer,
+        integer,
+        integer,
+        integer,
+        integer,
+        ct.POINTER(ptr),
+        ct.POINTER(Graph),
+        integer,
+        *error,
+    ]
+    lib.tts_prepare.argtypes = [ptr, integer, ptr, ptr, integer, ptr, *error]
     lib.tts_device.argtypes = [integer, ct.POINTER(integer), *error]
     for fn in (lib.tts_close, lib.tts_destroy):
         fn.argtypes = [ptr]
@@ -57,13 +71,14 @@ class CudaModel:
         self.lib = _library()
         self.handle = ct.c_void_p()
         with checkpoint(path) as tensors:
-            _call(
-                self.lib.tts_open, device, tensors, len(tensors), ct.byref(self.handle)
-            )
+            _call(self.lib.tts_open, device, tensors, len(tensors), ct.byref(self.handle))
         finalize(self, self.lib.tts_close, self.handle)
 
     def capture(self, capacity, limit, first, chunk, sample):
         return Graphs(self, capacity, limit, first, chunk, sample)
+
+    def capture_batch(self, slots, *, capacity, limit, first, chunk, sample):
+        return BatchGraphs(self, slots, capacity, limit, first, chunk, sample)
 
 
 def _destroy(model, handle):
@@ -102,14 +117,38 @@ class Graphs:
             if previous.value != self.model.device:
                 _call(self.model.lib.tts_device, previous.value, None)
 
-    def prepare(self, words, codes, draws):
+    def prepare(self, words, codes, draws, *, slot=0):
         text = np.asarray(words, dtype=np.int32)
         control = np.asarray(codes, dtype=np.int32)
         _call(
             self.model.lib.tts_prepare,
             self.handle,
+            slot,
             text.ctypes.data,
             control.ctypes.data,
             len(text),
             draws.ctypes.data,
         )
+
+
+class BatchGraphs(Graphs):
+    history = 0
+
+    def __init__(self, model, slots, capacity, limit, first, chunk, sample):
+        self.model = model
+        self.handle = ct.c_void_p()
+        self.graphs = (Graph * (slots * (3 if first == chunk else 4)))()
+        _call(
+            model.lib.tts_capture_batch,
+            model.handle,
+            capacity,
+            limit,
+            first,
+            chunk,
+            int(sample),
+            slots,
+            ct.byref(self.handle),
+            self.graphs,
+            len(self.graphs),
+        )
+        finalize(self, _destroy, model, self.handle)

@@ -8,6 +8,7 @@ and the [first-token example](../examples/first_token.cpp) together.
 | Directory | Responsibility |
 | --- | --- |
 | [engine/](engine/) | Admission, batching, token streams, cancellation and frame lifetimes |
+| [speech/](speech/) | Continuous batching for cooperating sender pipelines, slot ownership and CUDA graph replay |
 | [models/](models/) | Checkpoint layout, model forward, cache state and backend implementations for each family |
 | [cuda/](cuda/) | CUDA status checks, stream and graph helpers, sampling and [attention providers](cuda/attention/providers.cuh) |
 | [adapters/](adapters/) | Token-ID CLI, Linux streaming adapter and borrowed CUDA graphs |

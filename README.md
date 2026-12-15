@@ -333,6 +333,11 @@ that loads safetensors directly. It keeps the codec's attention and
 convolution history on the GPU between chunks. The client can switch
 with `Model(backend="cuda")` and run without PyTorch.
 
+For online arrivals, [`model.batcher(max_batch=8)`](docs/tts.md#continuous-batching)
+starts one sender graph per request. The Talker and codec batch ready
+rows independently. A new request can take a free slot while a longer
+one is still producing audio.
+
 **Change just the dependency.** On the same native CUDA session,
 switching from `let_value` to `when_all` moved median time to first
 PCM from **229.4 ms to 7.2 ms** across 30 pairs. Every pair returned

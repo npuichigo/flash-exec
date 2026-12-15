@@ -7,9 +7,11 @@ class Codec {
     const CodecWeights& w;
     const int* codes;
     Storage pool;
-    int stride;
+    int stride, limit, slots, lanes = 1;
     BF *x, *y, *z, *work, *trig, *keys, *values;
-    I64* span;
+    speech::Route* span;
+    speech::Route* control;
+    std::vector<std::unique_ptr<Graph>> graphs;
     float* pcm;
     std::vector<BF*> history;
     size_t cursor = 0;
@@ -18,7 +20,8 @@ class Codec {
     // each capture. Allocate all slices before starting stream capture.
     BF* past() { return history.at(cursor++); }
     void carry(BF* cache, const BF* input, int rows, int cols, int depth) {
-        remember<<<(cols + 127) / 128, 128, 0, math.stream>>>(cache, input, span, rows, cols, depth);
+        remember<<<dim3((cols + 127) / 128, lanes), 128, 0, math.stream>>>(cache, input, span,
+                                                                           rows / lanes, cols, depth);
     }
 
     void convolution(const Conv& c, const BF* in, BF* output, int rows, int dilation = 1) {
@@ -27,9 +30,9 @@ class Codec {
             return;
         }
         BF* cache = past();
-        int n = rows * c.inputs * c.width;
-        patches<<<(n + 255) / 256, 256, 0, math.stream>>>(in, cache, work, span, n, c.inputs, c.width,
-                                                          dilation);
+        int n = (rows / lanes) * c.inputs * c.width;
+        patches<<<dim3((n + 255) / 256, lanes), 256, 0, math.stream>>>(in, cache, work, span, n,
+                                                                       c.inputs, c.width, dilation);
         carry(cache, in, rows, c.inputs, (c.width - 1) * dilation);
         math.linear(work, c.weight, output, rows, c.inputs * c.width, c.outputs);
     }
@@ -55,12 +58,14 @@ class Codec {
         int depth = 0;
         auto stream = cudaStream_t(math.stream);
         for (auto& l : w.attention) {
-            BF* k = keys + depth * stride * 1024;
-            BF* v = values + depth * stride * 1024;
+            BF* k = keys + size_t(depth) * slots * stride * 1024;
+            BF* v = values + size_t(depth) * slots * stride * 1024;
             rms<512><<<rows, 256, 0, stream>>>(x, l.input, y, 1.e-5f);
             math.linear(y, l.qkv, work, rows, 512, 3072);
-            codec_keys<<<dim3(16, rows), 64, 0, stream>>>(work, k, v, trig, span, stride);
-            codec_attention<<<dim3(16, rows), 128, 0, stream>>>(work, k, v, z, span, stride);
+            codec_keys<<<dim3(16, rows / lanes, lanes), 64, 0, stream>>>(work, k, v, trig, span,
+                                                                         stride);
+            codec_attention<<<dim3(16, rows / lanes, lanes), 128, 0, stream>>>(work, k, v, z, span,
+                                                                               stride);
             math.linear(z, l.out, y, rows, 1024, 512);
             combine(y, l.gain, nullptr, rows, 512);
             rms<512><<<rows, 256, 0, stream>>>(x, l.post, y, 1.e-5f);
@@ -82,7 +87,7 @@ class Codec {
         check(cudaMemcpyAsync(y, work, rows * 1024 * sizeof(BF), cudaMemcpyDeviceToDevice, stream));
         add_bias(y, u.up.bias, rows, 1024);
         auto cache = past();
-        depthwise<<<rows, 256, 0, stream>>>(y, cache, u.depth, u.bias, x, span);
+        depthwise<<<dim3(rows / lanes, lanes), 256, 0, stream>>>(y, cache, u.depth, u.bias, x, span);
         carry(cache, y, rows, 1024, 6);
         affine<<<rows * 4, 256, 0, stream>>>(x, u.norm.weight, u.norm.bias);
         math.linear(x, u.expand.weight, work, rows, 1024, 4096);
@@ -99,11 +104,16 @@ class Codec {
         math.linear(y, conv.weight, work, rows, conv.inputs, cols * conv.width);
         auto hist = past();
         rows *= step;
-        int n = rows * cols;
-        overlap_add<<<(n + 255) / 256, 256, 0, math.stream>>>(work, hist, conv.bias, x, span, n, cols,
-                                                              step);
-        check(cudaMemcpyAsync(hist, work + 2 * n - step * cols, step * cols * sizeof(BF),
-                              cudaMemcpyDeviceToDevice, math.stream));
+        int n = (rows / lanes) * cols;
+        overlap_add<<<dim3((n + 255) / 256, lanes), 256, 0, math.stream>>>(work, hist, conv.bias, x,
+                                                                           span, n, cols, step);
+        int width = step * cols;
+        if (control)
+            save_tail<<<dim3((width + 255) / 256, lanes), 256, 0, math.stream>>>(work, hist, span, n,
+                                                                                 width);
+        else
+            check(cudaMemcpyAsync(hist, work + 2 * n - width, width * sizeof(BF),
+                                  cudaMemcpyDeviceToDevice, math.stream));
         int dilation = 1;
         for (auto& layer : block.layers) {
             activation(x, y, layer.in, nullptr, rows, cols);
@@ -119,8 +129,11 @@ class Codec {
     void render(int frames) {
         cursor = 0;
         auto stream = cudaStream_t(math.stream);
-        check(cudaMemcpyAsync(span, range, 2 * sizeof(I64), cudaMemcpyHostToDevice, stream));
-        quantized<<<frames, 256, 0, stream>>>(w.table, codes, span, y, z);
+        const void* from = control ? static_cast<void*>(control) : static_cast<void*>(range);
+        check(
+            cudaMemcpyAsync(span, from, lanes * sizeof(speech::Route), cudaMemcpyHostToDevice, stream));
+        quantized<<<dim3(frames, lanes), 256, 0, stream>>>(w.table, codes, span, limit, y, z);
+        frames *= lanes;
         math.linear(y, w.semantic, x, frames, 256, 512);
         math.linear(z, w.residual, y, frames, 256, 512);
         add<<<frames * 2, 256, 0, stream>>>(x, y, frames * 512);
@@ -146,34 +159,44 @@ class Codec {
     I64* range;
     float* host;
     Graph small, large;
-    Codec(const CodecWeights& weights, const int* ids, int limit, int width)
-        : w(weights), codes(ids), stride(width + 72), math(pool) {
-        int size = 1920 * 96 * width;
+    Codec(const CodecWeights& weights, const int* ids, int limit, int width, int batch = 0)
+        : w(weights), codes(ids), stride(width + 72), limit(limit), slots(std::max(1, batch)),
+          math(pool) {
+        size_t size = size_t(1920) * 96 * width * slots;
         x = pool.alloc<BF>(size);
         y = pool.alloc<BF>(size);
         z = pool.alloc<BF>(size);
         work = pool.alloc<BF>(7 * size);
         int length = limit + width;
         trig = pool.alloc<BF>(length * 64);
-        keys = pool.alloc<BF>(8 * stride * 1024);
-        values = pool.alloc<BF>(8 * stride * 1024);
-        span = pool.alloc<I64>(2);
-        range = pool.alloc<I64>(2, true);
-        pcm = pool.alloc<float>(1920 * width);
-        host = pool.alloc<float>(1920 * width, true);
-        history.push_back(pool.alloc<BF>(2 * 512));
+        keys = pool.alloc<BF>(8 * stride * 1024 * slots);
+        values = pool.alloc<BF>(8 * stride * 1024 * slots);
+        span = pool.alloc<speech::Route>(slots);
+        control = batch ? pool.alloc<speech::Route>(slots, true) : nullptr;
+        range = pool.alloc<I64>(3, true);
+        range[2] = 0;
+        pcm = pool.alloc<float>(1920 * width * slots);
+        host = pool.alloc<float>(1920 * width * slots, true);
+        history.push_back(pool.alloc<BF>(slots * 2 * 512));
         for (int i = 0; i < 3; ++i)
-            history.push_back(pool.alloc<BF>(6 * 1024));
+            history.push_back(pool.alloc<BF>(slots * 6 * 1024));
         for (auto& layer : w.blocks) {
             int cols = layer.up.outputs;
-            history.push_back(pool.alloc<BF>(cols * layer.up.width / 2));
+            history.push_back(pool.alloc<BF>(slots * cols * layer.up.width / 2));
             for (int dilation : {1, 3, 9})
-                history.push_back(pool.alloc<BF>(6 * dilation * cols));
+                history.push_back(pool.alloc<BF>(slots * 6 * dilation * cols));
         }
-        history.push_back(pool.alloc<BF>(6 * 96));
+        history.push_back(pool.alloc<BF>(slots * 6 * 96));
         frequencies<<<(length + 7) / 8, 256, 0, math.stream>>>(trig, length, 64, 10000.f);
         math.stream.sync();
     }
+    speech::Graph capture_batch(int n, int width) {
+        lanes = n;
+        auto& g = *graphs.emplace_back(std::make_unique<Graph>());
+        g.capture(math.stream, [&] { render(width); });
+        return {math.stream, g, control, host, 1, width, n, width * 1920};
+    }
+
     void capture(int a, int b) {
         small.capture(math.stream, [this, a] { render(a); });
         if (a != b) large.capture(math.stream, [this, b] { render(b); });

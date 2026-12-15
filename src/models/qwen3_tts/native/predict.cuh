@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime.cuh"
+#include "../../../speech/graph.hpp"
 #include <cub/block/block_radix_sort.cuh>
 #include <math_constants.h>
 #include <type_traits>
@@ -13,10 +14,32 @@ struct Sequence {
     I64* token;
     float* draws;
     unsigned char* seen;
+    int capacity, limit;
+    const speech::Route* routes;
+    I64* results;
+
+    __device__ int slot(int lane) const { return routes ? int(routes[lane].slot) : 0; }
+    __host__ __device__ Sequence at(int slot) const {
+        int offset = slot * (2 * capacity + 1);
+        return {length + offset,
+                frame + slot,
+                words + offset,
+                codec + offset,
+                codes + slot * limit * 16,
+                token + slot,
+                draws + slot * (limit + 1) * 16,
+                seen + slot * 3072,
+                capacity,
+                limit,
+                routes,
+                results};
+    }
 };
 
 __global__ void text_features(const BF* table, Sequence seq, BF* out) {
     int r = blockIdx.x;
+    seq = seq.at(seq.slot(blockIdx.y));
+    out += blockIdx.y * gridDim.x * 2048;
     int token = r < *seq.length ? seq.words[r] : 151671;
     for (int j = threadIdx.x; j < 2048; j += blockDim.x)
         out[r * 2048 + j] = table[token * 2048 + j];
@@ -30,6 +53,10 @@ __global__ void text_act(BF* values, const BF* bias) {
 }
 
 __global__ void prompt(Sequence seq, const BF* table, BF* out, BF* pad, const BF* bias) {
+    int slot = seq.slot(blockIdx.y);
+    seq = seq.at(slot);
+    pad += slot * 1024;
+    out += blockIdx.y * gridDim.x * 1024;
     int row = blockIdx.x, n = *seq.length;
     for (int j = threadIdx.x; j < 1024; j += blockDim.x) {
         int at = row * 1024 + j;
@@ -41,6 +68,11 @@ __global__ void prompt(Sequence seq, const BF* table, BF* out, BF* pad, const BF
 }
 
 __global__ void start_frame(Sequence seq, const BF* hidden, const BF* table, BF* x, float* accum) {
+    int slot = seq.slot(blockIdx.x);
+    seq = seq.at(slot);
+    x += blockIdx.x * 2048;
+    hidden += slot * 1024;
+    accum += blockIdx.x * 1024;
     int code = int(*seq.token);
     if (threadIdx.x == 0) seq.codes[*seq.frame * 16] = code;
     for (int i = threadIdx.x; i < 1024; i += blockDim.x) {
@@ -82,6 +114,9 @@ __global__ void select_code(const BF* scores, Sequence seq, int column, bool adv
     __shared__ typename Sort::TempStorage sort;
     __shared__ float peak, prob[50];
     __shared__ int ids[50], chosen;
+    int slot = seq.slot(blockIdx.x);
+    seq = seq.at(slot);
+    scores += blockIdx.x * (Residual ? 2048 : 2151);
     int frame = *seq.frame + int(advance);
     Key keys[items];
     int indices[items];
@@ -122,12 +157,16 @@ __global__ void select_code(const BF* scores, Sequence seq, int column, bool adv
             seq.codes[frame * 16 + column] = code;
         } else {
             *seq.token = code;
+            if (seq.results) seq.results[blockIdx.x] = code;
             seq.seen[code] = 1;
             *seq.frame = frame;
         }
     }
     if constexpr (Residual) {
         __syncthreads();
+        next.accum += blockIdx.x * 1024;
+        next.x += blockIdx.x * 1024;
+        next.pad += slot * 1024;
         next.embed(chosen, column);
     }
 }

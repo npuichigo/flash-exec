@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime.cuh"
+#include "../../../speech/graph.hpp"
 
 namespace flash::qwen3_tts::native {
 enum class Epilogue { linear, residual, gate };
@@ -130,10 +131,18 @@ void project(const Math& math, const BF* input, const BF* weights, BF* output, i
     }
 }
 
-template <int K>
-__global__ void rms(const BF* x, const BF* weight, BF* out, float epsilon,
-                    const int* length = nullptr) {
-    int row = length ? *length - 1 : int(blockIdx.x);
+template <int K, bool Batched = false>
+__global__ void rms(const BF* x, const BF* weight, BF* out, float epsilon, const int* length = nullptr,
+                    const speech::Route* routes = nullptr, int width = 1, BF* state = nullptr) {
+    int row = blockIdx.x;
+    if constexpr (Batched) {
+        // Read the last real prompt token or the second predictor token.
+        int slot = int(routes[blockIdx.x].slot);
+        int n = length ? length[slot * (2 * width + 1)] : width;
+        row = blockIdx.x * width + n - 1;
+        if (state) state += slot * K;
+    } else if (length)
+        row = *length - 1;
     int offset = row * K;
     float a[K / 256], v = 0;
 #pragma unroll
@@ -146,7 +155,10 @@ __global__ void rms(const BF* x, const BF* weight, BF* out, float epsilon,
 #pragma unroll
     for (int j = 0; j < K / 256; ++j) {
         int i = j * 256 + threadIdx.x;
-        out[blockIdx.x * K + i] = bf(a[j] * scale * f32(weight[i]));
+        BF value = bf(a[j] * scale * f32(weight[i]));
+        out[blockIdx.x * K + i] = value;
+        if constexpr (Batched)
+            if (state) state[i] = value;
     }
 }
 } // namespace flash::qwen3_tts::native
