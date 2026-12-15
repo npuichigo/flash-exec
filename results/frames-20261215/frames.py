@@ -24,7 +24,7 @@ ORDERS = [f"{card}{i}" for card in "ab" for i in range(1, 5)]
 CASES = list(dict.fromkeys(row["case"] for row in plan()))
 
 
-def check(window, doc, *, spec):
+def check(window, doc, *, spec, cores=12):
     flags = {
         "FLASH_ATTENTION": "flashinfer",
         "FLASH_BACKEND": "custom",
@@ -52,7 +52,7 @@ def check(window, doc, *, spec):
         and not doc.get("sampling")
         and len(doc["gpu_active_pct"]) == len(doc["host_cpu"]) == 3
         and all(
-            x["allowed_cpus"] == 12
+            x["allowed_cpus"] == cores
             and x["processes"] == 1
             and x["ticks_per_second"] == 100
             and x["ticks"] == x["root_ticks"] > 0

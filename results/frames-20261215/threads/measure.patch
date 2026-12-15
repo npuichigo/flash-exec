@@ -1,0 +1,55 @@
+--- a/tools/flash_stream.py
++++ b/tools/flash_stream.py
+@@ -7,0 +8 @@
++from pathlib import Path
+@@ -160 +161,9 @@
+-        self.session = _open(self.lib, weights, config, status)
++        # On Linux a new thread inherits its creator's name. Mark only
++        # the open call so the original libraries stay unchanged.
++        comm = Path("/proc/thread-self/comm")
++        name = comm.read_bytes().rstrip(b"\n")
++        comm.write_bytes(b"fx-open")
++        try:
++            self.session = _open(self.lib, weights, config, status)
++        finally:
++            comm.write_bytes(name)
+--- a/tools/host_cpu.py
++++ b/tools/host_cpu.py
+@@ -5 +5 @@
+-from time import perf_counter_ns
++from time import perf_counter_ns, process_time_ns, thread_time_ns
+@@ -39,0 +40,20 @@
++def _worker():
++    # The CUDA driver can create helpers on open too. After two full
++    # warmups require a single active thread among those born on open.
++    matches = [t for t in Path("/proc/self/task").iterdir()
++               if (t / "comm").read_bytes().strip() == b"fx-open"]
++    by_cpu = sorted(((_task(t)["runtime_ns"], t) for t in matches), reverse=True)
++    if not by_cpu or by_cpu[0][0] < 10 * sum(cpu for cpu, _ in by_cpu[1:]):
++        raise RuntimeError(f"cannot isolate a worker from {[t for t, _ in by_cpu]}")
++    return by_cpu[0][1]
++
++
++def _task(task):
++    status = (task / "status").read_text().splitlines()
++    switches = [int(x.split()[-1]) for x in status if "ctxt_switches:" in x]
++    used, waiting, slices = map(int, (task / "schedstat").read_text().split())
++    voluntary, preempted = switches
++    return dict(runtime_ns=used, runnable_ns=waiting, slices=slices,
++                voluntary=voluntary, preempted=preempted)
++
++
+@@ -48,0 +69,3 @@
++    worker = _worker()
++    client = Path("/proc/thread-self")
++    begin = [_task(worker), _task(client)]
+@@ -50,0 +74 @@
++    process, caller = process_time_ns(), thread_time_ns()
+@@ -51,0 +76 @@
++    elapsed = dict(client_ns=thread_time_ns()-caller, process_ns=process_time_ns()-process)
+@@ -53,0 +79,5 @@
++    if worker != _worker():
++        raise RuntimeError("worker changed")
++    for role, task, initial in zip(("worker", "client"), (worker, client), begin):
++        elapsed[role] = {k: v-initial[k] for k, v in _task(task).items()}
++    report.setdefault("thread_cpu", []).append(elapsed)
