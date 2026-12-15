@@ -52,15 +52,19 @@ __global__ void text_act(BF* values, const BF* bias) {
     }
 }
 
-__global__ void prompt(Sequence seq, const BF* table, BF* out, BF* pad, const BF* bias) {
+__global__ void prompt(Sequence seq, const BF* table, const BF* projected, BF* out, BF* pad,
+                       const BF* bias, bool packed) {
     int slot = seq.slot(blockIdx.y);
     seq = seq.at(slot);
     pad += slot * 1024;
-    out += blockIdx.y * gridDim.x * 1024;
     int row = blockIdx.x, n = *seq.length;
+    if (packed && row >= n) return;
+    projected += blockIdx.y * gridDim.x * 1024;
+    int start = packed ? int(seq.routes[blockIdx.y].end) - n : blockIdx.y * gridDim.x;
+    out += start * 1024;
     for (int j = threadIdx.x; j < 1024; j += blockDim.x) {
         int at = row * 1024 + j;
-        BF x = bf(f32(out[at]) + f32(bias[j]));
+        BF x = bf(f32(projected[at]) + f32(bias[j]));
         if (row == n - 1) pad[j] = x;
         if (row >= 3 && row < n) x = bf(f32(x) + f32(table[seq.codec[row - 3] * 1024 + j]));
         out[at] = x;
@@ -105,7 +109,14 @@ struct Feedback {
 // EOS, except at the first two positions. Random draws are indexed by
 // (frame, codebook) so graph replay and the host see the same sequence.
 template <bool Sample, bool Residual>
-__global__ void select_code(const BF* scores, Sequence seq, int column, bool advance, Feedback next) {
+__global__ void select_code(const BF* scores, Sequence seq, int column, bool advance, Feedback next,
+                            int packed_slots) {
+    if constexpr (!Residual) {
+        if (packed_slots) {
+            if (seq.slot(blockIdx.x) >= packed_slots) return;
+            advance = seq.routes[blockIdx.x].begin != 0;
+        }
+    }
     // Predictor scores already fit in BF16. Only the main codebook needs
     // the extra EOS slot and FP32 keys for the repetition penalty.
     using Key = std::conditional_t<Residual, BF, float>;

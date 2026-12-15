@@ -187,13 +187,15 @@ void project(const Math& math, const BF* input, const BF* weights, BF* output, i
 
 template <int K, bool Batched = false>
 __global__ void rms(const BF* x, const BF* weight, BF* out, float epsilon, const int* length = nullptr,
-                    const speech::Route* routes = nullptr, int width = 1, BF* state = nullptr) {
+                    const speech::Route* routes = nullptr, int width = 1, BF* state = nullptr,
+                    int packed_slots = 0) {
     int row = blockIdx.x;
     if constexpr (Batched) {
         // Read the last real prompt token or the second predictor token.
         int slot = int(routes[blockIdx.x].slot);
         int n = length ? length[slot * (2 * width + 1)] : width;
-        row = blockIdx.x * width + n - 1;
+        if (packed_slots && slot >= packed_slots) return;
+        row = packed_slots ? int(routes[blockIdx.x].end) - 1 : blockIdx.x * width + n - 1;
         if (state) state += slot * K;
     } else if (length)
         row = *length - 1;

@@ -184,6 +184,36 @@ out of budget, the codec never starts for that request.
   Normal context exit drains accepted work. Exceptional exit requests
   cancellation. A CUDA execution failure fails the service.
 
+### Mix prompts with live frames
+
+By default a new prompt runs in a separate Talker batch. With the
+native CUDA backend you can let it join the next main forward. In
+the [continuous batching example](#continuous-batching) above, change
+the batcher to `model.batcher(max_batch=8, mix_prompts=True)` and
+keep both `submit` calls as written.
+
+Suppose A and B need one frame each when a 24-token prompt arrives
+for C. The [planner](../src/models/qwen3_tts/mixed.hpp) assigns two
+rows to the residual code predictor and one prompt to the text
+projection. The main transformer sees **26 real tokens** in a
+32-token graph. Each token carries its slot and position. The final
+projection picks one result per request, in slot order. Padding
+cannot update any request's cache.
+
+These graphs run in order on the Talker stream and complete together.
+The codec can still process older frames. No request waits for a
+prompt to arrive and the [sender graph](../src/models/qwen3_tts/pipeline.hpp)
+is unchanged. The tradeoff is higher throughput under sustained
+arrivals versus extra time to first audio for some new requests.
+The matrix shapes change, so a fixed seed can produce different
+speech. Measure both modes with your arrival pattern.
+
+In the optional `trace` callback, Talker keys `0`, `1` and `2` mean
+prefill, frame generation and a mixed step. For key `2` each route
+contains the slot, the frame number (zero for a new prompt) and the
+exclusive end of its tokens in the packed input. The lane count
+describes the output slots, including padding.
+
 ## Choose the delivery policy
 
 ```python

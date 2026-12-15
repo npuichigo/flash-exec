@@ -70,6 +70,7 @@ class Talker {
     int* host;
     float* draws;
     BF* saved;
+    TokenPosition* positions = nullptr;
     speech::Route* routes = nullptr;
     speech::Route* control = nullptr;
     std::vector<std::unique_ptr<Graph>> graphs;
@@ -79,6 +80,7 @@ class Talker {
     Sequence seq;
     Graph begin, next;
     I64* token;
+    std::unique_ptr<MixedTalker> mixer;
 
     Talker(const SpeechWeights& weights, int n, int frames, bool sampling, int batch = 0)
         : w(weights), capacity(n), limit(frames), slots(std::max(batch, 1)), sample(sampling),
@@ -127,7 +129,50 @@ class Talker {
                 upload(0);
                 prefill(1);
             });
-            next.capture(math.stream, [this] { step(1); });
+            next.capture(math.stream, [this] {
+                predict(1);
+                advance(1);
+            });
+        }
+    }
+
+    void enable_mixing() {
+        int total = slots * capacity;
+        mixer = std::make_unique<MixedTalker>();
+        mixer->capacity = capacity;
+        mixer->inputs = host;
+        mixer->decode = pool.alloc<speech::Route>(slots, true);
+        mixer->prompts = pool.alloc<speech::Route>(slots, true);
+        mixer->tokens = pool.alloc<TokenPosition>(total, true);
+        positions = pool.alloc<TokenPosition>(total);
+        auto stream = cudaStream_t(math.stream);
+        // Padded rows participate only in dense operations. No attention
+        // block can use their cache or write their result into a slot.
+        check(cudaMemsetAsync(x, 0, total * 1024 * sizeof(BF), stream));
+        check(cudaMemsetAsync(attn, 0, total * 2048 * sizeof(BF), stream));
+        check(cudaMemsetAsync(hidden, 0, slots * 1024 * sizeof(BF), stream));
+        check(cudaMemsetAsync(seq.results, 0, slots * sizeof(I64), stream));
+        math.stream.sync();
+        for (int n = 1; n <= slots; ++n) {
+            mixer->predictors.push_back(prefix(n, true));
+            if (n < slots) mixer->embeddings.push_back(prefix(n, false));
+        }
+        // Keep nearby token counts together without capturing a graph for
+        // each possible combination of frame count and prompt lengths.
+        for (int size = 32;; size += size < 256 ? 32 : size / 2) {
+            int rows = std::min(size, total);
+            auto& g = *graphs.emplace_back(std::make_unique<Graph>());
+            g.capture(stream, [&] {
+                copy_routes(control, slots);
+                check(cudaMemcpyAsync(positions, mixer->tokens, rows * sizeof(TokenPosition),
+                                      cudaMemcpyHostToDevice, stream));
+                Position pos{};
+                pos.packed = positions;
+                forward(w.main, main, rows, 1, pos, false);
+                main_code(slots, false, slots);
+            });
+            mixer->buckets.push_back({rows, {stream, g, control, token, 0, 2, slots, 0}});
+            if (rows == total) break;
         }
     }
 
@@ -135,11 +180,11 @@ class Talker {
         auto& graph = *graphs.emplace_back(std::make_unique<Graph>());
         auto stream = cudaStream_t(math.stream);
         graph.capture(stream, [&] {
-            check(cudaMemcpyAsync(routes, control, sizeof(speech::Route) * lanes,
-                                  cudaMemcpyHostToDevice, stream));
-            if (decode)
-                step(lanes);
-            else
+            copy_routes(control, lanes);
+            if (decode) {
+                if (!mixer) predict(lanes);
+                advance(lanes);
+            } else
                 prefill(lanes);
         });
         return {stream, graph, control, token, 0, int(decode), lanes, 0};
@@ -167,6 +212,23 @@ class Talker {
     }
 
   private:
+    void copy_routes(const speech::Route* rows, int lanes) {
+        check(cudaMemcpyAsync(routes, rows, lanes * sizeof(speech::Route), cudaMemcpyHostToDevice,
+                              math.stream));
+    }
+
+    CUgraphExec prefix(int lanes, bool decode) {
+        auto& g = *graphs.emplace_back(std::make_unique<Graph>());
+        g.capture(math.stream, [&] {
+            copy_routes(decode ? mixer->decode : mixer->prompts, lanes);
+            if (decode)
+                predict(lanes);
+            else
+                embed_text(lanes, true);
+        });
+        return g;
+    }
+
     void upload(int slot) {
         auto stream = cudaStream_t(math.stream);
         int words = 2 * capacity + 1, count = (limit + 1) * 16;
@@ -237,7 +299,10 @@ class Talker {
         }
         if (!predictor) {
             const int* lengths = width == capacity ? seq.length : nullptr;
-            if (routes)
+            if (pos.packed)
+                rms<1024, true><<<slots, 256, 0, stream>>>(x, stack.norm, hidden, 1.e-6f, nullptr,
+                                                           routes, 1, saved, slots);
+            else if (routes)
                 rms<1024, true><<<lanes, 256, 0, stream>>>(x, stack.norm, hidden, 1.e-6f, lengths,
                                                            routes, width, saved);
             else
@@ -245,18 +310,19 @@ class Talker {
         }
     }
 
-    template <bool Residual> void choose(int lanes, int column, bool advance, Feedback feedback) {
+    template <bool Residual>
+    void choose(int lanes, int column, bool advance, Feedback feedback, int packed_slots = 0) {
         if (sample)
             select_code<true, Residual>
-                <<<lanes, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
+                <<<lanes, 256, 0, math.stream>>>(logits, seq, column, advance, feedback, packed_slots);
         else
             select_code<false, Residual>
-                <<<lanes, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
+                <<<lanes, 256, 0, math.stream>>>(logits, seq, column, advance, feedback, packed_slots);
     }
 
-    void main_code(int lanes, bool advance) {
+    void main_code(int lanes, bool advance, int packed_slots = 0) {
         project<1024>(math, hidden, w.head[0], logits, lanes, 2151);
-        choose<false>(lanes, 0, advance, {});
+        choose<false>(lanes, 0, advance, {}, packed_slots);
         check(cudaMemcpyAsync(token, routes ? seq.results : seq.token, lanes * sizeof(I64),
                               cudaMemcpyDeviceToHost, math.stream));
     }
@@ -276,25 +342,36 @@ class Talker {
         choose<true>(lanes, column, false, {w.embedding[column], x, accum, pad});
     }
 
-    void prefill(int lanes) {
+    void embed_text(int lanes, bool packed) {
         auto stream = cudaStream_t(math.stream);
         int rows = capacity * lanes;
         text_features<<<dim3(capacity, lanes), 256, 0, stream>>>(w.text, seq, attn);
         math.linear(attn, w.projection, tmp, rows, 2048, 2048);
         text_act<<<rows, 256, 0, stream>>>(tmp, w.up_bias);
-        math.linear(tmp, w.resize, x, rows, 2048, 1024);
-        prompt<<<dim3(capacity, lanes), 256, 0, stream>>>(seq, w.embedding[0], x, pad, w.down_bias);
+        // In a mixed step, the predictor already filled the front of x.
+        // Project into scratch and append just the real prompt positions.
+        BF* projected = packed ? norm : x;
+        math.linear(tmp, w.resize, projected, rows, 2048, 1024);
+        prompt<<<dim3(capacity, lanes), 256, 0, stream>>>(seq, w.embedding[0], projected, x, pad,
+                                                          w.down_bias, packed);
+    }
+
+    void prefill(int lanes) {
+        embed_text(lanes, false);
         forward(w.main, main, lanes, capacity, {}, false);
         main_code(lanes, false);
     }
 
-    void step(int lanes) {
+    void predict(int lanes) {
         auto stream = cudaStream_t(math.stream);
         start_frame<<<lanes, 256, 0, stream>>>(seq, saved, w.embedding[0], x, accum);
         for (int j = 1; j < 16; ++j) {
             forward(w.sub, sub, lanes, j == 1 ? 2 : 1, {nullptr, nullptr, j == 1 ? 0 : j}, true);
             residual_code(lanes, j);
         }
+    }
+
+    void advance(int lanes) {
         forward(w.main, main, lanes, 1, {seq.length, seq.frame, 0}, false);
         main_code(lanes, true);
     }

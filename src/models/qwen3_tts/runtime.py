@@ -67,7 +67,7 @@ def _inputs(prompt, text, voice, language, seed, capacity, limit):
 
 
 class BatchOptions(ct.Structure):
-    _fields_ = [("generation", Options), ("history", ct.c_int)]
+    _fields_ = [("generation", Options), ("history", ct.c_int), ("mixed", ct.c_void_p)]
 
 
 class Batcher(batching.Batcher):
@@ -86,17 +86,28 @@ class Batcher(batching.Batcher):
         chunk=4,
         sample=True,
         replay_streams=2,
+        mix_prompts=False,
     ):
         _validate(capacity, limit, first, chunk)
+        if not isinstance(mix_prompts, bool):
+            raise TypeError("mix_prompts must be a bool")
         self._prompt = model.prompt
         self._capacity = capacity
         self._limit = limit
 
         def capture(slots):
             backend = model.backend.capture_batch(
-                slots, capacity=capacity, limit=limit, first=first, chunk=chunk, sample=sample
+                slots,
+                capacity=capacity,
+                limit=limit,
+                first=first,
+                chunk=chunk,
+                sample=sample,
+                mix_prompts=mix_prompts,
             )
-            return backend, BatchOptions(Options(limit, first, chunk), backend.history)
+            return backend, BatchOptions(
+                Options(limit, first, chunk), backend.history, backend.mixed
+            )
 
         super().__init__(
             max_batch,

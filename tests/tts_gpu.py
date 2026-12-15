@@ -17,7 +17,7 @@ def expect(error, fragment, fn):
         raise AssertionError(f"expected {error.__name__}")
 
 
-def continuous(model, streams):
+def continuous(model, streams, mix_prompts=False):
     # Park the first codec launch on the trace hook to group the next
     # arrivals deterministically. Actual audio callbacks run off the tick.
     audible, resume = Event(), Event()
@@ -34,7 +34,9 @@ def continuous(model, streams):
 
     text = "The capital of France is Paris."
     long_text = "On Saturday morning we took the train to the coast. The sky was clear."
-    with model.batcher(3, trace=observe, max_pending=2, replay_streams=streams) as service:
+    with model.batcher(
+        3, trace=observe, max_pending=2, replay_streams=streams, mix_prompts=mix_prompts
+    ) as service:
         assert len({g.stream for g in service._service.backend.graphs}) == streams
         a = service.submit(long_text, first.append)
         assert audible.wait(30)
@@ -63,6 +65,11 @@ def continuous(model, streams):
             stage == "talker" and key == 1 and len({row[1] for row in rows}) > 1
             for stage, key, rows, _ in trace
         )
+        mixed = [rows for stage, key, rows, _ in trace if stage == "talker" and key == 2]
+        assert bool(mixed) == mix_prompts
+        for rows in mixed:
+            assert any(i == 0 for _, i, _ in rows) and any(i > 0 for _, i, _ in rows)
+            assert len({end for _, _, end in rows}) == len(rows)
         assert any(stage == "codec" and len(rows) >= 2 for stage, _, rows, _ in trace)
         for chunks, info in [(first, x), (last, y)]:
             pcm = np.concatenate(chunks)
@@ -178,7 +185,12 @@ def main():
         assert "torch" not in sys.modules
     continuous(model, streams=1)
     continuous(model, streams=2)
+    expect(TypeError, "mix_prompts", lambda: model.batcher(3, mix_prompts=1))
+    if not native:
+        expect(ValueError, "native CUDA", lambda: model.batcher(3, mix_prompts=True))
     if native:
+        continuous(model, streams=1, mix_prompts=True)
+        continuous(model, streams=2, mix_prompts=True)
         assert "torch" not in sys.modules
     print("Qwen3-TTS streaming, batching, cancellation, limits and reuse passed")
 

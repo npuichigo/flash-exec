@@ -95,6 +95,12 @@ python benchmarks/speech/loopback.py tts --snapshot "$tts" --backend cuda --max-
 python benchmarks/speech/loopback.py omni --snapshot "$omni" --max-batch 4
 ```
 
+**Mix prompts with live frames.** Add `--mix-prompts` to the TTS
+server above to let new prompts share the main Talker forward with
+requests that are already speaking. Keep the client workload and
+slot count fixed. Check [both playback delay and throughput](../../docs/tts.md#mix-prompts-with-live-frames).
+The server records the policy in its completion log.
+
 **Change placement and dependencies independently.** The server's
 `--replay-streams` selects where captured GPU work runs. With one
 stream, ready batches from different stages interleave in launch

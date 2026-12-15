@@ -1,6 +1,6 @@
 #pragma once
 #include "linear.cuh"
-#include "../../../speech/graph.hpp"
+#include "../mixed.hpp"
 #include <math_constants.h>
 
 namespace flash::qwen3_tts::native {
@@ -10,11 +10,17 @@ struct Position {
     int offset;
     const speech::Route* routes = nullptr;
     int stride = 0, input_stride = 0;
+    // A packed main forward has one lane per token, possibly several per slot.
+    const TokenPosition* packed = nullptr;
 
     // The predictor cache lives only for the current frame. The main cache
     // follows the request even when it moves between lanes at each step.
-    __device__ int slot() const { return routes ? int(routes[blockIdx.z].slot) : blockIdx.z; }
+    __device__ int slot() const {
+        if (packed) return packed[blockIdx.z].slot;
+        return routes ? int(routes[blockIdx.z].slot) : blockIdx.z;
+    }
     __device__ int row() const {
+        if (packed) return packed[blockIdx.z].position;
         return length ? length[slot() * input_stride] + frame[slot()] : offset;
     }
 };
@@ -24,6 +30,7 @@ struct Position {
 __global__ void prepare_heads(BF* qkv, BF* keys, BF* values, const BF* qw, const BF* kw, const BF* trig,
                               Position pos) {
     int i = threadIdx.x, h = blockIdx.x, r = blockIdx.y;
+    if (pos.packed && pos.slot() < 0) return;
     qkv += blockIdx.z * gridDim.y * 4096;
     keys += pos.slot() * pos.stride;
     values += pos.slot() * pos.stride;
@@ -76,6 +83,7 @@ __global__ void attention(const BF* qkv, const BF* keys, const BF* values, BF* o
     int head = blockIdx.x, r = blockIdx.y, i = threadIdx.x;
     qkv += blockIdx.z * gridDim.y * 4096;
     out += blockIdx.z * gridDim.y * 2048;
+    if (pos.packed && pos.slot() < 0) return;
     keys += pos.slot() * pos.stride;
     values += pos.slot() * pos.stride;
     int n = pos.row() + r + 1;

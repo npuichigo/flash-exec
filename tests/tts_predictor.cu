@@ -91,11 +91,86 @@ void exercise() {
         start += width;
     }
 }
+
+// Two live decodes cross two new prompts in slot order. The scratch rows
+// are packed in a different order and the last five token lanes are empty.
+void mixed_attention() {
+    using namespace flash::qwen3_tts;
+    using flash::speech::Route;
+    constexpr int slots = 5, capacity = 12, stride = 2 * capacity + 1, rows = 16;
+    int inputs[slots * stride]{};
+    int lengths[]{4, 6, 7, 5, 4};
+    for (int s = 0; s < slots; ++s)
+        inputs[s * stride] = lengths[s];
+    Route order[]{{0, 0, 0}, {3, 0, 1}, {0, 0, 3}, {2, 0, 4}};
+    Route decode[slots], prompts[slots];
+    TokenPosition tokens[rows];
+    MixedTalker mixer{capacity, inputs, decode, prompts, tokens};
+    mixer.predictors.resize(slots);
+    mixer.embeddings.resize(slots - 1);
+    mixer.buckets = {{8, {}}, {rows, {}}};
+    auto step = mixer.arrange(order);
+    if (step.combined != &mixer.buckets.back().graph || decode[0].slot != 1 || decode[1].slot != 4 ||
+        prompts[0].slot != 0 || prompts[1].slot != 3 || order[0].end != 6 || order[1].end != 1 ||
+        order[2].end != 11 || order[3].end != 2)
+        throw std::runtime_error("mixed batch lost output order");
+    TokenPosition expected[]{{1, 8}, {4, 5}, {0, 0}, {0, 1}, {0, 2}, {0, 3},
+                             {3, 0}, {3, 1}, {3, 2}, {3, 3}, {3, 4}};
+    for (int r = 0; r < rows; ++r) {
+        if (r < int(std::size(expected))
+                ? tokens[r].slot != expected[r].slot || tokens[r].position != expected[r].position
+                : tokens[r].slot != -1)
+            throw std::runtime_error("incorrect mixed token address");
+    }
+    Storage pool;
+    std::mt19937 rng(427);
+    std::normal_distribution<float> sample;
+    auto random = [&](int n) {
+        auto p = pool.alloc<BF>(n);
+        std::vector<BF> data(n);
+        for (auto& v : data)
+            v = BF(sample(rng));
+        check(cudaMemcpy(p, data.data(), n * sizeof(BF), cudaMemcpyHostToDevice));
+        return p;
+    };
+    auto input = random(rows * 4096), ref = pool.alloc<BF>(rows * 4096);
+    check(cudaMemcpy(ref, input, rows * 4096 * sizeof(BF), cudaMemcpyDeviceToDevice));
+    auto q = random(128), k = random(128), trig = pool.alloc<BF>(positions * 128);
+    frequencies<<<4, 256>>>(trig, positions, 128, 1.e6f);
+    auto keys = random(slots * cache), values = random(slots * cache);
+    auto ref_k = pool.alloc<BF>(slots * cache), ref_v = pool.alloc<BF>(slots * cache);
+    check(cudaMemcpy(ref_k, keys, slots * cache * sizeof(BF), cudaMemcpyDeviceToDevice));
+    check(cudaMemcpy(ref_v, values, slots * cache * sizeof(BF), cudaMemcpyDeviceToDevice));
+    for (int r = 0; r < int(std::size(expected)); ++r) {
+        auto [slot, at] = expected[r];
+        Position one{nullptr, nullptr, at};
+        prepare_heads<<<32, 128>>>(ref + r * 4096, ref_k + slot * cache, ref_v + slot * cache, q, k,
+                                   trig, one);
+    }
+    auto layout = pool.alloc<TokenPosition>(rows);
+    check(cudaMemcpy(layout, tokens, sizeof(tokens), cudaMemcpyHostToDevice));
+    Position packed{nullptr, nullptr, 0, nullptr, cache, 0, layout};
+    auto output = pool.alloc<BF>(rows * 2048);
+    check(cudaMemset(output, 0, rows * 2048 * sizeof(BF)));
+    prepare_heads<<<dim3(32, 1, rows), 128>>>(input, keys, values, q, k, trig, packed);
+    attention<<<dim3(16, 1, rows), 256, 2048 * sizeof(float)>>>(input, keys, values, output, packed);
+    check(cudaGetLastError());
+    auto ek = read_back(ref_k, slots * cache), ev = read_back(ref_v, slots * cache);
+    if (read_back(keys, slots * cache) != ek || read_back(values, slots * cache) != ev)
+        throw std::runtime_error("mixed attention changed unrelated cache positions");
+    auto queries = read_back(ref, rows * 4096), actual = read_back(output, rows * 2048);
+    for (int r = 0; r < int(std::size(expected)); ++r) {
+        auto [slot, at] = expected[r];
+        compare(queries.data() + r * 4096, actual.data() + r * 2048, ek.data() + slot * cache,
+                ev.data() + slot * cache, at);
+    }
+}
 } // namespace
 
 int main() {
     try {
         exercise();
+        mixed_attention();
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

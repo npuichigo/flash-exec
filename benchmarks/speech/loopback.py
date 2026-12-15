@@ -110,7 +110,12 @@ class Speech(Handler):
                 overlap=mode == "overlap",
                 replay_streams=self.server.replay_streams,
             )
-        return {"schedule": mode, "replay_streams": self.server.replay_streams, **timing}
+        return {
+            "schedule": mode,
+            "replay_streams": self.server.replay_streams,
+            "mix_prompts": self.server.mix_prompts,
+            **timing,
+        }
 
 
 def media(url, mime):
@@ -236,7 +241,18 @@ def main():
         command.add_argument(
             "--max-batch", type=int, help="enable continuous batching with N slots"
         )
+    t.add_argument(
+        "--mix-prompts",
+        action="store_true",
+        help="share native Talker steps between new prompts and live frames",
+    )
     args = parser.parse_args()
+    if (
+        args.model == "tts"
+        and args.mix_prompts
+        and (args.backend != "cuda" or not args.max_batch)
+    ):
+        parser.error("--mix-prompts requires --backend cuda and --max-batch")
     if args.max_batch is not None and not 1 <= args.max_batch <= 64:
         parser.error("--max-batch must be between 1 and 64")
     if args.model == "omni":
@@ -261,7 +277,10 @@ def main():
             from qwen3_tts import CHECKPOINT, Model
 
             server.model = Model(args.snapshot, backend=args.backend)
+            server.mix_prompts = args.mix_prompts
             options = {"capacity": 96, "limit": 256, "first": 1, "chunk": 4}
+            if args.mix_prompts:
+                options["mix_prompts"] = True
         else:
             from qwen25_omni import CHECKPOINT, Model
 

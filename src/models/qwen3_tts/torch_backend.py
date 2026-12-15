@@ -28,7 +28,9 @@ class TorchModel:
             return Graphs(self, capacity, limit, first, chunk, sample)
 
     @torch.inference_mode()
-    def capture_batch(self, slots, *, capacity, limit, first, chunk, sample):
+    def capture_batch(self, slots, *, capacity, limit, first, chunk, sample, mix_prompts=False):
+        if mix_prompts:
+            raise ValueError("mixed prompt batches require the native CUDA backend")
         with torch.cuda.device(self.device):
             return BatchGraphs(self, slots, capacity, limit, first, chunk, sample)
 
@@ -104,6 +106,7 @@ class Graphs:
 
 
 class BatchGraphs(Graphs):
+    mixed = None
     history = 72
 
     @torch.inference_mode()
