@@ -2,6 +2,7 @@
 #include "runtime.cuh"
 #include <cub/block/block_radix_sort.cuh>
 #include <math_constants.h>
+#include <type_traits>
 
 namespace flash::qwen3_tts::native {
 
@@ -50,67 +51,84 @@ __global__ void start_frame(Sequence seq, const BF* hidden, const BF* table, BF*
     }
 }
 
-// Keep all sixteen codebooks on the GPU. The last residual embedding
-// becomes the input for the next main Talker step.
-__global__ void embed(Sequence seq, int column, const BF* table, BF* x, float* accum, const BF* pad) {
-    int code = seq.codes[*seq.frame * 16 + column];
-    for (int i = threadIdx.x; i < 1024; i += blockDim.x) {
-        BF word = table[code * 1024 + i];
-        float next = accum[i] + f32(word);
-        accum[i] = next;
-        x[i] = column == 15 ? bf(f32(bf(next)) + f32(pad[i])) : word;
+struct Feedback {
+    const BF* table;
+    BF* x;
+    float* accum;
+    const BF* pad;
+
+    // Feed the next residual predictor directly. The final code completes
+    // the sum of all sixteen embeddings for the next main Talker step.
+    __device__ void embed(int code, int column) const {
+        for (int i = threadIdx.x; i < 1024; i += blockDim.x) {
+            BF word = table[code * 1024 + i];
+            float next = accum[i] + f32(word);
+            accum[i] = next;
+            x[i] = column == 15 ? bf(f32(bf(next)) + f32(pad[i])) : word;
+        }
     }
-}
+};
 
 // Rank one 2048-entry codebook per block. The Talker additionally allows
 // EOS, except at the first two positions. Random draws are indexed by
 // (frame, codebook) so graph replay and the host see the same sequence.
-template <bool Sample>
-__global__ void select_code(const BF* scores, Sequence seq, int column, bool advance) {
-    using Sort = cub::BlockRadixSort<float, 256, 9, int>;
+template <bool Sample, bool Residual>
+__global__ void select_code(const BF* scores, Sequence seq, int column, bool advance, Feedback next) {
+    // Predictor scores already fit in BF16. Only the main codebook needs
+    // the extra EOS slot and FP32 keys for the repetition penalty.
+    using Key = std::conditional_t<Residual, BF, float>;
+    constexpr int items = Residual ? 8 : 9;
+    using Sort = cub::BlockRadixSort<Key, 256, items, int>;
     __shared__ typename Sort::TempStorage sort;
-    __shared__ float logits[50];
-    __shared__ int ids[50];
+    __shared__ float peak, prob[50];
+    __shared__ int ids[50], chosen;
     int frame = *seq.frame + int(advance);
-    float keys[9];
-    int indices[9];
+    Key keys[items];
+    int indices[items];
 #pragma unroll
-    for (int j = 0; j < 9; ++j) {
+    for (int j = 0; j < items; ++j) {
         int id = j * 256 + threadIdx.x;
-        float x = -CUDART_INF_F;
-        if (id < 2048 || (!column && id == 2150 && frame >= 2)) {
-            x = f32(scores[id]);
-            if (!column && seq.seen[id]) x = x < 0 ? x * 1.05f : x / 1.05f;
-        }
-        keys[j] = x;
+        if constexpr (Residual)
+            keys[j] = scores[id];
+        else if (id < 2048 || (id == 2150 && frame >= 2)) {
+            float x = f32(scores[id]);
+            keys[j] = seq.seen[id] ? (x < 0 ? x * 1.05f : x / 1.05f) : x;
+        } else
+            keys[j] = -CUDART_INF_F;
         indices[j] = id;
     }
     Sort(sort).SortDescendingBlockedToStriped(keys, indices);
-    if (threadIdx.x < 50) {
-        logits[threadIdx.x] = keys[0];
-        ids[threadIdx.x] = indices[0];
+    if (threadIdx.x < 50) ids[threadIdx.x] = indices[0];
+    if constexpr (Sample) {
+        if (!threadIdx.x) peak = float(keys[0]);
+        __syncthreads();
+        if (threadIdx.x < 50) prob[threadIdx.x] = __expf((float(keys[0]) - peak) / 0.9f);
     }
     __syncthreads();
     if (threadIdx.x == 0) {
         int choice = 0;
         if constexpr (Sample) {
             float denom = 0;
-            for (int i = 0; i < 50; ++i) {
-                logits[i] = __expf((logits[i] - keys[0]) / 0.9f);
-                denom += logits[i];
-            }
+            for (int i = 0; i < 50; ++i)
+                denom += prob[i];
             float target = seq.draws[frame * 16 + column] * denom;
-            float cdf = logits[0];
+            float cdf = prob[0];
             while (choice < 49 && cdf < target)
-                cdf += logits[++choice];
+                cdf += prob[++choice];
         }
         int code = ids[choice];
-        if (!column) {
+        if constexpr (Residual) {
+            chosen = code;
+            seq.codes[frame * 16 + column] = code;
+        } else {
             *seq.token = code;
             seq.seen[code] = 1;
             *seq.frame = frame;
-        } else
-            seq.codes[frame * 16 + column] = code;
+        }
+    }
+    if constexpr (Residual) {
+        __syncthreads();
+        next.embed(chosen, column);
     }
 }
 } // namespace flash::qwen3_tts::native
