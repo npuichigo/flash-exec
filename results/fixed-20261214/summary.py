@@ -2,13 +2,11 @@
 import argparse
 import csv
 import json
-from math import isclose, isfinite
 from pathlib import Path
-from statistics import mean
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from stream_times import CLOCKS, check_times, require
+from stream_times import check_points, check_times, fixed_totals, require
 
 ROOT = Path(__file__).resolve().parent / "reports"
 MODELS = {"0.6": "qwen3_0_6b", "1.7": "Qwen3-1.7B", "4": "Qwen3-4B"}
@@ -33,36 +31,10 @@ def checked(size, engine, order, workloads, versions, timings):
     labels = {f"{a}x{b}@{c}": (a, b, c) for a, b in SHAPES for c in CLIENTS}
     results = doc["results"]
     require(list(results) == (list(labels) if order == "a" else list(reversed(labels))), name)
-    for label, (a, b, c) in labels.items():
-        data = results[label]
-        key = name, label
-        digest = data["workload_sha256"]
-        require(len(digest) == 64 and workloads.setdefault(label, digest) == digest, key)
-        require((data["inputs"], data["outputs"], data["clients"]) == (a, b, c), key)
-        require(len(data["runs"]) == 3, key)
-        for run in data["runs"]:
-            require(run["requests"] == 2 * c and 0 <= run["fact_hits"] <= 2 * c
-                    and 2 * c <= run["chunks"] <= 2 * b * c
-                    and len(run["tokens_sha256"]) == 64 and 0 < run["seconds"] < float("inf")
-                    and isclose(run["seconds"] * run["output_tokens_s"], 2 * b * c), key)
-            for metric in CLOCKS:
-                x, y, z = [run[f"{metric}_p{q}_ms"] for q in (50, 95, 99)]
-                require(0 <= x <= y <= z and isfinite(z), key)
+    check_points(name, results, labels, workloads)
     if timings:
         check_times(timings / name.with_suffix(".npz"), results)
     return results
-
-
-def aggregate(rows, count):
-    def rate(trials):
-        return round(count / mean(r["seconds"] for r in trials), 2)
-    values = dict(output_tokens_s=rate(rows), a_tokens_s=rate(rows[:3]), b_tokens_s=rate(rows[3:]),
-                  min_hits=min(r["fact_hits"] for r in rows), max_hits=max(r["fact_hits"] for r in rows),
-                  mean_chunks=round(mean(r["chunks"] for r in rows), 2))
-    for metric in CLOCKS:
-        key = f"{metric}_p95_ms"
-        values["mean_" + key] = round(mean(r[key] for r in rows), 4)
-    return values
 
 
 def summary(timings=None):
@@ -75,7 +47,7 @@ def summary(timings=None):
                 for engine in ENGINES:
                     rows = [run for group in reports[engine] for run in group[f"{a}x{b}@{c}"]["runs"]]
                     yield dict(model=f"Qwen3-{size}B", inputs=a, outputs=b, clients=c, engine=engine,
-                               passes=len(rows), requests_per_pass=2 * c, **aggregate(rows, 2 * b * c))
+                               passes=len(rows), requests_per_pass=2 * c, **fixed_totals(rows, 2 * b * c))
 
 
 if __name__ == "__main__":

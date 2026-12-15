@@ -5,8 +5,9 @@ the numbers. Each uses a single H100 80 GB. The text serving tests
 time local clients with tokenized inputs and exclude HTTP. The speech
 studies cover native scheduling and delivery of audio over HTTP.
 
-**Hopper prefill correction.** The [planning study](planning-20261215/README.md)
-uses FlashInfer 0.7.7 throughout. Earlier Qwen3 studies used 0.7.4.
+**Hopper prefill correction.** The [planning](planning-20261215/README.md)
+and [split-page](slices-20261215/README.md) studies use FlashInfer 0.7.7.
+Earlier Qwen3 studies used 0.7.4.
 Those headers can produce incorrect prefill results. We retain the
 historical data for inspection. Check the study's build revision
 and the [matched attention tests](async-20261214/diagnostics/attention.md)
@@ -15,6 +16,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [When does splitting a page help?](slices-20261215/README.md) | Qwen3-0.6B and 1.7B at 1–64 clients | Two decode paths, vLLM and SGLang across five shapes, plus natural stops |
 | [When should we plan the next batch?](planning-20261215/README.md) | Three Qwen3 sizes with continuous and timed requests | 427,356 first-token times, frame depth, planning time, worker waits and peer engines |
 | [When can 64 listeners start playback?](speech-20261215/batches.md) | Qwen3-TTS with 8–64 clients on three servers | 8,640 attempts, audio throughput, playback delays, errors and transcripts |
 | [Can new TTS prompts share a batch with ongoing speech?](speech-20261215/sustained.md) | Qwen3-TTS with 32 and 64 clients | 33,792 attempts, prompt mixing, three vLLM-Omni profiles and SGLang-Omni |
@@ -55,11 +57,14 @@ sender compositions. Change the prompt, choose a schedule and seek
 through the measured chunk deliveries. [Add locally generated speech](omni-20261215/reproduce.md#hear-the-reply)
 to hear the effect of changing the first audio window.
 
-**Inference on one GPU** starts on the 24-pass GSM8K comparison.
-Select either card to see its 12 passes separately. In the pooled view,
-passes 1–12 ran on card A and 13–24 on card B. The agreement panel compares
-any two measured passes, one question at a time.
+**Inference on one GPU** opens on the Qwen3 planning study.
 
+- **Split pages** opens at `flash-exec-h100.html#slices`. Compare
+  throughput, first token, token gaps and completion at five fixed
+  lengths. The viewer starts at eight clients and 384 × 128 tokens.
+- **GSM8K · archive** shows the earlier 24-pass comparison. Select either
+  card for its 12 passes. The agreement panel compares any two passes
+  one question at a time.
 - **First token** opens at `flash-exec-h100.html#planning`. Move the
   percentile slider to compare the initial 64 requests with the 1,255
   refills. Select timed arrivals to separate dispatch from service.

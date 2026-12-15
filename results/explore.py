@@ -13,6 +13,7 @@ HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
 PAIRED = "paired-20261215"
 PLANNING = "planning-20261215"
+SLICES = "slices-20261215"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
@@ -278,6 +279,13 @@ def observations():
     yield from host()
     yield from serving()
     yield from lookahead()
+    decoders = {**NAMES, "baseline": "Flash Exec · baseline", "split": "Flash Exec · split policy"}
+    for r in rows(SLICES):
+        engine = r["engine"]
+        yield dict(model=r["model"], mode="slices", source=SLICES, clients=int(r["clients"]),
+                   passes=int(r["passes"]), shape=f"{r['inputs']} × {r['outputs']}",
+                   engine="flash" if engine == "split" else engine, label=decoders[engine],
+                   gap=float(r["mean_itl_p95_ms"]), **timing(r))
     for r in rows(FIXED):
         yield dict(model=r["model"], mode="fixed", clients=int(r["clients"]), passes=int(r["passes"]),
                    shape=f"{r['inputs']} × {r['outputs']}", label=NAMES[r["engine"]], engine=r["engine"],
