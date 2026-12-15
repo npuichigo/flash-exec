@@ -53,6 +53,10 @@ if(FLASH_EXEC_TEST_WEIGHTS)
     target_link_libraries(test-mixed PRIVATE FlashExec::qwen)
     add_test(NAME qwen-mixed COMMAND test-mixed "${FLASH_EXEC_TEST_WEIGHTS}")
     add_test(NAME qwen-mixed-mma COMMAND test-mixed "${FLASH_EXEC_TEST_WEIGHTS}" --mma)
+    add_executable(test-split-decode split_decode.cpp)
+    target_link_libraries(test-split-decode PRIVATE FlashExec::qwen)
+    add_test(NAME qwen-split-decode COMMAND test-split-decode "${FLASH_EXEC_TEST_WEIGHTS}")
+    set_tests_properties(qwen-split-decode PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
     add_test(NAME qwen-prepare-mixed COMMAND "${CMAKE_COMMAND}"
       "-DMIXED=$<TARGET_FILE:test-mixed>" "-DWEIGHTS=${FLASH_EXEC_TEST_WEIGHTS}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/prepared.cmake")

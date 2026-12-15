@@ -233,6 +233,12 @@ Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
   pool uses 256-token pages. A positive `FLASH_KV_TOKENS` must cover one
   complete context after rounding down. Unset uses an automatic budget
   and zero requests the full slot table.
+  For Qwen3-0.6B and 1.7B the default decode path can process each
+  page in [two 128-token slices](../src/models/qwen3/split_decode.cuh).
+  This gives small batches more parallel work. It applies to two query
+  heads per KV head with FP32 probabilities, two to eight page tiles per
+  row and at most 32 row and tile pairs per launch. The cache layout
+  stays the same. A single page uses a direct update without a merge.
 * Set `FLASH_GRAPHS=0` for eager execution or `FLASH_TRACE=1` for the CLI
   region and scratch layout. `FLASH_COPY_STREAM=0` queues asynchronous
   readback on the compute stream. For FA3 and XQA, see the

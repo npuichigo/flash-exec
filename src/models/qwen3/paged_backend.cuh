@@ -22,6 +22,13 @@ struct PagedBackend {
     bool split_mixed() const { return separate && pages.width <= 8; }
     int sharing = 4;
     int mma = 0;
+    // Use smaller tiles up to 32 row/page pairs. Beyond this the
+    // additional query rotations and merge traffic outweigh the parallelism.
+    static constexpr size_t split_limit = 32;
+    bool can_split() const {
+        return sharing == 2 && s.heads == 2 * s.kv_heads && !mma && pages.width > 1;
+    }
+
     int fa3_min = 0;
     bool packed_decode = false;
 #ifdef FLASH_XQA
@@ -73,7 +80,9 @@ struct PagedBackend {
             scratch = res.allocate<int>(4 * ((l.slots + 3) / 4 * 4) + 1);
         }
         rotary = res.allocate<B>(size_t(l.context) * head);
-        partial = res.allocate<Partial>(size_t(l.slots) * pages.width * s.heads);
+        size_t pairs = size_t(l.slots) * pages.width;
+        size_t states = can_split() ? std::max(pairs, 2 * std::min(pairs, split_limit)) : pairs;
+        partial = res.allocate<Partial>(states * s.heads);
         for (auto& f : res.frames) {
             f.pages = res.allocate<int>(pages.map.size(), true);
             f.schedule = res.allocate<int>(words() + 1, true);
@@ -207,7 +216,7 @@ struct PagedBackend {
         res.launch<decode_pages<G, Mma, Direct>>(n * (s.heads / G) * tiles, 256, tmp, k, v, partial,
                                                  rows, map, s.heads, tiles, active, norm, out);
         if constexpr (!Direct)
-            res.launch<merge_pages>(n * s.heads, 32, partial, out, rows, s.heads, tiles, active);
+            res.launch<merge_pages<>>(n * s.heads, 32, partial, out, rows, s.heads, tiles, active);
     }
 
     void attention(int layer, int n, B* tmp, const B* qw, const B* kw, B* k, B* v, B* out, Row* rows) {
@@ -221,8 +230,17 @@ struct PagedBackend {
             return;
         }
 #endif
-        // Only a complete group of queries in a single page can update
-        // its own K/V without synchronizing with other blocks.
+        if (splits > 1 && splits <= 8 && size_t(n) * splits <= split_limit && !packed_decode &&
+            can_split()) {
+            int pieces = 2 * splits;
+            PageNorm norm{qw, kw, rotary};
+            res.launch<split_decode>(n * s.kv_heads * pieces, 256, tmp, k, v, partial, rows, map,
+                                     s.heads, pieces, norm, out);
+            res.launch<merge_pages<split_span>>(n * s.heads, 32, partial, out, rows, s.heads, pieces,
+                                                static_cast<const int*>(nullptr));
+            return;
+        }
+        // When each KV group fits a single block it can also skip the merge.
         if (splits == 1 && !packed_decode && s.heads == sharing * s.kv_heads) {
             PageNorm norm{qw, kw, rotary};
             if (sharing == 2 && mma == 2) return decode<2, 2, true>(n, tmp, k, v, out, rows, norm);
