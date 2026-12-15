@@ -201,6 +201,9 @@ class Talker {
         pos.input_stride = 2 * capacity + 1;
         auto stream = cudaStream_t(math.stream);
         if (rows > 1) rms<1024><<<rows, 256, 0, stream>>>(x, stack.layers.front().input, norm, 1.e-6f);
+        // A one-position predictor consumes every final row. Fold its
+        // output normalization into the last residual update too.
+        const BF* final_norm = predictor && width == 1 ? stack.norm : nullptr;
         size_t layer = 0;
         for (auto& block : stack.layers) {
             auto keys = kv.keys + size_t(layer) * kv.stride,
@@ -209,12 +212,16 @@ class Talker {
                 fused_input<false><<<1024, 128, 0, stream>>>(x, block.input, block.qkv, qkv, 4096);
             else
                 project<1024>(math, norm, block.qkv, qkv, rows, 4096);
-            prepare_heads<<<dim3(32, width, lanes), 128, 0, stream>>>(qkv, keys, values, block.qn,
-                                                                      block.kn, trig, pos);
-            if (predictor)
-                predictor_attention<<<dim3(16, width, lanes), 128, 0, stream>>>(qkv, keys, values, attn,
-                                                                                pos.offset + 1);
-            else {
+            if (predictor) {
+                if (width == 2)
+                    predictor_attention<2><<<dim3(8, lanes), 256, 0, stream>>>(
+                        qkv, keys, values, attn, block.qn, block.kn, trig, pos.offset);
+                else
+                    predictor_attention<1><<<dim3(8, lanes), 128, 0, stream>>>(
+                        qkv, keys, values, attn, block.qn, block.kn, trig, pos.offset);
+            } else {
+                prepare_heads<<<dim3(32, width, lanes), 128, 0, stream>>>(qkv, keys, values, block.qn,
+                                                                          block.kn, trig, pos);
                 int shared = std::max(2048, width == 1 ? capacity + limit : width) * sizeof(float);
                 attention<<<dim3(16, width, lanes), 256, shared, stream>>>(qkv, keys, values, attn,
                                                                            pos);
@@ -226,7 +233,7 @@ class Talker {
                 project<1024, Act::gate>(math, norm, block.gate, mlp, rows, 3072, tmp);
             ++layer;
             residual<3072>(mlp, block.down, rows,
-                           layer < stack.layers.size() ? stack.layers[layer].input : nullptr);
+                           layer < stack.layers.size() ? stack.layers[layer].input : final_norm);
         }
         if (!predictor) {
             const int* lengths = width == capacity ? seq.length : nullptr;
@@ -260,8 +267,10 @@ class Talker {
             fused_input<false>
                 <<<512, 128, 0, math.stream>>>(row, w.sub.norm, w.head[column], logits, 2048);
         } else {
-            rms<1024, true><<<lanes, 256, 0, math.stream>>>(x, w.sub.norm, norm, 1.e-6f, nullptr,
-                                                            routes, column == 1 ? 2 : 1);
+            // The first column uses only the second row of each pair.
+            if (column == 1)
+                rms<1024, true>
+                    <<<lanes, 256, 0, math.stream>>>(x, w.sub.norm, norm, 1.e-6f, nullptr, routes, 2);
             project<1024>(math, norm, w.head[column], logits, lanes, 2048);
         }
         choose<true>(lanes, column, false, {w.embedding[column], x, accum, pad});

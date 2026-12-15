@@ -40,7 +40,7 @@ runtime, model package, SoX executable or weight conversion step is
 required. With a local snapshot you can omit the download.
 
 Set `-DFLASH_EXEC_TEST_TTS_CUDA=/path/to/snapshot` at configure time
-to enable `ctest --test-dir build/tts-cuda -R 'tts-native|codec-phases|tts-residual' --output-on-failure`.
+to enable `ctest --test-dir build/tts-cuda -R 'tts-native|codec-phases|tts-residual|tts-predictor' --output-on-failure`.
 The test streams multiple requests, interrupts the client and
 compares chunk sizes across a long utterance in a process without PyTorch.
 
@@ -308,12 +308,24 @@ and folds residual additions into the output. Four warps cooperate on
 each output of a long residual projection. For three or more rows,
 one warp per row adds the residual and normalizes the next projection's
 input in the same kernel. It preserves the FP32 reduction order of the
-separate RMS kernel. The residual predictor has
-its own 16-position attention path. It fuses the final normalization
-with the output projection and feeds the selected embedding to the
-next prediction in the same kernel that selects it. This saves two
-kernel launches per residual code, or 30 per frame. The FP32 reduction
-order can change the sampled codes and speech duration.
+separate RMS kernel.
+
+The residual predictor starts each frame with a pair of positions,
+then adds one position at a time up to 16. One CUDA block owns a KV
+head and its two query heads. It normalizes and rotates the heads,
+appends K and V, and computes both attention outputs. The new entries
+stay in shared memory during the update. The first query of a pair
+can only see the first entry. The [predictor test](../tests/tts_predictor.cu)
+checks the cache against the main Talker transform and all outputs
+against a CPU softmax.
+
+When the predictor adds one position, every row feeds the output head.
+Batches of three or more rows fold that last RMS normalization into
+the residual update. For the initial pair, only the second row is
+needed. A single lane folds normalization into the output projection.
+The sampling kernel also feeds the chosen embedding into the next
+step. Different reduction orders can change sampled codes and duration.
+
 These kernels, the stateful codec
 and the capture strategy all affect performance. Comparing the two
 backends measures their combined effect.
