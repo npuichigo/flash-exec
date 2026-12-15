@@ -19,18 +19,23 @@ __device__ inline float dot(Pack a, Pack b, float acc) {
     return acc;
 }
 
-// One warp streams one output row. The two-row initial predictor pass
-// shares each 128-bit weight load. Fuse the SiLU product or residual before
-// the output leaves the warp. All sums accumulate in FP32.
+// The residual projections have just 1024 outputs and long dot products.
+// Give one output a whole block during decode. The two-row predictor
+// prefix instead shares each 128-bit weight load between rows in one warp.
+template <int Rows, Act Op>
+inline constexpr int threads_per_output = Rows == 1 && Op == Act::residual ? 128 : 32;
+
 template <int Rows, int K, Act Op>
 __global__ void gemv(const BF* __restrict__ input, const BF* __restrict__ weight, BF* output, int n) {
-    int col = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+    constexpr int width = threads_per_output<Rows, Op>;
+    static_assert(K % (width * 8) == 0);
+    int col = (blockIdx.x * blockDim.x + threadIdx.x) / width, lane = threadIdx.x % width;
     if (col >= n) return;
     auto x = reinterpret_cast<const Pack*>(input);
     auto w = reinterpret_cast<const Pack*>(weight) + col * (K / 8);
     float acc[Rows] = {}, up[Rows] = {};
 #pragma unroll
-    for (int i = 0; i < K / 8; i += 32) {
+    for (int i = 0; i < K / 8; i += width) {
         Pack a = w[i + lane], b;
         if constexpr (Op == Act::gate) b = w[n * (K / 8) + i + lane];
 #pragma unroll
@@ -42,7 +47,12 @@ __global__ void gemv(const BF* __restrict__ input, const BF* __restrict__ weight
     }
 #pragma unroll
     for (int j = 0; j < Rows; ++j) {
-        float v = f32(bf(warp_sum(acc[j])));
+        float total;
+        if constexpr (width == 128)
+            total = sum<128>(acc[j]);
+        else
+            total = warp_sum(acc[j]);
+        float v = f32(bf(total));
         if constexpr (Op == Act::gate) v = f32(bf(silu(v))) * f32(bf(warp_sum(up[j])));
         if (!lane) {
             if constexpr (Op == Act::residual) v += f32(output[j * n + col]);
@@ -105,9 +115,10 @@ __global__ void add(BF* x, const BF* y, int n) {
 template <int K, Act Op = Act::linear>
 void project(const Math& math, const BF* input, const BF* weights, BF* output, int rows, int n,
              BF* scratch = nullptr) {
-    if (rows == 1)
-        gemv<1, K, Op><<<(n + 3) / 4, 128, 0, math.stream>>>(input, weights, output, n);
-    else if (rows == 2)
+    if (rows == 1) {
+        constexpr int outputs = 128 / threads_per_output<1, Op>;
+        gemv<1, K, Op><<<(n + outputs - 1) / outputs, 128, 0, math.stream>>>(input, weights, output, n);
+    } else if (rows == 2)
         gemv<2, K, Op><<<(n + 3) / 4, 128, 0, math.stream>>>(input, weights, output, n);
     else {
         math.linear(input, weights, Op == Act::linear ? output : scratch, rows, K,

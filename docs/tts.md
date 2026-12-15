@@ -126,8 +126,14 @@ There is no Python token loop.
 The [native Talker](../src/models/qwen3_tts/native/talker.cuh) uses cuBLAS
 for the prompt and specialized matrix-vector kernels for generation.
 For a single row it combines normalization with QKV or gated projections
-and folds residual additions into the output. The residual predictor has
-its own 16-position attention path. These kernels, the stateful codec
+and folds residual additions into the output. Four warps cooperate on
+each output of a long residual projection. The residual predictor has
+its own 16-position attention path. It fuses the final normalization
+with the output projection and feeds the selected embedding to the
+next prediction in the same kernel that selects it. This saves two
+kernel launches per residual code, or 30 per frame. The FP32 reduction
+order can change the sampled codes and speech duration.
+These kernels, the stateful codec
 and the capture strategy all affect performance. Comparing the two
 backends measures their combined effect.
 

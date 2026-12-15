@@ -61,6 +61,15 @@ def main():
     session.run("Good morning. How are you?", other.append, voice="Vivian", seed=7)
     assert len(other) > 1 and np.isfinite(np.concatenate(other)).all()
     if native:
+        # Greedy selection also feeds the fifteen residual embeddings
+        # into the next main step, without consuming any random draws.
+        greedy = model.capture(capacity=64, limit=128, sample=False)
+        pieces = []
+        stats = greedy.run(text, pieces.append)
+        pcm = np.concatenate(pieces)
+        assert len(pcm) == stats["frames"] * 1920 and len(pieces) > 1
+        assert np.isfinite(pcm).all() and np.sqrt(np.mean(pcm * pcm)) > 0.002
+
         # Cross the attention ring boundary. Reusing history must also work
         # with a long first chunk, a short tail and another request.
         sentence = "On Saturday morning we took the train to the coast. The sky was clear, the water was cold, and we walked along the beach until it was time for lunch."

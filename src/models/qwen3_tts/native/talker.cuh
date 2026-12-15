@@ -64,7 +64,7 @@ class Talker {
     bool sample;
     Storage pool;
     Cache main, sub;
-    BF *x, *tmp, *norm, *qkv, *attn, *mlp, *hidden, *last, *logits, *trig, *pad;
+    BF *x, *tmp, *norm, *qkv, *attn, *mlp, *hidden, *logits, *trig, *pad;
     float* accum;
     int* inputs;
     int* host;
@@ -98,7 +98,6 @@ class Talker {
         attn = pool.alloc<BF>(n * 2048);
         mlp = pool.alloc<BF>(n * 3072);
         hidden = pool.alloc<BF>(1024);
-        last = pool.alloc<BF>(1024);
         logits = pool.alloc<BF>(3072);
         pad = pool.alloc<BF>(1024);
         accum = pool.alloc<float>(1024);
@@ -128,8 +127,7 @@ class Talker {
     }
 
   private:
-    void forward(const Stack& stack, const Cache& kv, int rows, Position pos, BF* output,
-                 bool predictor) {
+    void forward(const Stack& stack, const Cache& kv, int rows, Position pos, bool predictor) {
         auto stream = cudaStream_t(math.stream);
         int layer = 0;
         for (auto& block : stack.layers) {
@@ -159,20 +157,33 @@ class Talker {
             project<3072, Act::residual>(math, mlp, block.down, x, rows, 1024, tmp);
             ++layer;
         }
-        if (rows == capacity)
-            rms<1024><<<1, 256, 0, stream>>>(x, stack.norm, output, 1.e-6f, seq.length);
-        else
-            rms<1024><<<1, 256, 0, stream>>>(x + (rows - 1) * 1024, stack.norm, output, 1.e-6f);
+        if (!predictor)
+            rms<1024><<<1, 256, 0, stream>>>(x, stack.norm, hidden, 1.e-6f,
+                                             rows == capacity ? seq.length : nullptr);
     }
 
-    void choose(int column, bool advance = false) {
-        project<1024>(math, column ? last : hidden, w.head[column], logits, 1, column ? 2048 : 2151);
+    template <bool Residual> void choose(int column, bool advance, Feedback feedback) {
         if (sample)
-            select_code<true><<<1, 256, 0, math.stream>>>(logits, seq, column, advance);
+            select_code<true, Residual>
+                <<<1, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
         else
-            select_code<false><<<1, 256, 0, math.stream>>>(logits, seq, column, advance);
-        if (!column)
-            check(cudaMemcpyAsync(token, seq.token, sizeof(I64), cudaMemcpyDeviceToHost, math.stream));
+            select_code<false, Residual>
+                <<<1, 256, 0, math.stream>>>(logits, seq, column, advance, feedback);
+    }
+
+    void main_code(bool advance) {
+        project<1024>(math, hidden, w.head[0], logits, 1, 2151);
+        choose<false>(0, advance, {});
+        check(cudaMemcpyAsync(token, seq.token, sizeof(I64), cudaMemcpyDeviceToHost, math.stream));
+    }
+
+    void residual_code(int column) {
+        // Only the predictor consumes this normalized row, so fold
+        // the final RMSNorm into the head projection. Its first pass
+        // has two input rows and predicts from the second one.
+        auto* row = x + (column == 1 ? 1024 : 0);
+        fused_input<false><<<512, 128, 0, math.stream>>>(row, w.sub.norm, w.head[column], logits, 2048);
+        choose<true>(column, false, {w.embedding[column], x, accum, pad});
     }
 
     void prefill() {
@@ -189,20 +200,19 @@ class Talker {
         text_act<<<capacity, 256, 0, stream>>>(tmp, w.up_bias);
         math.linear(tmp, w.resize, x, capacity, 2048, 1024);
         prompt<<<capacity, 256, 0, stream>>>(seq, w.embedding[0], x, pad, w.down_bias);
-        forward(w.main, main, capacity, {}, hidden, false);
-        choose(0);
+        forward(w.main, main, capacity, {}, false);
+        main_code(false);
     }
 
     void step() {
         auto stream = cudaStream_t(math.stream);
         start_frame<<<1, 256, 0, stream>>>(seq, hidden, w.embedding[0], x, accum);
         for (int j = 1; j < 16; ++j) {
-            forward(w.sub, sub, j == 1 ? 2 : 1, {nullptr, nullptr, j == 1 ? 0 : j}, last, true);
-            choose(j);
-            embed<<<1, 256, 0, stream>>>(seq, j, w.embedding[j], x, accum, pad);
+            forward(w.sub, sub, j == 1 ? 2 : 1, {nullptr, nullptr, j == 1 ? 0 : j}, true);
+            residual_code(j);
         }
-        forward(w.main, main, 1, {seq.length, seq.frame, 0}, hidden, false);
-        choose(0, true);
+        forward(w.main, main, 1, {seq.length, seq.frame, 0}, false);
+        main_code(true);
     }
 };
 } // namespace flash::qwen3_tts::native
