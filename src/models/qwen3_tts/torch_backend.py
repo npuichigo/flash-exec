@@ -6,7 +6,7 @@ from qwen_tts import Qwen3TTSModel
 from .batching import Graph, widths
 from .runtime import Generator, Wave
 from .talk import Talker, capture
-from .torch_graph import Replay
+from .torch_graph import Replay, upstream
 
 
 class TorchModel:
@@ -127,7 +127,8 @@ class BatchGraphs(Graphs):
 
                 def render(begin, end, slots, indices=indices):
                     rows = torch.minimum(begin[:, None] + indices, end[:, None] - 1)
-                    features = self.stage.codes[slots[:, None], rows].transpose(1, 2)
+                    source = upstream(slots, self.stage.codes)
+                    features = self.stage.codes[source[:, None], rows].transpose(1, 2)
                     return decoder(features).float()
 
                 for n in widths(slots):

@@ -296,6 +296,12 @@ short window still produces audio. To prioritize text, use
 speech stages. [Try all three schedules](docs/omni.md#choose-where-to-wait)
 on the same CUDA Graphs.
 
+For [continuous batching](docs/omni.md#continuous-batching), each
+arrival starts its own sender graph. A single worker batches ready
+Thinker steps, Talker steps and diffusion windows independently.
+Two requests can share a GPU launch at different token positions.
+If one listener disconnects, the other keeps their audio stream.
+
 On one H100, a spoken question about a blue image gave us a choice.
 Over six warm runs per schedule, median first audio arrived at
 **1,660 ms** with serial execution, **726 ms** with text first and

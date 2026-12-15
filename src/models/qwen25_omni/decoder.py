@@ -1,4 +1,4 @@
-"""Fixed-address Thinker and Talker graphs for one prompt on one GPU."""
+"""Fixed-address Thinker and Talker graphs on one GPU."""
 
 import torch
 from transformers import StaticCache
@@ -14,6 +14,49 @@ def capture(fn, reset=None, *, keep=False):
     with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
         fn()
     return graph
+
+
+def encode(thinker, inputs):
+    ids = inputs.input_ids
+    lengths = inputs.feature_attention_mask.sum(-1) if "input_features" in inputs else None
+    positions, _ = thinker.get_rope_index(
+        ids, inputs.get("image_grid_thw"), None, inputs.attention_mask, False, lengths, None
+    )
+    text_only = thinker.get_input_embeddings()(ids)
+    embeddings = text_only.clone()
+
+    def insert(mask, values):
+        if mask.sum().item() != values.shape[0]:
+            raise ValueError("media features do not match prompt placeholders")
+        embeddings.masked_scatter_(mask[..., None], values)
+        text_only.masked_fill_(mask[..., None], 0)
+
+    # The Talker receives final hidden states plus text embeddings.
+    # The encoded media belongs in the Thinker's input only.
+    if "input_features" in inputs:
+        audio = thinker.get_audio_features(
+            inputs.input_features, feature_attention_mask=inputs.feature_attention_mask
+        )
+        insert(ids == thinker.config.audio_token_index, audio)
+    if "pixel_values" in inputs:
+        image = thinker.get_image_features(inputs.pixel_values, inputs.image_grid_thw)
+        insert(ids == thinker.config.image_token_index, image)
+    return positions, embeddings, text_only
+
+
+def sample(logits, seen, bos, draws):
+    # Talker defaults. Apply the repetition penalty once per distinct
+    # code, then temperature, top-k and nucleus filtering.
+    penalty = torch.where(logits < 0, logits * 1.05, logits / 1.05)
+    scores = torch.where(seen, penalty, logits)
+    scores[:, bos] = -torch.inf
+    top, ids = torch.topk(scores / 0.9, 40)
+    p = top.softmax(-1)
+    p = p.masked_fill(p.cumsum(-1) - p >= 0.8, 0)
+    cdf = p.cumsum(-1)
+    cutoff = draws * cdf[:, -1]
+    choice = (cdf < cutoff[:, None]).sum(dim=1, keepdim=True).clamp(max=39)
+    return ids.gather(1, choice)
 
 
 class Decoder:
@@ -76,30 +119,7 @@ class Thinker(Decoder):
 
     def prepare(self, thinker, inputs):
         ids = inputs.input_ids
-        lengths = inputs.feature_attention_mask.sum(-1) if "input_features" in inputs else None
-        positions, _ = thinker.get_rope_index(
-            ids, inputs.get("image_grid_thw"), None, inputs.attention_mask, False, lengths, None
-        )
-        text_only = self.embed(ids)
-        embeddings = text_only.clone()
-
-        def insert(mask, values):
-            if mask.sum().item() != values.shape[0]:
-                raise ValueError("media features do not match prompt placeholders")
-            embeddings.masked_scatter_(mask[..., None], values)
-            text_only.masked_fill_(mask[..., None], 0)
-
-        # The Talker receives final hidden states plus text embeddings.
-        # The encoded media belongs in the Thinker's input only.
-        if "input_features" in inputs:
-            audio = thinker.get_audio_features(
-                inputs.input_features, feature_attention_mask=inputs.feature_attention_mask
-            )
-            insert(ids == thinker.config.audio_token_index, audio)
-        if "pixel_values" in inputs:
-            image = thinker.get_image_features(inputs.pixel_values, inputs.image_grid_thw)
-            insert(ids == thinker.config.image_token_index, image)
-
+        positions, embeddings, text_only = encode(thinker, inputs)
         self.set_positions(positions)
         self.inputs.zero_()[:, -ids.size(1) :].copy_(embeddings)
         self.text_only.zero_()[:, -ids.size(1) :].copy_(text_only)
@@ -148,20 +168,6 @@ class Talker(Decoder):
         self.positions[:, :, -1:].copy_(self.thinker.next_pos + 1)
         self.next_pos.copy_(self.thinker.next_pos + 2)
 
-    def sample(self, logits):
-        # Talker defaults. Apply the repetition penalty once per distinct
-        # code, then temperature, top-k and nucleus filtering.
-        penalty = torch.where(logits < 0, logits * 1.05, logits / 1.05)
-        scores = torch.where(self.seen, penalty, logits)
-        scores[:, self.initial[-1]] = -torch.inf
-        top, ids = torch.topk(scores / 0.9, 40)
-        p = top.softmax(-1)
-        p = p.masked_fill(p.cumsum(-1) - p >= 0.8, 0)
-        cdf = p.cumsum(-1)
-        cutoff = self.draws.index_select(0, self.index) * cdf[:, -1]
-        choice = (cdf < cutoff).sum(dim=1, keepdim=True).clamp(max=39)
-        return ids.gather(1, choice)
-
     def run(self, prefill):
         if prefill:
             self.index.zero_()
@@ -174,7 +180,9 @@ class Talker(Decoder):
             self.index.add_(1)
             x = self.embed(self.token) + self.thinker.features.index_select(1, self.index)
         hidden = self.forward(self.proj(x), prefill)
-        self.token.copy_(self.sample(self.head(hidden[:, -1]).float()))
+        draws = self.draws.index_select(0, self.index)
+        logits = self.head(hidden[:, -1]).float()
+        self.token.copy_(sample(logits, self.seen, self.initial[-1], draws))
         self.seen.scatter_(1, self.token, True)
         self.codes.index_copy_(0, self.index, self.token.flatten())
         self.host.copy_(self.token, non_blocking=True)

@@ -4,6 +4,7 @@ import numpy as np
 import torch
 from transformers import Qwen2_5OmniForConditionalGeneration, Qwen2_5OmniProcessor
 
+from .batch import Batcher
 from .runtime import Session
 
 CHECKPOINT = "Qwen/Qwen2.5-Omni-3B"
@@ -69,6 +70,10 @@ class Model:
     def capture(self, inputs, **settings):
         """Reserve one reusable session. Set capacity to fit later prompts."""
         return Session(self.module, inputs, **settings)
+
+    def batcher(self, max_batch=4, *, max_pending=128, trace=None, **settings):
+        """Capture shared stage graphs and return a service for online arrivals."""
+        return Batcher(self.module, max_batch, max_pending, trace, **settings)
 
     def decode(self, ids):
         return self.processor.decode(ids, skip_special_tokens=True)

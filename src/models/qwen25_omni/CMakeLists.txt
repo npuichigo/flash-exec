@@ -1,5 +1,7 @@
 flash_graph_package(flash_omni qwen25_omni
-                    __init__.py __main__.py decoder.py conditioning.py conditional.py waveform.py runtime.py)
+                    __init__.py __main__.py decoder.py conditioning.py conditional.py waveform.py runtime.py
+                    batch.py cache.py ../../speech/batching.py ../../speech/torch_graph.py)
+target_sources(flash_omni PRIVATE batch.cpp)
 
 if(FLASH_EXEC_BACKEND MATCHES "^(cuda|hopper)$" AND CUDAToolkit_VERSION VERSION_GREATER_EQUAL 12.8)
   target_sources(flash_omni PRIVATE conditional.cu)

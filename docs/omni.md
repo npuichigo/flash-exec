@@ -9,7 +9,9 @@ from [vLLM-Omni’s supported models](https://docs.vllm.ai/projects/vllm-omni/en
 because it has three stages with different input requirements. This
 example runs them in one process on one GPU. PyTorch supplies the
 weights and records the CUDA Graphs. Flash Exec schedules their replays
-with stdexec.
+with stdexec. Use [continuous batching](#continuous-batching) for
+online arrivals or a [dedicated session](#keep-a-session-warm) to
+compare the three execution policies.
 
 <picture>
   <source media="(max-width: 640px)" srcset="omni-small.svg">
@@ -190,6 +192,78 @@ return until_finished(features_, think())
      | ex::let_value([this] { return render(); });
 ```
 
+## Continuous batching
+
+Submit one prompt at a time. The first request can already be speaking
+when the next one arrives. A client never has to assemble a batch.
+
+```python
+from threading import Event
+
+from PIL import Image
+from qwen25_omni import Model
+
+model = Model()
+red = model.prompt("What color is this?", image=Image.new("RGB", (224, 224), "red"))
+city = model.prompt("What is the capital of France?")
+ready = Event()
+ids, audio = [[], []], [[], []]
+
+def receive(chunk):
+    audio[0].append(chunk)
+    ready.set()
+
+with model.batcher(max_batch=4, capacity=256) as service:
+    a = service.submit(red, ids[0].append, receive)
+    if not ready.wait(30):
+        a.result(timeout=1)
+    b = service.submit(city, ids[1].append, audio[1].append)
+    for i, job in enumerate((a, b)):
+        stats = job.result()
+        print(model.decode(ids[i]), stats["batches"])
+```
+
+Each request owns a [sender pipeline](../src/models/qwen25_omni/pipeline.hpp).
+One [C++ worker](../src/speech/serve.hpp) drives all of them. The
+[three stage queues](../src/models/qwen25_omni/batch.cpp) can have
+different batch sizes at the same instant.
+
+| Stage | What can run together |
+| --- | --- |
+| Thinker | Ready prompts share media encoding and prefill. Later decode steps can have different token positions. |
+| Talker | Each request can join once its own text features are ready. It keeps its own sampling history. |
+| Token2Wav | Ready windows of the same width share all nine diffusion steps and the vocoder. The next batch forms at the window boundary. |
+
+The [KV cache](../src/models/qwen25_omni/cache.py), code history and
+crossfade belong to a slot. The slot can move between lanes of different
+replays. The scheduler returns it to the free pool after all three
+branches finish, even when a neighboring request is still speaking.
+The first ready row selects the graph. The worker launches immediately
+with compatible rows and rounds the width up to a captured bucket.
+Padding uses private scratch rows.
+
+* `max_batch` sets the number of live slots, from 1 to 64. Start small.
+  Slot storage, the captured widths and prompt capacity all cost memory.
+  Use one speaker, seed and diffusion mode per batcher. The batcher
+  uses the overlapping sender graph.
+* `submit` is thread-safe. At most `max_batch + max_pending` requests
+  can be outstanding. The default pending allowance is 128. A full
+  queue raises `BufferError`. Keep submitted input tensors unchanged
+  until the request finishes.
+* `result(timeout=None)` returns timings from admission and the slot
+  number. For each stage, `batches` reports `steps`, how many were
+  `shared`, and the `peak` number of real rows. Measure queueing time
+  at the client. Keep callbacks short. They share the progress thread.
+* `cancel()` requests stop. After outstanding work drains, `result()`
+  raises `concurrent.futures.CancelledError`. A callback exception
+  or a per-request `speech_budget` error reaches that request alone.
+  Normal context exit drains accepted work. Exceptional exit requests
+  cancellation. CUDA execution failures affect the whole service.
+* Cancelling one row suppresses its output. If another row needs the
+  window, diffusion continues. If every row stops, `step` checks at
+  the next host boundary and `conditional` checks on the device.
+  With `window`, a launched graph runs to completion.
+
 ## Keep a session warm
 
 The CLI captures graphs for a single invocation. For repeated use,
@@ -247,13 +321,14 @@ The [CPU test](../tests/omni.cpp) exercises stage order, partial and
 exact tails, disconnects and failures without CUDA. The optional
 [checkpoint test](../tests/omni_gpu.py) changes image color, feeds
 the spoken answer back through the audio encoder and reuses the
-session after a consumer disconnects. It also interrupts a window
-and checks the next spoken answer for every compiled diffusion mode.
+session after a consumer disconnects. It staggers arrivals, cancels a
+row in a shared window, checks the neighboring audio and exercises
+slot reuse for every compiled diffusion mode.
 For the conditional test use the `build/voice-loop` directory above
 in all three test commands.
 
-This path serves one request at a time per session. It uses greedy
-BF16 text decoding, seeded speech sampling and FP32 Token2Wav.
+Both APIs use greedy BF16 text decoding, seeded speech sampling and
+FP32 Token2Wav. Changing the batch shape can change the sampled codes.
 Windowing trades extra context work for earlier playback and can
 change the sound relative to whole-utterance synthesis. The replay
 timings start after prompt preparation and capture. They include

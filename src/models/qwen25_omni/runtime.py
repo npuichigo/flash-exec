@@ -90,6 +90,54 @@ def _load():
     return run
 
 
+def validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion):
+    if not 2 <= text_limit <= 32768 or not 2 <= code_limit <= 32768:
+        raise ValueError("invalid decoder limits")
+    if not 8 <= first_window <= window <= 32768:
+        raise ValueError("require 8 <= first_window <= window <= 32768")
+    if diffusion not in DIFFUSION:
+        raise ValueError(f"expected diffusion in {DIFFUSION}")
+    if capacity < 1 or capacity + max(text_limit, 2 + code_limit) > 32768:
+        raise ValueError("prompt and generation limits exceed the model context")
+
+
+def validate_prompt(inputs, device, capacity, config):
+    ids = inputs.input_ids
+    if ids.device != device or ids.ndim != 2 or ids.size(0) != 1:
+        raise ValueError("one prompt on the session device is required")
+    if not 0 < ids.size(1) <= capacity:
+        raise ValueError("prompt does not fit this session")
+    if "pixel_values_videos" in inputs or inputs.attention_mask.shape != ids.shape:
+        raise ValueError("expected unpadded text, image or audio input")
+    # Masked scatter packs media in prompt order. Check the counts for
+    # each prompt before packing, so two malformed rows cannot cancel out.
+    valid = (
+        inputs.attention_mask.all() & ((ids >= 0) & (ids < config.text_config.vocab_size)).all()
+    )
+    image_tokens = audio_tokens = 0
+    if "pixel_values" in inputs or "image_grid_thw" in inputs:
+        if (
+            "pixel_values" not in inputs
+            or "image_grid_thw" not in inputs
+            or inputs.image_grid_thw.shape != (1, 3)
+        ):
+            raise ValueError("expected one image with its patch grid")
+        patches = inputs.image_grid_thw.prod()
+        valid &= (inputs.image_grid_thw > 0).all() & (patches == inputs.pixel_values.size(0))
+        image_tokens = patches // (config.vision_config.spatial_merge_size**2)
+    if "input_features" in inputs or "feature_attention_mask" in inputs:
+        if "input_features" not in inputs or "feature_attention_mask" not in inputs:
+            raise ValueError("expected audio features and their mask")
+        mask = inputs.feature_attention_mask
+        if mask.shape != (1, inputs.input_features.size(-1)):
+            raise ValueError("expected one audio clip")
+        audio_tokens = ((mask.sum() + 1) // 2) // 2
+    valid &= (ids == config.image_token_index).sum() == image_tokens
+    valid &= (ids == config.audio_token_index).sum() == audio_tokens
+    if not valid.item():
+        raise ValueError("expected unpadded tokens with matching media features")
+
+
 class Session:
     """Capture once, then prepare and run one utterance at a time."""
 
@@ -117,19 +165,9 @@ class Session:
             or self.device.type != "cuda"
         ):
             raise ValueError("one CUDA prompt is required")
-        if not 2 <= text_limit <= 32768 or not 2 <= code_limit <= 32768:
-            raise ValueError("invalid decoder limits")
-        if not 8 <= first_window <= window <= 32768:
-            raise ValueError("require 8 <= first_window <= window <= 32768")
-        if diffusion not in DIFFUSION:
-            raise ValueError(f"expected diffusion in {DIFFUSION}")
         if capacity is None:
             capacity = inputs.input_ids.size(1)
-        if (
-            capacity < inputs.input_ids.size(1)
-            or capacity + max(text_limit, 2 + code_limit) > 32768
-        ):
-            raise ValueError("prompt and generation limits exceed the model context")
+        validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion)
         self._limits = _Limits(text_limit, code_limit, first_window, window)
         self.model = model
         voice = model.speaker_map[speaker]
@@ -169,13 +207,7 @@ class Session:
             raise RuntimeError("this session is already running")
         try:
             self._prepared = False
-            ids = inputs.input_ids
-            if ids.device != self.device or ids.ndim != 2 or ids.size(0) != 1:
-                raise ValueError("one prompt on the session device is required")
-            if not 0 < ids.size(1) <= self.thinker.length:
-                raise ValueError("prompt does not fit this session")
-            if "pixel_values_videos" in inputs or not inputs.attention_mask.all().item():
-                raise ValueError("expected unpadded text, image or audio input")
+            validate_prompt(inputs, self.device, self.thinker.length, self.model.thinker.config)
             self.streams[0].wait_stream(torch.cuda.current_stream(self.device))
             with torch.cuda.stream(self.streams[0]):
                 self.thinker.prepare(self.model.thinker, inputs)
