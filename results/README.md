@@ -7,6 +7,7 @@ studies cover native scheduling and delivery of audio over HTTP.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [When should we plan the next batch?](planning-20261215/README.md) | Three Qwen3 sizes with continuous and timed requests | 427,356 first-token times, frame depth, planning time, worker waits and peer engines |
 | [When can 64 listeners start playback?](speech-20261215/batches.md) | Qwen3-TTS with 8–64 clients on three servers | 8,640 attempts, audio throughput, playback delays, errors and transcripts |
 | [Can new TTS prompts share a batch with ongoing speech?](speech-20261215/sustained.md) | Qwen3-TTS with 32 and 64 clients | 33,792 attempts, prompt mixing, three vLLM-Omni profiles and SGLang-Omni |
 | [How soon does a complete Omni reply arrive?](speech-20261215/servers.md) | Flash Exec and vLLM-Omni with 4, 8 and 16 clients | 2,376 replies, waveform batching, scheduling, decoder and diffusion graph comparisons |
@@ -51,6 +52,11 @@ Select either card to see its 12 passes separately. In the pooled view,
 passes 1–12 ran on card A and 13–24 on card B. The agreement panel compares
 any two measured passes, one question at a time.
 
+- **First token** opens at `flash-exec-h100.html#planning`. Move the
+  percentile slider to compare the initial 64 requests with the 1,255
+  refills. Select timed arrivals to separate dispatch from service.
+  The wait selector changes only the Flash Exec worker. Both peers
+  retain their original measurements.
 - **Qwen3.5** compares Flash Exec with vLLM and SGLang at three loads.
   Open `flash-exec-h100.html#hybrid` to start here. Select **Paired
   attention** to change KV reuse and prompt delay, **Draft vocabulary**
