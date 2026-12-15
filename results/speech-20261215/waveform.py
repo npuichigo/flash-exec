@@ -59,9 +59,13 @@ def extract(trace, warmup, records):
     write_csv(records.with_name(records.stem + "-replays.csv"), measured)
 
 
-def replays(stem, kind, groups):
-    batches = dict(check_batches(DATA / f"{stem}-batches.csv", groups, True, 16))
-    with (DATA / f"{stem}-replays.csv").open() as f:
+def replays(stem, kind, groups, root, configuration):
+    batches = dict(
+        check_batches(
+            root / f"{stem}-batches.csv", groups, True, 16, configuration=configuration
+        )
+    )
+    with (root / f"{stem}-replays.csv").open() as f:
         reader = csv.reader(f)
         if next(reader, []) != ["clients", "width", "rows", "lanes"]:
             raise ValueError(f"unexpected replay columns for {stem}")
@@ -99,10 +103,10 @@ def replays(stem, kind, groups):
         }
 
 
-def measurements(kind, run):
+def measurements(kind, run, *, root=DATA, configuration=None):
     stem = f"{kind}-{run}"
-    groups = requests(DATA / f"{stem}.csv")
-    extra = {} if kind == "vllm" else dict(replays(stem, kind, groups))
+    groups = requests(root / f"{stem}.csv")
+    extra = {} if kind == "vllm" else dict(replays(stem, kind, groups, root, configuration))
     for c, rows in groups.items():
         stats = statistics(rows)
         sizes = [len(r["arrivals"]) for r in rows]
@@ -110,6 +114,7 @@ def measurements(kind, run):
             raise ValueError(f"unexpected audio streaming at {c} clients in {stem}")
         yield c, {
             "first_text": median(r["first_text_ms"] for r in rows) / 1000,
+            "last_text": median(r["last_text_ms"] for r in rows) / 1000,
             "first": stats["median_first_ms"] / 1000,
             "start": stats["median_continuous_ms"] / 1000,
             "tail": stats["p95_continuous_ms"] / 1000,

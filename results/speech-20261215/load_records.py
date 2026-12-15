@@ -224,10 +224,18 @@ def warm_completions(warmup):
         return Counter(r["clients"] for r in rows if "error" not in r)
 
 
-def pack_batches(log, groups, warmed, target, omni):
+def pack_batches(log, groups, warmed, target, omni, *, configuration=None):
     """Server stats are per completion. Match levels by count and verify durations."""
     pattern = r'{"(?:schedule|first_text)": .*?}}}'
-    replies = iter(json.loads(x) for x in re.findall(pattern, log.read_text()))
+
+    def records():
+        for x in re.findall(pattern, log.read_text()):
+            reply = json.loads(x)
+            if configuration and any(reply[k] != v for k, v in configuration.items()):
+                raise ValueError("unexpected configuration in server log")
+            yield reply
+
+    replies = records()
     rows = []
     for c, requests in groups.items():
         for _ in range(warmed[c]):
@@ -236,6 +244,8 @@ def pack_batches(log, groups, warmed, target, omni):
             r = next(replies)
             duration = 20 * r["speech_codes"] if omni else 80 * r["frames"]
             out = {"clients": c, "slot": r["slot"], "audio_ms": duration}
+            if configuration:
+                out.update({k: r[k] for k in configuration})
             for stage in stages(omni):
                 for k in ("steps", "shared", "peak"):
                     out[stage + "_" + k] = r["batches"][stage][k]
@@ -245,9 +255,13 @@ def pack_batches(log, groups, warmed, target, omni):
     write_csv(target, rows)
 
 
-def check_batches(path, groups, omni, slots):
+def check_batches(path, groups, omni, slots, *, configuration=None):
     with path.open() as file:
-        rows = [{k: int(v) for k, v in r.items()} for r in csv.DictReader(file)]
+        rows = []
+        for r in csv.DictReader(file):
+            if configuration and any(r.pop(k) != str(v) for k, v in configuration.items()):
+                raise ValueError(f"unexpected configuration in {path}")
+            rows.append({k: int(v) for k, v in r.items()})
     if {r["clients"] for r in rows} != groups.keys():
         raise ValueError("wrong set of client counts in server stats")
     for clients, requests in groups.items():
