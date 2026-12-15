@@ -14,40 +14,61 @@ struct Recurrent {
     Pending* pending;
 };
 
-// Each time tile starts with up to three raw rows from its left neighbor
-// or the slot's history. Prompt tiles read these sources concurrently, so
-// they write the activation to separate scratch. Decode updates in place.
-template <int width>
-__global__ void prepare_delta(const B* input, const Segment* segments, Layer weights, B* history,
+struct Filter {
+    float previous[3], kernel[4];
+
+    // A prompt tile can read its left neighbor directly. Decode starts
+    // at the previous cache boundary and only needs the three ring entries.
+    __device__ void start(const B* raw, const B* ring, const B* weights, Segment seg, int offset,
+                          int ch) {
+#pragma unroll
+        for (int i = 0; i < 3; ++i) {
+            int prior = offset + i - 3, pos = seg.position + prior;
+            if (prior >= 0)
+                previous[i] = raw[(seg.first + prior) * gd_width + ch];
+            else
+                previous[i] = pos < 0 ? 0.f : float(ring[(pos & 3) * channels + ch]);
+        }
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+            kernel[i] = weights[i * channels + ch];
+    }
+
+    __device__ B push(B raw) {
+        float y = float(raw) * kernel[3];
+#pragma unroll
+        for (int i = 0; i < 3; ++i)
+            y = fmaf(previous[i], kernel[i], y);
+        previous[0] = previous[1];
+        previous[1] = previous[2];
+        previous[2] = raw;
+        return B(silu(y));
+    }
+};
+
+__device__ inline Coeff coefficients(const B* proj, Layer w, int head, float q, float k) {
+    float a = float(proj[4 * values + groups + head]) + w.bias[head];
+    float rate = a > 20.f ? a : log1pf(__expf(a));
+    return {q * rsqrtf(float(d)), k, __expf(-__expf(w.a[head]) * rate),
+            sigmoid(proj[4 * values + head])};
+}
+
+// Disjoint tiles write the idle feed-forward workspace. The input
+// projection and the ring remain read-only until the recurrence.
+__global__ void prepare_delta(const B* input, const Segment* segments, Layer weights, const B* history,
                               Coeff* factors, B* prepared) {
     int lane = threadIdx.x, head = blockIdx.x % groups;
     Segment seg = segments[blockIdx.x / groups];
-    int start = 0, count = width;
-    if constexpr (width == 0) {
-        int tile = (seg.count + int(gridDim.y) - 1) / int(gridDim.y);
-        start = int(blockIdx.y) * tile;
-        if (start >= seg.count) return;
-        count = min(tile, seg.count - start);
-    }
+    int tile = (seg.count + int(gridDim.y) - 1) / int(gridDim.y);
+    int start = int(blockIdx.y) * tile;
+    if (start >= seg.count) return;
+    int count = min(tile, seg.count - start);
     int ch = head * d + lane;
-    B* ring = history + size_t(seg.slot) * channels * 4 + ch;
-    float old[3][3];
-    float kernel[4][3];
+    auto ring = history + size_t(seg.slot) * channels * 4;
+    Filter filter[3];
 #pragma unroll
-    for (int c = 0; c < 3; ++c) {
-#pragma unroll
-        for (int lag = 0; lag < 3; ++lag) {
-            int prior = start + lag - 3;
-            int p = seg.position + prior;
-            if (prior >= 0)
-                old[lag][c] = float(input[(seg.first + prior) * gd_width + ch + c * values]);
-            else
-                old[lag][c] = p < 0 ? 0.f : float(ring[(p & 3) * channels + c * values]);
-        }
-#pragma unroll
-        for (int lag = 0; lag < 4; ++lag)
-            kernel[lag][c] = weights.conv[lag * channels + c * values + ch];
-    }
+    for (int c = 0; c < 3; ++c)
+        filter[c].start(input, ring, weights.conv, seg, start, ch + c * values);
     for (int i = 0; i < count; ++i) {
         int row = seg.first + start + i;
         const B* proj = input + row * gd_width;
@@ -55,31 +76,15 @@ __global__ void prepare_delta(const B* input, const Segment* segments, Layer wei
 #pragma unroll
         for (int c = 0; c < 3; ++c) {
             int index = ch + c * values;
-            B raw = proj[index];
-            float val = float(raw) * kernel[3][c];
-#pragma unroll
-            for (int lag = 0; lag < 3; ++lag)
-                val = fmaf(old[lag][c], kernel[lag][c], val);
-            old[0][c] = old[1][c];
-            old[1][c] = old[2][c];
-            old[2][c] = raw;
-            B out = B(silu(val));
-            if constexpr (width != 0) ring[((seg.position + i) & 3) * channels + c * values] = raw;
-            constexpr int stride = width == 0 ? channels : gd_width;
-            prepared[row * stride + index] = out;
+            B out = filter[c].push(proj[index]);
+            prepared[row * channels + index] = out;
             if (c < 2) norm[c] = rsqrtf(block_sum<d>(float(out) * float(out)) + eps);
         }
-        if (!lane) {
-            float a = float(proj[4 * values + groups + head]) + weights.bias[head];
-            float rate = a > 20.f ? a : log1pf(__expf(a));
-            factors[row * groups + head] = {norm[0] * rsqrtf(float(d)), norm[1],
-                                            __expf(-__expf(weights.a[head]) * rate),
-                                            sigmoid(proj[4 * values + head])};
-        }
+        if (!lane) factors[row * groups + head] = coefficients(proj, weights, head, norm[0], norm[1]);
     }
 }
 
-// During prefill each lane holds several interleaved sets of four keys.
+// Each lane holds several interleaved sets of four keys.
 // Fold the high bits of the original warp reduction in registers before
 // exchanging partial sums with the remaining lanes.
 template <int N> __device__ inline float reduce_keys(float (&v)[N]) {
@@ -119,94 +124,86 @@ __device__ inline void commit_history(const B* raw, B* history, Segment seg, int
         history[dst * channels + ch + c * values] = raw[(seg.first + j) * gd_width + ch + c * values];
 }
 
-// The prompt kernel assigns eight lanes per value row. Decode keeps a
-// full warp per row and only retains a tentative token's rank-one update.
-template <int width> inline constexpr int delta_lanes = width == 0 ? 8 : 32;
-template <int width> inline constexpr int delta_threads = width == 0 ? d : 256;
-
-template <int width>
-__global__ void recurrent_delta(const B* projected, const Coeff* factors, const Segment* segments,
-                                const Cursor* cursor, Recurrent cache, B* output, const B* raw) {
-    constexpr int lanes = delta_lanes<width>, chunks = d / (4 * lanes);
-    constexpr int stride = width == 0 ? channels : gd_width;
-    int head = blockIdx.y % groups;
-    Segment seg = segments[blockIdx.y / groups];
-    if constexpr (width == 0) commit_history(raw, cache.history, seg, head);
-    int slothead = seg.slot * groups + head;
+// Eight lanes keep one complete value row in registers. Both paths
+// advance the same FP32 state. Only the source of Q and K differs.
+struct StateRow {
+    static constexpr int lanes = 8, chunks = d / (lanes * 4);
+    static constexpr int decode_threads = d * lanes;
+    float4* base;
+    float4 state[chunks];
     int lane = threadIdx.x % lanes;
-    int v = blockIdx.x * (delta_threads<width> / lanes) + threadIdx.x / lanes;
-    auto p = reinterpret_cast<float4*>(cache.state + (size_t(slothead) * d + v) * d);
-    float4 state[chunks] = {};
-    if (seg.position) {
+
+    __device__ StateRow(float* cache, int head, int v, bool load) {
+        base = reinterpret_cast<float4*>(cache + (size_t(head) * d + v) * d);
 #pragma unroll
         for (int j = 0; j < chunks; ++j)
-            state[j] = p[lane + j * lanes];
+            state[j] = load ? base[lane + j * lanes] : float4{};
     }
-    int phase = width == 2 ? cursor[seg.slot].phase : 0;
-    if constexpr (width == 2) {
-        if (cursor[seg.slot].accepted == 2) {
-            auto& update = cache.pending[2 * slothead + 1 - phase];
-            float alpha = update.decay, dv = update.delta[v];
-            auto& s = state[0];
-            int k = 4 * lane;
-            s.x = fmaf(update.key[k], dv, s.x * alpha);
-            s.y = fmaf(update.key[k + 1], dv, s.y * alpha);
-            s.z = fmaf(update.key[k + 2], dv, s.z * alpha);
-            s.w = fmaf(update.key[k + 3], dv, s.w * alpha);
+
+    __device__ void commit() const {
+#pragma unroll
+        for (int j = 0; j < chunks; ++j)
+            base[lane + j * lanes] = state[j];
+    }
+
+    __device__ void accept(const Pending& update, int v) {
+        float x = update.delta[v], a = update.decay;
+#pragma unroll
+        for (int j = 0; j < chunks; ++j) {
+            auto& s = state[j];
+            int k = 4 * (lane + j * lanes);
+            s.x = fmaf(update.key[k], x, s.x * a);
+            s.y = fmaf(update.key[k + 1], x, s.y * a);
+            s.z = fmaf(update.key[k + 2], x, s.z * a);
+            s.w = fmaf(update.key[k + 3], x, s.w * a);
         }
     }
-    const int count = width == 0 ? seg.count : width;
-    for (int i = 0; i < count; ++i) {
-        int row = seg.first + i;
-        Coeff f = factors[row * groups + head];
-        auto q = projected + row * stride + head * d;
-        float4 key[chunks];
+
+    __device__ float advance(float value, Coeff f, auto query, auto key, float& delta) {
+        float4 k[chunks];
         float dot[chunks];
 #pragma unroll
         for (int j = 0; j < chunks; ++j) {
-            int k = (lane + j * lanes) * 4;
-            key[j] = scaled_keys(q + values + k, f.k);
+            k[j] = key(lane + j * lanes);
             auto& s = state[j];
             s.x *= f.decay;
             s.y *= f.decay;
             s.z *= f.decay;
             s.w *= f.decay;
-            dot[j] = dot4(key[j], s);
+            dot[j] = dot4(k[j], s);
         }
-        float delta = (float(q[2 * values + v]) - reduce_keys(dot)) * f.beta;
+        delta = (value - reduce_keys(dot)) * f.beta;
 #pragma unroll
         for (int j = 0; j < chunks; ++j) {
             auto& s = state[j];
-            s.x = fmaf(key[j].x, delta, s.x);
-            s.y = fmaf(key[j].y, delta, s.y);
-            s.z = fmaf(key[j].z, delta, s.z);
-            s.w = fmaf(key[j].w, delta, s.w);
-            dot[j] = dot4(scaled_keys(q + (lane + j * lanes) * 4, f.q), s);
+            s.x = fmaf(k[j].x, delta, s.x);
+            s.y = fmaf(k[j].y, delta, s.y);
+            s.z = fmaf(k[j].z, delta, s.z);
+            s.w = fmaf(k[j].w, delta, s.w);
+            dot[j] = dot4(query(lane + j * lanes), s);
         }
-        float y = reduce_keys(dot);
-        if (!lane) output[row * values + head * d + v] = B(y);
-        if constexpr (width == 2) {
-            if (!i)
-                p[lane] = state[0];
-            else {
-                auto& update = cache.pending[2 * slothead + phase];
-                if (!lane) update.delta[v] = delta;
-                if (v == 0) {
-                    int k = lane * 4;
-                    update.key[k] = key[0].x;
-                    update.key[k + 1] = key[0].y;
-                    update.key[k + 2] = key[0].z;
-                    update.key[k + 3] = key[0].w;
-                    if (!lane) update.decay = f.decay;
-                }
-            }
-        }
+        return reduce_keys(dot);
     }
-    if constexpr (width != 2) {
-#pragma unroll
-        for (int j = 0; j < chunks; ++j)
-            p[lane + j * lanes] = state[j];
+};
+
+__global__ void recurrent_delta(const B* projected, const Coeff* factors, const Segment* segments,
+                                Recurrent cache, B* output, const B* raw) {
+    int head = blockIdx.y % groups;
+    Segment seg = segments[blockIdx.y / groups];
+    commit_history(raw, cache.history, seg, head);
+    int v = (blockIdx.x * d + threadIdx.x) / StateRow::lanes;
+    StateRow state(cache.state, seg.slot * groups + head, v, seg.position != 0);
+    for (int i = 0; i < seg.count; ++i) {
+        int row = seg.first + i;
+        auto q = projected + row * channels + head * d;
+        Coeff f = factors[row * groups + head];
+        float delta;
+        float y = state.advance(
+            q[2 * values + v], f, [&](int j) { return scaled_keys(q + 4 * j, f.q); },
+            [&](int j) { return scaled_keys(q + values + 4 * j, f.k); }, delta);
+        if (!state.lane) output[row * values + head * d + v] = B(y);
     }
+    state.commit();
 }
 
 __global__ void gate_delta(B* output, const B* input, const float* norm, const Row* rows) {
@@ -214,7 +211,7 @@ __global__ void gate_delta(B* output, const B* input, const float* norm, const R
     int t = threadIdx.x;
     int k = h * d + t;
     // The recurrence only writes real segments.
-    if (rows && rows[row].position < 0) {
+    if (rows[row].position < 0) {
         output[row * values + k] = B(0.f);
         return;
     }
@@ -222,5 +219,95 @@ __global__ void gate_delta(B* output, const B* input, const float* norm, const R
     float r = rsqrtf(block_sum<d>(v * v) / d + eps);
     float gate = silu(input[row * gd_width + channels + k]);
     output[row * values + k] = B(v * r * norm[t] * gate);
+}
+
+// One block owns all 128 value rows of a decode head. The convolution
+// and gate use four warps per vector. State updates use the whole block.
+template <int width>
+__global__ __launch_bounds__(StateRow::decode_threads) void decode_delta(const B* input,
+                                                                         const Segment* segments,
+                                                                         Layer w, const Cursor* cursor,
+                                                                         Recurrent cache, B* output) {
+    static_assert(width == 1 || width == 2);
+    int t = threadIdx.x, head = blockIdx.x % groups;
+    Segment seg = segments[blockIdx.x / groups];
+    int slothead = seg.slot * groups + head;
+    const B* proj = input + seg.first * gd_width;
+    __shared__ __align__(16) float qkv[3][width][d];
+    __shared__ Coeff factors[width];
+    __shared__ float partial[3][width][4], result[width][d];
+
+    if (t < 3 * d) {
+        int col = t % d, a = t / d, ch = head * d + a * values + col;
+        auto ring = cache.history + size_t(seg.slot) * 4 * channels;
+        Filter filter;
+        filter.start(input, ring, w.conv, seg, 0, ch);
+#pragma unroll
+        for (int i = 0; i < width; ++i) {
+            B raw = proj[i * gd_width + ch];
+            float y = filter.push(raw);
+            ring[((seg.position + i) & 3) * channels + ch] = raw;
+            qkv[a][i][col] = y;
+            if (a < 2) {
+                float square = sum(y * y);
+                if (!(col % 32)) partial[a][i][col / 32] = square;
+            }
+        }
+    }
+    if (t < width) factors[t] = coefficients(proj + t * gd_width, w, head, 1.f, 1.f);
+    __syncthreads();
+
+    auto sum4 = [](const float* p) { return (p[0] + p[2]) + (p[1] + p[3]); };
+    if (t < 2 * width * d) {
+        int a = t / (width * d), i = t / d % width;
+        float r = rsqrtf(sum4(partial[a][i]) + eps);
+        if (!a) r *= rsqrtf(float(d));
+        qkv[a][i][t % d] *= r;
+    }
+
+    int v = t / StateRow::lanes, phase = 0;
+    StateRow state(cache.state, slothead, v, true);
+    if constexpr (width == 2) {
+        auto c = cursor[seg.slot];
+        phase = c.phase;
+        if (c.accepted == 2) state.accept(cache.pending[2 * slothead + 1 - phase], v);
+    }
+    __syncthreads();
+
+#pragma unroll
+    for (int i = 0; i < width; ++i) {
+        auto q = reinterpret_cast<const float4*>(qkv[0][i]);
+        auto k = reinterpret_cast<const float4*>(qkv[1][i]);
+        float delta;
+        float y = state.advance(
+            qkv[2][i][v], factors[i], [&](int j) { return q[j]; }, [&](int j) { return k[j]; }, delta);
+        if (!state.lane) result[i][v] = float(B(y));
+        if (i == 0) state.commit();
+        if constexpr (width == 2) {
+            // Keep only the speculative rank-one update. The next step
+            // reads it from the other phase if verification accepts it.
+            if (i == 1) {
+                auto& pending = cache.pending[2 * slothead + phase];
+                if (!state.lane) pending.delta[v] = delta;
+                if (t < d) pending.key[t] = qkv[1][i][t];
+                if (!t) pending.decay = factors[i].decay;
+            }
+        }
+    }
+    __syncthreads();
+
+    float y = 0.f;
+    if (t < width * d) {
+        y = result[t / d][t % d];
+        float square = sum(y * y);
+        if (!(t % 32)) partial[2][t / d][(t % d) / 32] = square;
+    }
+    __syncthreads();
+    if (t < width * d) {
+        int i = t / d, col = head * d + t % d;
+        float r = rsqrtf(sum4(partial[2][i]) / float(d) + eps);
+        float gate = silu(proj[i * gd_width + channels + col]);
+        output[(seg.first + i) * values + col] = B(y * r * w.gate_norm[t % d] * gate);
+    }
 }
 } // namespace flash::qwen35
