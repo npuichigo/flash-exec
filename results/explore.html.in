@@ -149,6 +149,9 @@ const studies = {
   tuned: ["GSM8K", ["model","panel"], ["good","tokens","first","last"],
     "64 clients stream token IDs. Each pass covers 1,319 questions with greedy decoding and a 512-token cap. Three engine orders ran on each of two cards in one host, one GPU per run.",
     "The pooled rate sums answers and time across runs. Select a single card to see how sensitive the result was to host conditions. The graph settings were selected for each engine and model."],
+  hybrid: ["Qwen3.5", ["panel","clients"], ["good","tokens","first","gap"],
+    "Qwen3.5-0.8B on all 1,319 GSM8K questions. Each client takes a new prompt as soon as its previous reply finishes. Both process orders use the same 512-token cap.",
+    "Compare configurations within a panel at one load. The schedule and autoregressive controls ran on separate H100s."],
   host: ["Host CPU", ["panel","device"], ["work","good","cores","cost","tokens","first","last","wall","busy","outside"],
     "Qwen3-0.6B, 64 Python clients, one H100 at a time. CPU work includes the Python client process and all local workers during streaming. Each launch ran four full GSM8K passes.",
     "CPU time can overlap GPU work. Read it separately from latency. The wait starts after a missed readback check. Active polling is the Flash Exec default."],
@@ -226,7 +229,7 @@ function picker(parent, title, options, value, onchange) {
 function choose(mode) {
   active.mode = mode
   active.device = "Both cards"
-  active.panel = {tuned:"Both cards",activity:"Graph coverage",arrivals:"64 clients"}[mode]
+  active.panel = {tuned:"Both cards",hybrid:"Engines",activity:"Graph coverage",arrivals:"64 clients"}[mode]
   active.metric = studies[mode][2][0]
   for (const button of $("tabs").children) button.setAttribute("aria-pressed", button.dataset.mode === mode)
   $("filters").replaceChildren()
@@ -272,6 +275,15 @@ function refresh(changed) {
     // Keep the selected measure alongside related quantities on narrow screens.
     draw(timing ? [...gpu,"work","good","tokens"] : measures.filter(m => !gpu.includes(m)))
     return
+  } else if (active.mode === "hybrid") {
+    const note = {
+      "Engines":"K is the number of draft tokens. The two peer engines scored more correct answers per pass. Use the agreement panel to compare individual questions.",
+      "Prompt convolution":"Splitting the convolution across prompt positions lets many blocks read the same slot’s history.",
+      "Prompt graphs":"Nearby prompt lengths share a graph. Padding changes matrix shapes and can change greedy choices.",
+      "Decode fusion":"One block per head runs the convolution, updates recurrent state and applies the gate. Both builds verify one draft token.",
+      "Decode without MTP":"The same decode change applied to one target token per step. This control uses four passes.",
+      "MTP schedule":"Early readback overlaps delivery with the next draft. Launch ahead can issue extra work before checking the stop token. This panel uses the earlier parallel convolution build."}
+    $("caption").textContent = note[active.panel]+" "+caption
   } else if (active.mode === "activity") {
     const note = {"Graph coverage":"Full uses full CUDA Graphs. Full + mixed also enables mixed chunks and covers 64 request slots. Flash Exec uses the earlier build in this sweep.",
       "Flash Exec changes":"One frame uses parallel attention with lookahead disabled. The other Flash Exec runs use two frames. The SGLang control uses full graphs on all sizes here.",
@@ -281,7 +293,7 @@ function refresh(changed) {
   selected.sort((a,b) => {
     const order = ["flash","vllm","sglang","nano","mini","plain","0","h48","h56"]
     const rank = order.indexOf(a.engine) - order.indexOf(b.engine)
-    if (active.mode === "activity") return rank
+    if (["activity","hybrid"].includes(active.mode)) return rank
     if (active.mode === "lookahead") return a.us - b.us || a.depth - b.depth
     return rank || a.label.localeCompare(b.label,"en",{numeric:true})
   })
@@ -339,10 +351,13 @@ function draw(measures) {
   }
   const lines = [data.passes+" measured passes per row."]
   if (score) lines.push("Scores give the range of strict hits. Rates use total hits or tokens divided by total time.")
-  if (measures.includes("first")) lines.push("Each p95 is the mean of the per-pass 95th percentiles.")
+  if (measures.includes("first")) {
+    const statistic = active.mode === "hybrid" ? "median" : "mean"
+    lines.push("Each p95 is the "+statistic+" of the per-pass 95th percentiles.")
+  }
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
   $("detail").textContent = lines.join(" ")
-  const paths = {host:"host-20261215",fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",
+  const paths = {hybrid:"qwen35-20261215",host:"host-20261215",fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",
                  lookahead:"async-20261214/lookahead",joint:"async-20261214/diffusion"}
   const study = ["tuned","activity","arrivals"].includes(active.mode) ? "overhead-20261214" : paths[active.mode]
   $("source").textContent = "Source · results/" + (study || "serving-20261214") + "/summary.csv"

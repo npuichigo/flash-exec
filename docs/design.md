@@ -110,7 +110,9 @@ controls when the frame can release its leases.
 
 The [verification experiment](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/verification)
 separates earlier delivery, skipped work, and the cost of expressing the
-join with `when_all`. These affect different clocks.
+join with `when_all`. These affect different clocks. The
+[six schedules](https://github.com/npuichigo/flash-exec/blob/main/results/qwen35-20261215/README.md#which-operation-needs-to-finish-first)
+show how the latency and throughput tradeoff changes with client count.
 
 ### Prompt chunks and recurrent state
 
@@ -142,7 +144,9 @@ For example, 93 and 96 rows both use a width of 96. Only the dense
 projections see extra rows. Attention skips them, the recurrence uses
 the original segments and sampling keeps the original indices. Chunked
 prompts keep their exact shape. Different matrix sizes can change BF16
-rounding and greedy token choices.
+rounding and greedy token choices. See the
+[matched CUDA comparisons](https://github.com/npuichigo/flash-exec/blob/main/results/qwen35-20261215/README.md#isolating-cuda-changes)
+for the effects on answer rate, correctness and latency.
 
 ## What goes into a graph?
 
