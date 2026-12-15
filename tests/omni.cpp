@@ -41,8 +41,10 @@ struct Renderer {
     float sample = 1;
     int calls = 0, drains = 0, first_at = 0;
     bool fail = false;
-    void launch(int, Window) {
+    int steps(Window) const { return 3; }
+    void launch(int, Denoise step) {
         if (fail) throw std::runtime_error("render");
+        assert(step.begin == (calls % 3 == 0) && step.end == (calls % 3 == 2));
         if (!calls) first_at = talker.retired;
         ++calls;
     }
@@ -54,10 +56,12 @@ struct Sink {
     std::vector<Window> windows;
     int tokens = 0;
     bool fail = false;
+    int disconnect_at = 0;
 
     void text(int id) {
         assert(id == ++tokens);
         if (tokens == 1) assert(talker.launched == 0);
+        if (tokens == disconnect_at) throw std::runtime_error("text client");
     }
     void audio(Window w, std::span<float> samples) {
         if (fail) throw std::runtime_error("disconnected");
@@ -87,6 +91,7 @@ void check(int length, Schedule schedule, int width) {
         sent = w.last;
     }
     assert(sent == length && output.windows.back().final);
+    assert(wave.calls == 3 * static_cast<int>(output.windows.size()));
     assert(!thinker.drains && !talker.drains && !wave.drains);
 }
 
@@ -100,11 +105,18 @@ void failure(std::string_view fault, std::string_view expected, Schedule schedul
     if (fault == "text limit") thinker.length = 9;
     if (fault == "speech limit") talker.length = 90;
     if (fault == "codec") talker.fail_poll = 5;
+    if (fault == "mid-window") talker.fail_poll = 9;
+    if (fault == "text client") {
+        thinker.length = 20;
+        thinker.delay = 2;
+        talker.delay = 1;
+        output.disconnect_at = 11;
+    }
     if (fault == "silent") talker.length = 0;
     if (fault == "bad code") talker.eos = 8420;
     if (fault == "render") wave.fail = true;
     if (fault == "client") output.fail = true;
-    Pipeline graph({8, 80, 8, 16}, thinker, talker, wave, output);
+    Pipeline graph({fault == "text client" ? 24 : 8, 80, 8, 16}, thinker, talker, wave, output);
     try {
         graph.run(schedule);
         assert(false);
@@ -115,6 +127,14 @@ void failure(std::string_view fault, std::string_view expected, Schedule schedul
     if (fault == "prefill" || fault == "empty") assert(talker.launched == 0);
     if (fault == "codec" || fault == "silent" || fault == "hidden") assert(wave.calls == 0);
     if (fault == "client" && schedule != Schedule::serial) assert(talker.launched < talker.length);
+    if (fault == "mid-window") {
+        assert(wave.calls < 3 && output.windows.empty());
+        if (schedule != Schedule::serial) assert(wave.calls > 0);
+    }
+    if (fault == "text client") {
+        assert(wave.calls == (schedule == Schedule::overlap ? 1 : 0));
+        assert(output.windows.empty());
+    }
 }
 } // namespace
 
@@ -127,6 +147,8 @@ int main() {
         failure("prefill", "launch", schedule);
         failure("hidden", "poll", schedule);
         failure("codec", "poll", schedule);
+        failure("mid-window", "poll", schedule);
+        failure("text client", "text client", schedule);
         failure("empty", "empty Thinker", schedule);
         failure("silent", "empty Talker", schedule);
         failure("text limit", "text limit", schedule);
