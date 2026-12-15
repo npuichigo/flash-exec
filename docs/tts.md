@@ -130,8 +130,10 @@ if other requests are still speaking.
   raises `concurrent.futures.CancelledError`. Passing `speech_budget`
   to `submit` sets a per-request frame limit up to the captured `limit`.
   A budget error or callback exception affects only its own request.
-* Audio callbacks run on the shared progress thread. Hand off owned
-  arrays promptly. Blocking network or disk I/O here delays all streams.
+* [Audio delivery](../src/speech/delivery.hpp) runs on an available CPU
+  worker, in order per request. The batcher uses up to four workers.
+  Hand off owned arrays promptly. If all workers block, delivery backs up.
+  A callback cannot wait for a pending request or close the service.
   Normal context exit drains accepted work. Exceptional exit requests
   cancellation. A CUDA execution failure fails the service.
 

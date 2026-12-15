@@ -18,27 +18,24 @@ def expect(error, fragment, fn):
 
 
 def continuous(model):
-    # Park the first callback while clients arrive to make the staggering
-    # deterministic. Real callbacks should hand off the chunk immediately.
+    # Park the first codec launch on the trace hook to group the next
+    # arrivals deterministically. Actual audio callbacks run off the tick.
     audible, resume = Event(), Event()
     trace, first, last = [], [], []
-
-    def receive(chunk):
-        first.append(chunk)
-        if len(first) == 1:
-            audible.set()
-            assert resume.wait(10)
 
     def disconnect(_):
         raise ConnectionError("disconnected")
 
     def observe(stage, key, rows, lanes):
         trace.append((stage, key, rows, lanes))
+        if stage == "codec" and not audible.is_set():
+            audible.set()
+            assert resume.wait(10)
 
     text = "The capital of France is Paris."
     long_text = "On Saturday morning we took the train to the coast. The sky was clear."
     with model.batcher(3, trace=observe, max_pending=2) as service:
-        a = service.submit(long_text, receive)
+        a = service.submit(long_text, first.append)
         assert audible.wait(30)
         try:
             b = service.submit(text, lambda _: b.cancel(), voice="Vivian")
@@ -69,6 +66,24 @@ def continuous(model):
             assert len(chunks) == info["chunks"] > 1 and np.isfinite(pcm).all()
             assert np.sqrt(np.mean(pcm * pcm)) > 0.002
         assert not a.cancel()
+        # A slow listener cannot block the next request's GPU work or
+        # delivery. Its slot must remain leased until the callback exits.
+        blocked, unblock = Event(), Event()
+
+        def slow(_):
+            blocked.set()
+            expect(RuntimeError, "inside", service.close)
+            assert unblock.wait(15)
+
+        slow_request = service.submit(text, slow)
+        assert blocked.wait(10)
+        try:
+            fast = service.submit(text, lambda _: None)
+            assert fast.result(10)["frames"] > 1
+            assert slow_request.cancel() and not slow_request.done()
+        finally:
+            unblock.set()
+        expect(CancelledError, "", lambda: slow_request.result(10))
         tail = service.submit(text, lambda _: None)
     assert tail.result()["frames"] > 1
     expect(RuntimeError, "open speech service", lambda: service.submit(text, print))

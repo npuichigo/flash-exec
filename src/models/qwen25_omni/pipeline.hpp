@@ -104,7 +104,7 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
                 Denoise step{window, i == 0, i + 1 == steps};
                 auto samples = co_await renderer_.step(0, step);
                 if (stop.stop_requested()) co_return;
-                if (step.end) sink_.audio(window, samples);
+                if (step.end) co_await sink_.audio(window, samples);
             }
             if (final) co_return;
             first = window.last;

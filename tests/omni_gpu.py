@@ -74,14 +74,11 @@ def continuous(model, red, blue, heard, diffusion):
     trace, cancelled, limited = [], [], []
     ids, chunks = [[] for _ in range(3)], [[] for _ in range(3)]
 
-    def first(token):
-        ids[0].append(token)
-        if len(ids[0]) == 1:
-            started.set()
-            assert release.wait(15)
-
     def observe(stage, key, rows, lanes):
         trace.append((stage, key, rows, lanes))
+        if stage == "thinker" and key == 1 and rows[0][1] == 3 and not started.is_set():
+            started.set()
+            assert release.wait(15)
         # Stop a single row after launch. The others still need their PCM.
         if stage == "waveform" and len(rows) > 1 and 1 in {r[0] for r in rows}:
             stop.cancel()
@@ -114,7 +111,7 @@ def continuous(model, red, blue, heard, diffusion):
             pass
         else:
             raise AssertionError("admitted a prompt missing its image")
-        a = service.submit(red, first, chunks[0].append)
+        a = service.submit(red, ids[0].append, chunks[0].append)
         assert started.wait(30)
         try:
             stop = service.submit(blue, lambda _: None, cancelled.append)
@@ -142,7 +139,7 @@ def continuous(model, red, blue, heard, diffusion):
             assert any(
                 stage == name and key == 1 and len({r[1] for r in rows}) > 1
                 for stage, key, rows, _ in trace
-            )
+            ), (name, [rows for stage, _, rows, _ in trace if stage == name][:12])
         assert any(len(rows) == 3 and lanes == 4 for _, _, rows, lanes in trace)
 
         # Now all rows of the window have stopped. Only an unrolled

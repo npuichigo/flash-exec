@@ -2,8 +2,12 @@
 // Use the real TTS sender graph, with a host driver for each batched replay.
 #include "../src/models/qwen3_tts/pipeline.hpp"
 #include "../src/speech/serve.hpp"
+#include "../src/speech/delivery.hpp"
 #include <cassert>
+#include <chrono>
 #include <iostream>
+#include <latch>
+#include <thread>
 
 namespace {
 using namespace flash::speech;
@@ -66,10 +70,11 @@ struct Codec {
 
 struct Sink {
     int id, slot, frames = 0;
-    void operator()(std::span<float> samples) {
+    auto operator()(std::span<float> samples) {
         assert(samples.front() == slot && samples.back() == slot);
         if (id == 2) throw std::runtime_error("client");
         frames += int(samples.size()) / tts::samples_per_frame;
+        return flash::ex::just();
     }
 };
 
@@ -81,6 +86,8 @@ struct Request {
     Request(Slots& plan, int slot, int id, int length)
         : talker{plan, slot, length}, codec{plan, slot}, sink{id, slot},
           pipeline({128, 1, 4}, talker, codec, sink) {}
+    auto stream() { return pipeline.stream(); }
+    void poll() noexcept { pipeline.poll(); }
 };
 
 struct Simulation {
@@ -89,6 +96,8 @@ struct Simulation {
     bool refill = false;
 
     bool changed() { return tick == 3 || tick == 32; }
+    Mask resume() { return 0; }
+    void dispatch() {}
     void wait(bool idle) {
         assert(!idle && tick < 500);
         ++tick;
@@ -199,11 +208,62 @@ void independent() {
     for (int i = 63; i >= 0; i -= 3)
         assert(plan.take(2, i)->token == 300 + i);
 }
+struct Listener {
+    Delivery& callbacks;
+    int slot;
+    std::latch& release;
+    std::thread::id owner = std::this_thread::get_id();
+    int order = 0;
+
+    flash::ex::task<void> emit(int id) {
+        co_await callbacks.send(slot, [this, id] {
+            assert(std::this_thread::get_id() != owner);
+            if (!slot) release.wait();
+            if (slot == 2) throw std::runtime_error("consumer");
+            assert(order++ == id);
+        });
+        assert(std::this_thread::get_id() == owner);
+    }
+    auto stream() { return flash::ex::when_all(emit(0), emit(1)); }
+    void poll() noexcept {}
+};
+
+void listeners() {
+    std::mutex mutex;
+    std::condition_variable wake;
+    Returns returns{mutex, wake};
+    Delivery pool(returns, 8);
+    std::latch release(1);
+    std::vector<std::unique_ptr<Active<Listener>>> jobs;
+    for (int i = 0; i < 8; ++i)
+        jobs.push_back(std::make_unique<Active<Listener>>(pool, i, release));
+    auto wait = [&](int from) {
+        while (!std::all_of(jobs.begin() + from, jobs.end(), [](auto& j) { return j->poll(); })) {
+            pool.dispatch();
+            std::unique_lock lock(mutex);
+            assert(wake.wait_for(lock, std::chrono::seconds(5), [&] { return returns.ready; }));
+            lock.unlock();
+            returns.drain();
+        }
+    };
+    // Seven listeners finish while the first listener is still blocked.
+    // The owner can cancel that slot and drain the outstanding callback.
+    wait(1);
+    assert(!jobs[0]->poll());
+    jobs[0]->cancel();
+    release.count_down();
+    wait(0);
+    for (int i = 1; i < 8; ++i) {
+        assert(bool(jobs[i]->result.error) == (i == 2));
+        if (i != 2) assert(jobs[i]->request.order == 2);
+    }
+}
 } // namespace
 
 int main() {
     ordering();
     independent();
+    listeners();
     simulate(false);
     simulate(true);
     std::cout << "Speech batching, staggered admission, refill and cancellation passed\n";

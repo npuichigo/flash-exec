@@ -14,14 +14,15 @@ struct Batch {
         }
     } options;
 
+    speech::Delivery delivery;
     speech::Replays generator, renderer;
     speech::Plan<speech::Replays, 2> plan;
     std::span<const speech::Graph> graphs;
 
     Batch(Options opts, int slots, const speech::Client& c, std::span<const speech::Graph> table,
           speech::Inbox& inbox)
-        : options(opts), generator(0, slots, c, table, inbox), renderer(1, slots, c, table, inbox),
-          plan(slots, {&generator, &renderer}), graphs(table) {}
+        : options(opts), delivery(inbox.returns, slots), generator(0, slots, c, table, inbox),
+          renderer(1, slots, c, table, inbox), plan(slots, {&generator, &renderer}), graphs(table) {}
 
     struct Decode : speech::Endpoint<2> {
         cuda::Timer& timer;
@@ -66,6 +67,8 @@ struct Batch {
 
     struct Request {
         const speech::Client& client;
+        speech::Delivery& delivery;
+        std::vector<float> audio_buffer;
         int slot;
         cuda::Timer timer;
         Times times{};
@@ -74,16 +77,21 @@ struct Batch {
         Render render;
         Pipeline<Decode, Render, Request> pipeline;
         Request(Batch& b, const speech::Client& c, int s, int limit)
-            : client(c), slot(s), decode{{b.plan, 0, s, stats[0]}, timer, times},
+            : client(c), delivery(b.delivery), slot(s), decode{{b.plan, 0, s, stats[0]}, timer, times},
               render{{b.plan, 1, s, stats[1]}, b},
               pipeline({limit, b.options.generation.first, b.options.generation.chunk}, decode, render,
                        *this) {
             if (limit > b.options.generation.limit) throw std::invalid_argument("TTS frame budget");
         }
-        void operator()(std::span<float> pcm) {
-            if (!times.chunks++) times.first_audio = timer.ms();
-            if (client.deliver(slot, 0, pcm.data(), int(pcm.size())))
-                throw std::runtime_error("TTS audio consumer stopped");
+        auto stream() { return pipeline.stream(); }
+        void poll() noexcept { pipeline.poll(); }
+        auto operator()(std::span<float> pcm) {
+            audio_buffer.assign(pcm.begin(), pcm.end());
+            return delivery.send(slot, [this] {
+                if (!times.chunks++) times.first_audio = timer.ms();
+                if (client.deliver(slot, 0, audio_buffer.data(), int(audio_buffer.size())))
+                    throw std::runtime_error("TTS audio consumer stopped");
+            });
         }
         void finish() { times.done = timer.ms(); }
     };
