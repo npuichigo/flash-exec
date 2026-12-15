@@ -43,11 +43,11 @@ FIELDS = (
 )
 
 
-def levels(rows, omni, *, control=False):
+def levels(rows, omni, *, control=False, clients=None, attempts=None):
     """Check coverage, closed-loop ordering and the measured intervals."""
-    expected = SCHEDULE_LEVELS if control else (OMNI_LEVELS if omni else TTS_LEVELS)
+    expected = clients or (SCHEDULE_LEVELS if control else (OMNI_LEVELS if omni else TTS_LEVELS))
     measured = []
-    size = 24 if omni else 96
+    size = attempts or (24 if omni else 96)
     for clients, group in groupby(rows, key=lambda r: r["clients"]):
         if not expected or expected[0] != clients:
             raise ValueError(f"unexpected load level {clients}")
@@ -159,9 +159,10 @@ def write_csv(target, records):
         writer.writerows(records)
 
 
-def pack(source, target, omni, vllm, control=None):
+def pack(source, target, omni, vllm, control=None, *, clients=None, attempts=None):
     rows = []
-    for _, group in levels(log_rows(source, omni, vllm, control), omni, control=bool(control)):
+    plan = dict(control=bool(control), clients=clients, attempts=attempts)
+    for _, group in levels(log_rows(source, omni, vllm, control), omni, **plan):
         for r in group:
             out = {k: r.get(k, "") for k in FIELDS}
             for key, value in out.items():
@@ -173,7 +174,7 @@ def pack(source, target, omni, vllm, control=None):
                 )
             rows.append(out)
     write_csv(target, rows)
-    return dict(levels(read_rows(target), omni, control=bool(control)))
+    return dict(levels(read_rows(target), omni, **plan))
 
 
 def read_rows(source):
@@ -280,10 +281,19 @@ def main():
     )
     p.add_argument("--server", type=Path, help="dedicated Flash Exec server log for this sweep")
     p.add_argument("--slots", type=int)
+    p.add_argument("--clients", type=int, nargs="+", help="expected order of client counts")
+    p.add_argument("--attempts", type=int, help="measured requests per client count")
     a = p.parse_args()
     if bool(a.server) != bool(a.slots):
         p.error("use --server and --slots together")
-    groups = pack(a.run / "checked.jsonl", a.target, a.omni, a.vllm, a.control)
+    if a.clients and (min(a.clients) < 1 or len(set(a.clients)) != len(a.clients)):
+        p.error("expected distinct positive client counts")
+    if a.attempts is not None and a.attempts < 1:
+        p.error("--attempts must be positive")
+    groups = pack(
+        a.run / "checked.jsonl", a.target, a.omni, a.vllm, a.control,
+        clients=a.clients, attempts=a.attempts,
+    )
     if a.server:
         path = a.target.with_name(a.target.stem + "-batches.csv")
         pack_batches(a.server, groups, warm_completions(a.run / "warmup.jsonl"), path, a.omni)

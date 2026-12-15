@@ -349,6 +349,10 @@ but may delay another request's first chunk. They also cost capture
 time and memory and can change the generated waveform. The default
 `wider_windows=()` uses the two original sizes.
 
+The [waveform study](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/waveform.md)
+measures each of these choices separately at 4, 8 and 16 clients.
+It includes real and padded batch sizes for each replay.
+
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.
   Slot storage, the captured widths and prompt capacity all cost memory.
   Use one speaker, seed and diffusion mode per batcher.

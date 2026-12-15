@@ -22,6 +22,7 @@ python "$study/report.py" --check
 python "$study/report.py" --decoder --check
 python "$study/figure.py" --check
 python "$study/placement_report.py" --check
+python "$study/waveform.py" --check
 python tests/test_speech.py
 ```
 
