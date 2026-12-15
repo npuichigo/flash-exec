@@ -196,6 +196,7 @@ class Omni(Handler):
             "first_window": self.server.first_window,
             "window": self.server.window,
             "diffusion": self.server.diffusion,
+            "waveform_max_batch": self.server.waveform_max_batch,
             **timing,
         }
 
@@ -217,6 +218,11 @@ def parse_args(argv=None):
     sub = parser.add_subparsers(dest="model", required=True)
     t = sub.add_parser("tts")
     o = sub.add_parser("omni")
+    o.add_argument(
+        "--waveform-max-batch",
+        type=int,
+        help="maximum requests per Token2Wav replay (default is the live slot count)",
+    )
     o.add_argument(
         "--waveform-batch-budget",
         type=int,
@@ -279,9 +285,14 @@ def parse_args(argv=None):
         if args.decode_attention == "cuda" and not args.max_batch:
             parser.error("--decode-attention cuda requires --max-batch")
         if not args.max_batch and (
-            args.waveform_batch_budget is not None or args.wider_windows or args.waveform_log
+            args.waveform_max_batch is not None
+            or args.waveform_batch_budget is not None
+            or args.wider_windows
+            or args.waveform_log
         ):
             parser.error("waveform batching options require --max-batch")
+        if args.waveform_max_batch is not None and not 1 <= args.waveform_max_batch <= 64:
+            parser.error("--waveform-max-batch must be between 1 and 64")
         if not 8 <= args.first_window <= args.window <= 32768:
             parser.error("require 8 <= --first-window <= --window <= 32768")
         width = args.window
@@ -322,6 +333,7 @@ def main():
             server.first_window = args.first_window
             server.window = args.window
             server.diffusion = args.diffusion
+            server.waveform_max_batch = args.waveform_max_batch
             options = {
                 "capacity": 256,
                 "first_window": args.first_window,
@@ -330,6 +342,8 @@ def main():
             }
             if args.max_batch:
                 options["decode_attention"] = args.decode_attention
+                if args.waveform_max_batch is not None:
+                    options["waveform_max_batch"] = args.waveform_max_batch
                 options["waveform_batch_budget"] = args.waveform_batch_budget
                 options["wider_windows"] = args.wider_windows
                 if args.waveform_log:

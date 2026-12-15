@@ -182,6 +182,9 @@ def continuous(model, red, blue, heard, diffusion, *, decode_attention="sdpa"):
         for options, error in (
             ({"decode_attention": "unknown"}, "decode_attention"),
             ({"waveform_batch_budget": 95}, "waveform_batch_budget"),
+            ({"waveform_max_batch": 0}, "waveform_max_batch"),
+            ({"waveform_max_batch": True}, "waveform_max_batch"),
+            ({"waveform_max_batch": 1.5}, "waveform_max_batch"),
             ({"waveform_batch_budget": 192.5}, "waveform_batch_budget"),
             ({"wider_windows": [192], "waveform_batch_budget": 128}, "waveform_batch_budget"),
             ({"wider_windows": [96]}, "wider_windows"),
@@ -198,6 +201,7 @@ def continuous(model, red, blue, heard, diffusion, *, decode_attention="sdpa"):
         decode_attention=decode_attention,
         capacity=384,
         window=96 if diffusion == "step" else 48,
+        waveform_max_batch=3 if diffusion == "step" else None,
         waveform_batch_budget=192 if diffusion == "step" else None,
         wider_windows=(144, 192) if diffusion == "step" else (),
         diffusion=diffusion,
@@ -206,7 +210,7 @@ def continuous(model, red, blue, heard, diffusion, *, decode_attention="sdpa"):
         assert len({g.stream for g in service._service.backend.graphs}) == streams
         if diffusion == "step":
             waves = {(g.key, g.lanes) for g in service._service.backend.graphs if g.stage == 2}
-            assert waves == {(48, 1), (48, 2), (48, 4), (96, 1), (96, 2), (144, 1), (192, 1)}
+            assert waves == {(48, 1), (48, 2), (48, 3), (96, 1), (96, 2), (144, 1), (192, 1)}
         altered = red.copy()
         del altered["pixel_values"]
         try:
@@ -312,7 +316,9 @@ def continuous(model, red, blue, heard, diffusion, *, decode_attention="sdpa"):
                         assert all(end - begin == key for _, begin, end in rows)
             assert widths[0] == 48 and max(widths) > 96
             assert all(
-                key * lanes <= 192 for stage, key, _, lanes in trace if stage == "waveform"
+                lanes <= 3 and key * lanes <= 192
+                for stage, key, _, lanes in trace
+                if stage == "waveform"
             )
     print("Continuous batching passed", diffusion)
 
