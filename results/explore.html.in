@@ -156,12 +156,12 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
 const $ = id => document.getElementById(id)
 const rows = JSON.parse($("data").textContent)
 const studies = {
-  tuned: ["GSM8K", ["model","panel"], ["good","tokens","first","last"],
-    "64 clients stream token IDs. Each pass covers 1,319 questions with greedy decoding and a 512-token cap. Three engine orders ran on each of two cards in one host, one GPU per run.",
-    "The pooled rate sums answers and time across runs. Select a single card to see how sensitive the result was to host conditions. The graph settings were selected for each engine and model."],
   planning: ["First token", ["model","load","wait"], ["point","last","gap","good","tokens","cpu","cores"],
     "One frame waits for readback. With two frames, Flash Exec can plan immediately or with six layers left. The wait after a missed check changes only Flash Exec. The same peer results appear at each wait.",
     "Each bar uses the median of six per-pass percentiles."],
+  slices: ["Split pages", ["model","clients","shape"], ["tokens","first","gap","last"],
+    "Two requests per client. Shape gives input × output tokens. Each engine streams IDs and continues through EOS. Both Flash Exec builds use FlashInfer 0.7.7 and the same scheduler.",
+    "Split policy divides eligible decode work into 128-token tiles. Try 384 × 128 at eight clients, then change clients to 64. Each order ran three passes."],
   hybrid: ["Qwen3.5", ["panel","clients"], ["good","tokens","first","gap"],
     "Qwen3.5-0.8B on all 1,319 GSM8K questions. Each client takes a new prompt as soon as its previous reply finishes. Both process orders use the same 512-token cap.",
     "Compare configurations within a panel at one load. The schedule and autoregressive controls ran on separate H100s."],
@@ -192,8 +192,11 @@ const studies = {
   tune: ["Draft length", ["clients"], ["good","tokens","first","last"],
     "A separate Qwen3.5-0.8B series varies the full-vocabulary draft length K with 64 slots and 8,192 input rows. Flash Exec supports one draft token.",
     "The sweep compares selected lengths at each load. Check score ranges and latency before choosing a setting."],
-  fixed: ["Fixed lengths", ["model","clients","shape"], ["tokens","first","last"],
-    "Start two requests per client with equal prompt and output lengths. All engines return incremental token IDs and continue through EOS. Shape is input × output tokens per request.",
+  tuned: ["GSM8K · archive", ["model","panel"], ["good","tokens","first","last"],
+    "Historical Qwen3 data used FlashInfer 0.7.4, which could produce incorrect prefills. 64 clients stream token IDs. Each pass covers 1,319 questions with greedy decoding and a 512-token cap. Three engine orders ran on each of two cards in one host, one GPU per run.",
+    "The pooled rate sums answers and time across runs. Select a single card to see how sensitive the result was to host conditions. The graph settings were selected for each engine and model."],
+  fixed: ["Fixed lengths · archive", ["model","clients","shape"], ["tokens","first","last"],
+    "Historical Qwen3 data used FlashInfer 0.7.4, which could produce incorrect prefills. Start two requests per client with equal prompt and output lengths. All engines return incremental token IDs and continue through EOS. Shape is input × output tokens per request.",
     "Each configuration ran three times in each of two opposite process orders. These padded questions measure token delivery."],
   offline: ["Offline", ["model","shape"], ["batch","tokens"],
     "Submit the whole batch and measure the time until the last output ID arrives. Fixed shapes have eight requests. Mixed batches have 256 requests and varying lengths.",
@@ -223,9 +226,9 @@ const metrics = {
 }
 const fields = {model:"Model", load:"Load", wait:"Flash Exec wait", clients:"Clients", shape:"Input × output", rate:"Requests/s",
                 device:"H100 runs",metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule", panel:"Comparison"}
-const colors = {flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
+const colors = {baseline:"#b4bfcc", flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
                 plain:"#92b7ff", "0":"#cbabff", h48:"#ffbc7a", h56:"#70ffd1"}
-const active = {mode:"tuned", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
+const active = {mode:"planning", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
                 metric:"good", inputs:64, schedule:"One graph"}
 let selected = []
 function node(tag, text, cls) {
@@ -245,6 +248,10 @@ function picker(parent, title, options, value, onchange) {
 }
 function choose(mode) {
   active.mode = mode
+  if (mode === "slices") {
+    active.clients = 8
+    active.shape = "384 × 128"
+  }
   active.device = "Both cards"
   active.panel = {tuned:"Both cards",hybrid:"Engines",activity:"Graph coverage",arrivals:"64 clients"}[mode]
   active.metric = studies[mode][2][0]
@@ -483,6 +490,6 @@ for (const mode of Object.keys(studies)) {
   $("tabs").append(button)
 }
 const initial = location.hash.slice(1)
-choose(rows.some(r => r.mode === initial) ? initial : "tuned")
+choose(rows.some(r => r.mode === initial) ? initial : "planning")
 </script>
 </html>
