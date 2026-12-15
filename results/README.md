@@ -8,6 +8,7 @@ studies cover native scheduling and delivery of audio over HTTP.
 | Question | Workload | What to compare |
 | --- | --- | --- |
 | [When can 64 listeners start playback?](speech-20261215/batches.md) | Qwen3-TTS with 8–64 clients on three servers | 8,640 attempts, audio throughput, playback delays, errors and transcripts |
+| [Can new TTS prompts share a batch with ongoing speech?](speech-20261215/sustained.md) | Qwen3-TTS with 32 and 64 clients | 33,792 attempts, prompt mixing, three vLLM-Omni profiles and SGLang-Omni |
 | [How soon does a complete Omni reply arrive?](speech-20261215/servers.md) | Flash Exec and vLLM-Omni with 4, 8 and 16 clients | 1,512 replies, decoder and first-window comparisons, three diffusion graph layouts |
 | [Which schedule works best with direct KV access?](speech-20261215/decode.md) | Qwen2.5-Omni with 4, 8 and 16 clients | 1,944 replies, first audio, uninterrupted playback and throughput |
 | [Does overlap need a second CUDA stream?](speech-20261215/streams.md) | Qwen2.5-Omni with 4, 8 and 16 clients | 1,944 replies, three dependency schedules and three stream counts |

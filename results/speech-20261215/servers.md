@@ -44,7 +44,7 @@ delivery can all change the numbers. At 16 clients the average
 reply lengths were 5.67 and 5.97 seconds respectively. The
 [dependency study](decode.md) holds the decoder and renderer fixed
 to measure the effect of earlier starts. We could only test
-SGLang-Omni on [Qwen3-TTS](batches.md) because the revision used
+SGLang-Omni on [Qwen3-TTS](sustained.md) because the revision used
 here lacked this Qwen2.5-Omni checkpoint.
 
 ## What changed within Flash Exec?
