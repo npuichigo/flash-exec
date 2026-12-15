@@ -1,7 +1,10 @@
 // Replay a closed workload or an independent trace of arrival timestamps.
 // File I/O, model loading and warmup are outside the timed interval.
 #include "flash/continuous.hpp"
-#include "flash/inference.hpp"
+#include "flash/models/qwen3/model.hpp"
+#ifdef FLASH_EXEC_QWEN35
+#include "flash/models/qwen35/model.hpp"
+#endif
 #include "prompts.hpp"
 #include "admissions.hpp"
 #include "arrivals.hpp"
