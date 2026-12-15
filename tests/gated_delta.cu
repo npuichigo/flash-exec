@@ -1,7 +1,8 @@
 // Compare both decode widths to a CPU recurrence, independently of
-// the projection library. Alternate slot order and reject every other
-// proposal so that both history wraparound and state rollback matter.
-#include "models/qwen35/delta.cuh"
+// the projection library. Rotate slots and switch the block layout
+// while updates are pending. One slot always accepts the proposal,
+// another always rejects it and the third alternates.
+#include "models/qwen35/delta_decode.cuh"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -32,8 +33,7 @@ struct Reference {
     std::vector<float> history, matrix;
     explicit Reference(int slots) : history(slots * 4 * channels), matrix(slots * groups * d * d) {}
 
-    void step(Segment s, int i, const B* projected, Layer w, const B* actual, const float* committed,
-              bool keep) {
+    void step(Segment s, int i, const B* projected, Layer w, const B* actual, bool keep) {
         int row = s.first + i, pos = s.position + i;
         auto input = projected + row * gd_width;
         auto past = history.data() + s.slot * 4 * channels;
@@ -72,7 +72,6 @@ struct Reference {
                 for (int m = 0; m < d; ++m) {
                     float x = decay * matrix[base + m] + residual * k[m];
                     if (keep) matrix[base + m] = x;
-                    if (i == 0) compare(committed[base + m], x, 0.0003f, "committed state");
                     out += x * q[m];
                 }
                 y[j] = float(B(out));
@@ -86,15 +85,31 @@ struct Reference {
             }
         }
     }
+    void check_state(int slot, Recurrent cache, int pending) const {
+        for (int h = 0; h < groups; ++h) {
+            int index = slot * groups + h;
+            for (int v = 0; v < d; ++v)
+                for (int k = 0; k < d; ++k) {
+                    size_t offset = (index * d + v) * d + k;
+                    float value = cache.state[offset];
+                    for (int i = 0; i < pending; ++i) {
+                        auto& term = cache.pending[index * DeltaLog::capacity + i];
+                        value = std::fma(term.key[k], term.delta[v], value * term.decay);
+                    }
+                    compare(value, matrix[offset], 0.0003f, "accepted state");
+                }
+        }
+    }
 };
 
 template <int width> void exercise() {
-    constexpr int slots = 3, rows = slots * width;
+    constexpr int slots = 3, padded = slots + 1, rows = padded * width;
     auto state = buffer<float>(slots * groups * d * d);
     auto history = buffer<B>(slots * 4 * channels);
-    auto pending = buffer<Pending>(slots * groups * 2);
+    auto pending = buffer<Pending>(slots * groups * DeltaLog::capacity);
+    auto signals = buffer<DeltaInputs<2>>(padded * groups);
     auto input = buffer<B>(rows * gd_width), out = buffer<B>(rows * values);
-    auto segments = buffer<Segment>(slots);
+    auto segments = buffer<Segment>(padded);
     auto cursors = buffer<Cursor>(slots);
     auto conv = buffer<B>(channels * 4);
     auto gain = buffer<float>(d), bias = buffer<float>(groups), a = buffer<float>(groups);
@@ -117,27 +132,48 @@ template <int width> void exercise() {
     std::fill_n(state.get(), ref.matrix.size(), 0.f);
     std::fill_n(history.get(), ref.history.size(), B(0.f));
     for (int i = 0; i < slots; ++i)
-        cursors[i] = {1, 0, 0, 1, 0};
+        cursors[i] = {1, 0, 0, {}};
     Recurrent cache{state.get(), history.get(), width == 2 ? pending.get() : nullptr};
-    for (int step = 0; step < 7; ++step) {
+    segments[slots] = {-1, slots * width, width, -1, -1};
+    for (int step = 0; step < 17; ++step) {
+        std::fill_n(out.get(), rows * values, B(NAN));
         for (int i = 0; i < rows * gd_width; ++i)
             input[i] = B(random(rng));
         for (int i = 0; i < slots; ++i) {
             int slot = (step + i) % slots;
             segments[i] = {slot, i * width, width, cursors[slot].position, i};
         }
-        decode_delta<width><<<slots * groups, StateRow::decode_threads>>>(
-            input.get(), segments.get(), w, cursors.get(), cache, out.get());
+        if (width == 2 && step % 2) {
+            filter_pairs<<<padded * groups, 3 * d>>>(input.get(), segments.get(), w, history.get(),
+                                                     signals.get());
+            check(cudaGetLastError());
+            advance_pairs<<<dim3(d / state_rows, padded * groups), state_rows * StateRow::lanes>>>(
+                signals.get(), segments.get(), cursors.get(), cache, out.get());
+            check(cudaGetLastError());
+            gate_pairs<<<rows * groups, d>>>(out.get(), input.get(), w.gate_norm, segments.get(),
+                                             cursors.get(), signals.get(), cache);
+        } else {
+            decode_delta<width><<<padded * groups, StateRow::decode_threads>>>(
+                input.get(), segments.get(), w, cursors.get(), cache, out.get());
+        }
         check(cudaGetLastError());
         check(cudaDeviceSynchronize());
+        for (int j = slots * width * values; j < rows * values; ++j)
+            compare(float(out[j]), 0.f, 0.f, "padding");
         for (int i = 0; i < slots; ++i) {
             auto seg = segments[i];
             auto& c = cursors[seg.slot];
-            c.accepted = width == 2 ? 1 + (step + seg.slot) % 2 : 1;
-            c.phase ^= 1;
-            c.position += c.accepted;
+            int accepted = 1;
+            if constexpr (width == 2) {
+                if (seg.slot == 1 || (seg.slot == 2 && step % 2)) ++accepted;
+                c.updates = c.updates.after(accepted);
+                if (c.updates.count < 0 || c.updates.count > DeltaLog::capacity)
+                    throw std::runtime_error("invalid update count");
+            }
+            c.position += accepted;
             for (int j = 0; j < width; ++j)
-                ref.step(seg, j, input.get(), w, out.get(), state.get(), j < c.accepted);
+                ref.step(seg, j, input.get(), w, out.get(), j < accepted);
+            ref.check_state(seg.slot, cache, c.updates.count);
         }
     }
 }
