@@ -9,6 +9,7 @@ import torch
 from PIL import Image
 from qwen25_omni import Model
 from qwen25_omni.projection import expand_rows, expansion_kernel, prepare_projections
+from qwen25_omni.vocoder import prepare_vocoder
 from qwen25_omni.waveform import Waveform
 from scipy.signal import resample_poly
 
@@ -89,6 +90,26 @@ def check_projections(model):
     assert (actual - expected).norm() / expected.norm() < 1e-4
     relative = (velocity() - baseline).norm() / baseline.norm()
     assert relative.item() < 1e-4, relative.item()
+
+
+@torch.inference_mode()
+def check_vocoder(model):
+    """Compare the FP32 path to the checkpoint on a partial final CUDA tile."""
+    net = model.module.token2wav.code2wav_bigvgan_model
+    rng = torch.Generator(device=model.device).manual_seed(42)
+    original = net.resblocks[0].activations[0], net.activation_post
+    inputs = [
+        torch.randn(2, layer.act.alpha.numel(), 514, device=model.device, generator=rng)[..., ::2]
+        for layer in original
+    ]
+    expected = [layer(x) for layer, x in zip(original, inputs)]
+    prepare_vocoder(net)
+    fused = net.resblocks[0].activations[0], net.activation_post
+    for layer, x, ref in zip(fused, inputs, expected):
+        actual = layer(x)
+        assert actual.shape == ref.shape and actual.dtype == ref.dtype
+        relative = (actual - ref).norm() / ref.norm()
+        assert relative.item() < 1e-4, relative.item()
 
 
 def check_budget(session):
@@ -415,6 +436,7 @@ def main():
         continuous(model, red, blue, heard, diffusion)
     if "conditional" in sys.argv[2:]:
         check_projections(model)
+        check_vocoder(model)
         session = model.capture(red, capacity=384, diffusion="conditional")
         check_conditioning(session)
         check_budget(session)

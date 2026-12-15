@@ -142,6 +142,29 @@ with preparation of the next projection's input. The
 dense CPU attention. The [checkpoint test](../tests/omni_gpu.py)
 compares the complete flow on two utterances before and after packing.
 
+**Optional CUDA vocoder activation.** Pass `vocoder_activation="cuda"`
+to `Model` or use `--vocoder-activation cuda` with the same CUDA build.
+This works independently of `dit_projection`. BigVGAN upsamples each
+channel by two, applies SnakeBeta, then filters and downsamples it.
+The [CUDA kernel](../src/models/qwen25_omni/vocoder.cu) does all three
+in shared memory for 256 output samples at a time. It uses the model’s
+two 12-tap filters and FP32 arithmetic. Accumulation order can change
+the samples. The default `torch` keeps the original PyTorch activations.
+
+To combine both optimizations while serving up to 16 requests, use
+the same [batcher](#continuous-batching) as the default model.
+
+```python
+from qwen25_omni import Model
+
+model = Model(dit_projection="split-bf16", vocoder_activation="cuda")
+with model.batcher(16, waveform_batch_budget=384, wider_windows=(144, 192, 240, 288, 336)) as service:
+    prompt = model.prompt("What is the capital of France?")
+    text, audio = [], []
+    reply = service.submit(prompt, text.append, audio.append)
+    stats = reply.result()
+```
+
 **By default a window is interruptible.** Token2Wav runs nine diffusion
 steps per window. Repeatedly launching the same busy graph can hold
 the submitting thread inside the CUDA driver. The renderer awaits
