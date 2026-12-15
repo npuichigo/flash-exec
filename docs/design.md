@@ -126,6 +126,16 @@ It advances the FP32 state in token order, sharing each value row across
 eight lanes in prefill and a warp in decode. The stream orders the two
 kernels. No host wait or extra allocation is needed between them.
 
+The graph cache is bounded. One-off prompt lengths can fill it before
+the next decode batch needs a new graph. With graphs enabled, complete
+Qwen3.5 prompt batches up to 1,024 rows round their total row count up
+in steps of one eighth of the next power of two, capped by the workspace.
+For example, 93 and 96 rows both use a width of 96. Only the dense
+projections see extra rows. Attention skips them, the recurrence uses
+the original segments and sampling keeps the original indices. Chunked
+prompts keep their exact shape. Different matrix sizes can change BF16
+rounding and greedy token choices.
+
 ## What goes into a graph?
 
 **Model definition.** The default [Qwen3 forward](../include/flash/models/qwen3/model.hpp)

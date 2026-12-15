@@ -209,10 +209,15 @@ __global__ void recurrent_delta(const B* projected, const Coeff* factors, const 
     }
 }
 
-__global__ void gate_delta(B* output, const B* input, const float* norm) {
+__global__ void gate_delta(B* output, const B* input, const float* norm, const Row* rows) {
     int row = blockIdx.x / groups, h = blockIdx.x % groups;
     int t = threadIdx.x;
     int k = h * d + t;
+    // The recurrence only writes real segments.
+    if (rows && rows[row].position < 0) {
+        output[row * values + k] = B(0.f);
+        return;
+    }
     float v = output[row * values + k];
     float r = rsqrtf(block_sum<d>(v * v) / d + eps);
     float gate = silu(input[row * gd_width + channels + k]);

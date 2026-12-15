@@ -4,6 +4,7 @@
 #include "attention.cuh"
 #include "delta.cuh"
 #include <algorithm>
+#include <bit>
 
 namespace flash::qwen35 {
 __global__ void invalidate_partial(Meta meta, int n) {
@@ -28,7 +29,7 @@ class Gpu final : public Runner, public Verification {
     Meta meta;
     Recurrent linear[gd_layers];
     Cache kv[full_layers + 1];
-    int stride;
+    int stride, row_capacity;
     B *residual, *delta, *x, *projected, *activation, *gate_up, *logits, *selected, *carry, *features;
     Coeff* factors;
     Row* draft_rows;
@@ -55,7 +56,8 @@ class Gpu final : public Runner, public Verification {
             static_assert(W || blocks >= 4);
             recurrent_delta<W><<<dim3(blocks, batch * groups), delta_threads<W>, 0, stream>>>(
                 prepared, factors, meta.segments, meta.state, *state, activation, projected);
-            gate_delta<<<n * groups, d, 0, stream>>>(activation, projected, w.gate_norm);
+            gate_delta<<<n * groups, d, 0, stream>>>(activation, projected, w.gate_norm,
+                                                     W == 0 ? rows : nullptr);
         } else {
             gpu.gemm(n, full_width, hidden, x, w.projected, projected);
             prepare_attention<<<n*(heads + kvheads), dim, 0, stream>>>(projected, rows, w, *attention);
@@ -145,6 +147,7 @@ class Gpu final : public Runner, public Verification {
     Gpu(const std::string& path, Limits limits, Options opts)
         : options(opts), gpu(opts.graphs), model(gpu.load(path)) {
         const int slots = limits.slots;
+        row_capacity = limits.rows;
         gpu.setup(slots, limits.rows);
         // Up to two outstanding width-two blocks can extend beyond
         // the committed prefix. Only a verifier can write these extra rows.
@@ -208,6 +211,15 @@ class Gpu final : public Runner, public Verification {
             i = end;
         }
         if (count != int(input.select.size())) throw std::logic_error("nonterminal prefill selection");
+        // Share graph shapes between nearby prompt lengths. Only the dense
+        // tensors grow. Segment lengths and selected rows stay exact, so
+        // padding never advances a slot or participates in verification.
+        if (gpu.use_graphs && !extra && batch == count && n <= 1024) {
+            int step = std::max(1, int(std::bit_ceil(unsigned(n))) / 8);
+            int width = std::min(row_capacity, (n + step - 1) / step * step);
+            std::fill(f.rows + n, f.rows + width, Row{-1, -1, 0});
+            n = width;
+        }
         gpu.upload(meta.rows, f.rows, n);
         gpu.upload(meta.segments, f.segments, batch);
         if (count) gpu.upload(meta.select, f.selected, count);
