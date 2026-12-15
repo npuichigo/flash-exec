@@ -76,19 +76,19 @@ __global__ void remember(BF* history, const BF* x, const speech::Route* routes, 
 }
 
 __global__ void patches(const BF* x, const BF* history, BF* out, const speech::Route* routes, int count,
-                        int cols, int width, int dilation) {
+                        int cols, int width) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
     auto route = routes[blockIdx.y];
     x += size_t(blockIdx.y) * (count / width);
     out += size_t(blockIdx.y) * count;
-    history += route.slot * (width - 1) * dilation * cols;
+    history += route.slot * (width - 1) * cols;
     int row = i / cols / width;
-    int t = row - (width - 1 - i / cols % width) * dilation;
+    int t = row - (width - 1 - i / cols % width);
     if (t >= 0)
         out[i] = x[t * cols + i % cols];
     else
-        out[i] = route.begin ? history[(t + (width - 1) * dilation) * cols + i % cols] : bf(0);
+        out[i] = route.begin ? history[(t + (width - 1)) * cols + i % cols] : bf(0);
 }
 
 __global__ void depthwise(const BF* x, const BF* hist, const BF* weight, const BF* bias, BF* out,
@@ -165,20 +165,9 @@ __global__ void save_tail(const BF* projected, BF* hist, const speech::Route* ro
     hist[routes[blockIdx.y].slot * width + i] = projected[size_t(blockIdx.y + 1) * 2 * n - width + i];
 }
 
-__global__ void snake(const BF* in, BF* out, Snake weights, const BF* bias, int count, int cols) {
-    int i = blockIdx.x * 256 + threadIdx.x;
-    if (i >= count) return;
-    int c = i % cols;
-    float a = f32(bf(__expf(f32(weights.alpha[c]))));
-    float b = f32(bf(__expf(f32(weights.beta[c]))));
-    float x = f32(in[i]);
-    if (bias) x = f32(bf(x + f32(bias[c])));
-    float z = f32(bf(__sinf(f32(bf(x * a)))));
-    out[i] = bf(x + f32(bf(f32(bf(1.f / b)) * f32(bf(z * z)))));
-}
-
-__global__ void output_pcm(const BF* x, const BF* bias, float* samples) {
-    int t = blockIdx.x * 128 + threadIdx.x;
-    samples[t] = fminf(1.f, fmaxf(-1.f, f32(bf(f32(x[t]) + f32(bias[0])))));
+__device__ inline BF activate(BF value, BF alpha, BF inverse_beta) {
+    float x = f32(value);
+    float z = f32(bf(__sinf(f32(bf(x * f32(alpha))))));
+    return bf(x + f32(bf(f32(inverse_beta) * f32(bf(z * z)))));
 }
 } // namespace flash::qwen3_tts::native

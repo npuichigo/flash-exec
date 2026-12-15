@@ -1,5 +1,5 @@
 #pragma once
-#include "history.cuh"
+#include "vocoder.cuh"
 
 namespace flash::qwen3_tts::native {
 
@@ -9,6 +9,7 @@ class Codec {
     Storage pool;
     int stride, limit, slots, lanes = 1;
     BF *x, *y, *z, *work, *trig, *keys, *values;
+    VocoderScratch scratch;
     speech::Route* span;
     speech::Route* control;
     std::vector<std::unique_ptr<Graph>> graphs;
@@ -24,16 +25,12 @@ class Codec {
                                                                            rows / lanes, cols, depth);
     }
 
-    void convolution(const Conv& c, const BF* in, BF* output, int rows, int dilation = 1) {
-        if (c.width == 1) {
-            math.linear(in, c.weight, output, rows, c.inputs, c.outputs);
-            return;
-        }
+    void convolution(const Conv& c, const BF* in, BF* output, int rows) {
         BF* cache = past();
         int n = (rows / lanes) * c.inputs * c.width;
         patches<<<dim3((n + 255) / 256, lanes), 256, 0, math.stream>>>(in, cache, work, span, n,
-                                                                       c.inputs, c.width, dilation);
-        carry(cache, in, rows, c.inputs, (c.width - 1) * dilation);
+                                                                       c.inputs, c.width);
+        carry(cache, in, rows, c.inputs, c.width - 1);
         math.linear(work, c.weight, output, rows, c.inputs * c.width, c.outputs);
     }
 
@@ -45,9 +42,9 @@ class Codec {
         int n = rows * cols;
         skip<<<(n + 255) / 256, 256, 0, math.stream>>>(x, output, gain, b, n, cols);
     }
-    void activation(const BF* input, BF* output, Snake a, const BF* b, int rows, int cols) {
+    void activation(Snake a, const BF* bias, int rows, int cols) {
         int n = rows * cols;
-        snake<<<(n + 255) / 256, 256, 0, math.stream>>>(input, output, a, b, n, cols);
+        transition<<<(n + 2047) / 2048, 256, 0, math.stream>>>(x, z, bias, y, a, n, cols);
     }
 
     void transform(int rows) {
@@ -96,11 +93,23 @@ class Codec {
         skip<<<rows * 4, 256, 0, stream>>>(y, z, u.gamma, u.shrink.bias, rows * 1024, 1024);
     }
 
-    int vocode(const VocoderBlock& block, int rows) {
+    template <int C, int D> void residual(const Residual& layer, const BF* previous, int rows) {
+        scratch.convolve<C, D>(math, x, z, previous, y, past(), span, rows / lanes, lanes,
+                               {layer.in, layer.dilated.weight, layer.dilated.bias, layer.out});
+        math.linear(y, layer.point.weight, z, rows, C, C);
+    }
+
+    template <int C> void residuals(const VocoderBlock& block, int rows) {
+        residual<C, 1>(block.layers[0], nullptr, rows);
+        residual<C, 3>(block.layers[1], block.layers[0].point.bias, rows);
+        residual<C, 9>(block.layers[2], block.layers[1].point.bias, rows);
+    }
+
+    int vocode(const VocoderBlock& block, const BF* bias, int rows) {
         auto& conv = block.up;
         int step = conv.width / 2;
         int cols = conv.outputs;
-        activation(x, y, block.input, nullptr, rows, conv.inputs);
+        activation(block.input, bias, rows, conv.inputs);
         math.linear(y, conv.weight, work, rows, conv.inputs, cols * conv.width);
         auto hist = past();
         rows *= step;
@@ -114,14 +123,21 @@ class Codec {
         else
             check(cudaMemcpyAsync(hist, work + 2 * n - width, width * sizeof(BF),
                                   cudaMemcpyDeviceToDevice, math.stream));
-        int dilation = 1;
-        for (auto& layer : block.layers) {
-            activation(x, y, layer.in, nullptr, rows, cols);
-            convolution(layer.dilated, y, z, rows, dilation);
-            activation(z, y, layer.out, layer.dilated.bias, rows, cols);
-            convolution(layer.point, y, z, rows);
-            combine(z, nullptr, layer.point.bias, rows, cols);
-            dilation *= 3;
+        switch (cols) {
+        case 768:
+            residuals<768>(block, rows);
+            break;
+        case 384:
+            residuals<384>(block, rows);
+            break;
+        case 192:
+            residuals<192>(block, rows);
+            break;
+        case 96:
+            residuals<96>(block, rows);
+            break;
+        default:
+            throw std::logic_error("unexpected vocoder channel count");
         }
         return rows;
     }
@@ -145,11 +161,16 @@ class Codec {
         int rows = frames * 4;
         convolution(w.expand, y, x, rows);
         add_bias(x, w.expand.bias, rows, 1536);
-        for (auto& stage : w.blocks)
-            rows = vocode(stage, rows);
-        activation(x, y, w.last, nullptr, rows, 96);
-        convolution(w.waveform, y, z, rows);
-        output_pcm<<<rows / 128, 128, 0, stream>>>(z, w.waveform.bias, pcm);
+        const BF* previous = nullptr;
+        for (auto& stage : w.blocks) {
+            rows = vocode(stage, previous, rows);
+            previous = stage.layers.back().point.bias;
+        }
+        activation(w.last, previous, rows, 96);
+        auto tail = past();
+        waveform_samples<<<dim3((rows / lanes + 7) / 8, lanes), 256, 0, stream>>>(
+            y, tail, w.waveform.weight, w.waveform.bias, span, pcm, rows / lanes);
+        carry(tail, y, rows, 96, 6);
         check(cudaMemcpyAsync(host, pcm, rows * sizeof(float), cudaMemcpyDeviceToHost, stream));
         if (cursor != history.size()) throw std::logic_error("invalid convolution state");
     }
@@ -161,12 +182,12 @@ class Codec {
     Graph small, large;
     Codec(const CodecWeights& weights, const int* ids, int limit, int width, int batch = 0)
         : w(weights), codes(ids), stride(width + 72), limit(limit), slots(std::max(1, batch)),
-          math(pool) {
+          scratch(pool, size_t(3) * 1920 * 96 * width * slots), math(pool) {
         size_t size = size_t(1920) * 96 * width * slots;
         x = pool.alloc<BF>(size);
         y = pool.alloc<BF>(size);
         z = pool.alloc<BF>(size);
-        work = pool.alloc<BF>(7 * size);
+        work = scratch.work;
         int length = limit + width;
         trig = pool.alloc<BF>(length * 64);
         keys = pool.alloc<BF>(8 * stride * 1024 * slots);

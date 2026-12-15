@@ -40,7 +40,7 @@ runtime, model package, SoX executable or weight conversion step is
 required. With a local snapshot you can omit the download.
 
 Set `-DFLASH_EXEC_TEST_TTS_CUDA=/path/to/snapshot` at configure time
-to enable `ctest --test-dir build/tts-cuda -R tts-native --output-on-failure`.
+to enable `ctest --test-dir build/tts-cuda -R 'tts-native|codec-phases' --output-on-failure`.
 The test streams multiple requests, interrupts the client and
 compares chunk sizes across a long utterance in a process without PyTorch.
 
@@ -279,6 +279,24 @@ There is no Python token loop.
    overlapping tails of transposed convolutions. The first frame starts
    fresh. Both backends fill unused graph positions from the last available
    code. Only the new PCM samples reach the callback.
+
+The [native vocoder](../src/models/qwen3_tts/native/vocoder.cuh) groups
+samples by their position modulo the dilation. Within each group a
+seven-tap filter reads seven adjacent rows. Windows starting at offsets
+0, 7, 14 and so on are disjoint. One batched cuBLAS call handles all
+seven starting offsets using the same input buffer and weights.
+Each slot keeps the six previous rows per group, even when a one-frame
+chunk is shorter than the filter history. The final mono projection
+reads the current signal and its own six-sample history directly.
+
+On H100, Compute Sanitizer `initcheck` reported reads in the consumer of
+the batched BF16 projection when the workspace was freshly allocated.
+The [codec test](../tests/codec_phases.cu) checks every output and
+history value against a CPU reference. It passed with a fresh allocation
+and with the workspace filled with NaNs before each replay. The latter
+check catches stale values but changes what the sanitizer tracks.
+The [cuBLAS diagnostic](https://github.com/npuichigo/flash-exec/blob/main/results/async-20261214/diagnostics/README.md)
+remains open.
 
 The [native Talker](../src/models/qwen3_tts/native/talker.cuh) uses cuBLAS
 for the prompt and specialized matrix-vector kernels for generation.

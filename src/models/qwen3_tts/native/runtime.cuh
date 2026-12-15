@@ -117,6 +117,14 @@ class Math {
         constexpr size_t bytes = 8 * 1024 * 1024;
         check(cublasSetWorkspace(b, storage.alloc<char>(bytes), bytes));
     }
+    // Device table contains batches of weight, input and output pointers.
+    void batched_linear(void* const* matrices, int m, int k, int n, int batch) const {
+        const float alpha = 1, beta = 0;
+        check(cublasGemmBatchedEx(handle.get(), CUBLAS_OP_T, CUBLAS_OP_N, n, m, k, &alpha, matrices,
+                                  CUDA_R_16BF, k, matrices + batch, CUDA_R_16BF, k, &beta,
+                                  matrices + 2 * batch, CUDA_R_16BF, n, batch, CUBLAS_COMPUTE_32F,
+                                  CUBLAS_GEMM_DEFAULT));
+    }
     // Row-major [m,k] times the transpose of [n,k].
     void linear(const BF* x, const BF* w, BF* y, int m, int k, int n) const {
         const float alpha = 1, beta = 0;
