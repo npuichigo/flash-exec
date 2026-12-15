@@ -303,6 +303,8 @@ before the [driver](src/models/qwen25_omni/cuda.cpp) calls
 `cuGraphLaunch(graph, stream)`. Try `replay_streams=1` to interleave
 the same branches on one stream, or keep the default of three to
 allow GPU overlap.
+The [single-request placement experiment](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/placement.md)
+measures both choices independently on TTS and Omni.
 
 For [continuous batching](docs/omni.md#continuous-batching), each
 arrival starts its own sender graph. A single worker reads
