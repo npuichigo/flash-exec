@@ -52,12 +52,13 @@ struct Pages {
 // single slot. The KV prefix may have been prepared in an earlier frame.
 struct PrefillPlan {
     static constexpr int tile = 128;
+    static constexpr int first_mixed = 65;
 
-    // Mixed prefill on Hopper. Ten possible widths per runner, including
-    // the final bucket if the configured row limit cuts it short.
-    static constexpr std::optional<int> mixed_bucket(int rows, int limit) {
-        if (rows <= 64 || rows > 512 || rows > limit) return std::nullopt;
-        int step = rows <= 256 ? 32 : 64;
+    // Ten widths on demand, or sixteen at startup. The final bucket can
+    // be shorter than the nominal width when the row limit cuts it off.
+    static constexpr std::optional<int> mixed_bucket(int rows, int limit, bool prepared = false) {
+        if (rows < first_mixed || rows > (prepared ? 1024 : 512) || rows > limit) return std::nullopt;
+        int step = rows <= 256 ? 32 : (rows <= 768 ? 64 : 128);
         return std::min(limit, (rows + step - 1) / step * step);
     }
 

@@ -40,17 +40,22 @@ int main() {
     // key above still uses the number of real predictions.
     using flash::PrefillPlan;
     static_assert(!PrefillPlan::mixed_bucket(96, 95));
-    for (int limit : {64, 65, 181, 512, 8192}) {
-        std::set<int> widths;
-        for (int n = 1; n <= limit; ++n) {
-            auto width = PrefillPlan::mixed_bucket(n, limit);
-            assert(width.has_value() == (n > 64 && n <= 512));
-            if (!width) continue;
-            assert(n <= *width && *width <= limit);
-            assert(PrefillPlan::mixed_bucket(*width, limit) == width);
-            widths.insert(*width);
+    static_assert(PrefillPlan::mixed_bucket(513, 8192, true) == 576);
+    static_assert(PrefillPlan::mixed_bucket(769, 8192, true) == 896);
+    for (bool prepared : {false, true}) {
+        int last = prepared ? 1024 : 512;
+        for (int limit : {64, 65, 181, 512, 513, 769, 1009, 1024, 8192}) {
+            std::set<int> widths;
+            for (int n = 1; n <= limit; ++n) {
+                auto width = PrefillPlan::mixed_bucket(n, limit, prepared);
+                assert(width.has_value() == (n > 64 && n <= last));
+                if (!width) continue;
+                assert(n <= *width && *width <= limit);
+                assert(PrefillPlan::mixed_bucket(*width, limit, prepared) == width);
+                widths.insert(*width);
+            }
+            if (limit >= last) assert(widths.size() == (prepared ? 16 : 10));
         }
-        assert(widths.size() <= 10);
     }
 
     auto arena = flash::qwen::scratch(t, shape, {8, 2048, 512});

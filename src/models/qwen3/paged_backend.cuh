@@ -15,8 +15,11 @@ struct PagedBackend {
     int* scratch{};
     int splits = 0;
     bool buckets = true;
+    bool prepared = false;
     bool pack = true;
     bool separate = true, mixed = false;
+    static constexpr int min_decode = 8;
+    bool split_mixed() const { return separate && pages.width <= 8; }
     int sharing = 4;
     int mma = 0;
     int fa3_min = 0;
@@ -46,8 +49,9 @@ struct PagedBackend {
         : res(r), s(shape), l(limits),
           pages(l.slots, l.context, capacity ? capacity * Pages::size : budget(s, options.kv_tokens)),
           plan(sms(), s.heads, l.slots, l.rows, pages.width), fa3(options.attention == Attention::fa3),
-          buckets(options.buckets), pack(options.pack), separate(options.separate),
-          sharing(options.sharing), mma(options.mma), fa3_min(options.fa3_min) {
+          buckets(options.buckets), prepared(options.prepare_mixed), pack(options.pack),
+          separate(options.separate), sharing(options.sharing), mma(options.mma),
+          fa3_min(options.fa3_min) {
         while ((s.heads / s.kv_heads) % sharing)
             sharing /= 2;
 #ifdef FLASH_XQA
@@ -152,10 +156,10 @@ struct PagedBackend {
             // A single-query slot would occupy a whole 128-row prefill
             // tile. Route the leading decode rows to the page reducer.
             int first = 0;
-            if (separate && pages.width <= 8)
+            if (split_mixed())
                 while (first < n && b.rows[first].token == Row::previous)
                     ++first;
-            if (first < 8) first = 0;
+            if (first < min_decode) first = 0;
             mixed = first != 0;
             f.schedule[words()] = first;
             if (fa3)
@@ -167,7 +171,7 @@ struct PagedBackend {
             // Attention sees the true spans above. Only the dense projections
             // and row-wise kernels need a stable width for graph replay.
             if (capture && buckets && mixed && !fa3)
-                if (auto width = PrefillPlan::mixed_bucket(n, l.rows))
+                if (auto width = PrefillPlan::mixed_bucket(n, l.rows, prepared))
                     return {*width, int(b.select.size()), true};
             return {n, int(b.select.size())};
         }

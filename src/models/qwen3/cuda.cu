@@ -617,6 +617,9 @@ struct Gpu final : Runner {
             f.selection = res.allocate<int>(selection_words, true);
             f.output = res.allocate<int>(l.slots, true);
         }
+#ifdef FLASH_HOPPER
+        if (paged && paged->prepared) prepare_mixed();
+#endif
     }
     const B* weights() const { return w; }
     void embed(const B* table, int n) {
@@ -720,15 +723,67 @@ struct Gpu final : Runner {
         res.launch<argmax<true>>(n, 256, logits, parts, result, s.vocab, rows, select, feedback);
     }
 
-    // Keep up to 16 exact prefill shapes. Decode and mixed buckets have
-    // their own finite sets of keys, even after a run of unusual prompts.
-    template <class Body>
-    void replay(int region, std::pair<int, int> key, Body&& body, bool exact_prefill = false) {
+    auto graph_id(int region, std::pair<int, int> key) const {
         bool full = false;
 #ifdef FLASH_COMPOSE
         full = res.prefill && res.stream == res.prefill;
 #endif
-        auto id = std::make_tuple(region, key.first, key.second, full);
+#ifdef FLASH_HOPPER
+        if (region == 0 && paged && paged->mixed) key.second = -1;
+#endif
+        return std::make_tuple(region, key.first, key.second, full);
+    }
+
+    template <class Body> void instantiate(Resources::Graph& g, Body&& body) {
+        cudaGraph_t graph{};
+        check(cudaStreamBeginCapture(res.stream, cudaStreamCaptureModeThreadLocal));
+        try {
+            body();
+            check(cudaGetLastError());
+        } catch (...) {
+            cudaStreamEndCapture(res.stream, &graph);
+            if (graph) cudaGraphDestroy(graph);
+            throw;
+        }
+        check(cudaStreamEndCapture(res.stream, &graph));
+        auto status = cudaGraphInstantiate(&g.exec, graph, 0);
+        cudaGraphDestroy(graph);
+        check(status);
+    }
+
+#ifdef FLASH_HOPPER
+    void prepare_mixed() {
+        // A mixed step needs a leading decode group and at least one
+        // prompt. Its actual spans live in the device work list.
+        constexpr int prefix = PagedBackend::min_decode;
+        if (!paged->split_mixed() || l.slots <= prefix || paged->pages.capacity <= prefix ||
+            l.context < 2)
+            return;
+        int prompts =
+            std::min((l.slots - prefix) * l.context, (paged->pages.capacity - prefix) * Pages::size);
+        int limit = std::min(l.rows, prefix + prompts);
+        if (limit < PrefillPlan::first_mixed) return;
+        paged->mixed = true;
+        for (int first = PrefillPlan::first_mixed; first <= limit;) {
+            auto width = PrefillPlan::mixed_bucket(first, l.rows, true);
+            if (!width) break;
+            // Capture only the backbone. Leave upload to the first launch.
+            // The page table and work list have no requests yet.
+            dispatch(path, *this, s, *width, 0, [&](int region, const char*, auto&& body) {
+                auto id = graph_id(region, plan.regions[region].key(*width, 0));
+                instantiate(res.graphs[id], body);
+            });
+            first = *width + 1;
+        }
+        paged->mixed = false;
+    }
+#endif
+
+    // Keep up to 16 exact prefill shapes. Decode and mixed buckets have
+    // their own finite sets of keys, even after a run of unusual prompts.
+    template <class Body>
+    void replay(int region, std::pair<int, int> key, Body&& body, bool exact_prefill = false) {
+        auto id = graph_id(region, key);
         auto it = res.graphs.find(id);
         if (it == res.graphs.end()) {
             if (exact_prefill && prefill_keys == 16) {
@@ -739,26 +794,13 @@ struct Gpu final : Runner {
             it = res.graphs.try_emplace(id).first;
         }
         auto& g = it->second;
-        if (!g.warm) {
-            body();
-            g.warm = true;
-            return;
-        }
         if (!g.exec) {
-            cudaGraph_t graph{};
-            check(cudaStreamBeginCapture(res.stream, cudaStreamCaptureModeThreadLocal));
-            try {
+            if (!g.warm) {
                 body();
-                check(cudaGetLastError());
-            } catch (...) {
-                cudaStreamEndCapture(res.stream, &graph);
-                if (graph) cudaGraphDestroy(graph);
-                throw;
+                g.warm = true;
+                return;
             }
-            check(cudaStreamEndCapture(res.stream, &graph));
-            auto status = cudaGraphInstantiate(&g.exec, graph, 0);
-            cudaGraphDestroy(graph);
-            check(status);
+            instantiate(g, body);
         }
         check(cudaGraphLaunch(g.exec, res.stream));
         ++g.replays;
@@ -800,14 +842,13 @@ struct Gpu final : Runner {
         f.count = count;
         std::copy(b.rows.begin(), b.rows.end(), f.rows);
         int split_key = 0;
-        bool mixed = false, mixed_bucket = false;
+        bool mixed_bucket = false;
         bool full_decode = n == count && n <= 32;
 #ifdef FLASH_HOPPER
         if (paged) {
             auto staged = paged->stage(f, b, capture);
             full_decode = n == count && (paged->buckets || n <= 32);
             split_key = paged->splits;
-            mixed = paged->mixed;
             mixed_bucket = staged.mixed_bucket;
             // Decode pads both axes. Mixed prefill pads only the backbone.
             // Its row count can exceed the capacity of the selection buffer.
@@ -848,7 +889,6 @@ struct Gpu final : Runner {
             dispatch(path, *this, s, n, count, [&](int region, const char*, auto&& body) {
                 if (capture && !split_key && (region == 0 || count <= 32)) {
                     auto key = plan.regions[region].key(n, count);
-                    if (region == 0 && mixed) key.second = -1;
                     replay(region, key, body, region == 0 && !mixed_bucket);
                 } else
                     body();

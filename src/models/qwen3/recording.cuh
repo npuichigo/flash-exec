@@ -23,6 +23,7 @@ std::unique_ptr<Recording> record(CUstream stream, const Weights& weights, Limit
     auto options = Options::from_environment();
     options.path = Path::sender;
     options.graphs = false; // capture the whole sequence, not nested frame replays
+    options.prepare_mixed = false;
     options.validate(limits);
     int batch = limits.slots;
     if (!stream || !ids || length < 1 || outputs < 2 || length > limits.rows / batch ||

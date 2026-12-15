@@ -226,6 +226,16 @@ override just one setting, start with `qwen::Options::from_environment()`
 and modify the returned value before loading. Each GPU engine allocates
 its own copy of the model and its own KV cache.
 
+On Hopper, `.prepare_mixed = true` captures and instantiates mixed prefill
+graphs during construction. CUDA uploads each graph on first use.
+Use FlashInfer with bucketed graphs and
+separate decode rows, a single compute stream and GEMM tuning off
+(the defaults). No graphs are prepared if the limits exclude mixed
+batches, for example with eight slots or fewer. Preparation covers
+the shared backbone only. Decode, sampling and exact prompt graphs
+still warm up on demand. [The replay test](../tests/prepared.cmake)
+checks the first real batch at each selected width.
+
 For Hopper, `.kv_tokens = 131072` caps the paged cache at 512 pages of
 256 tokens each. Leave the field empty for an automatic budget or set it
 to zero for the full slot table. A positive budget must hold at least one

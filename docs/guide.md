@@ -246,6 +246,15 @@ Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
   Smaller values leave less time for host work before the GPU needs
   the next batch, especially when the worker sleeps between polls.
   Zero restores immediate planning. Depth one has no overlap.
+* Set `FLASH_PREPARE_MIXED=1` or pass `Options{.prepare_mixed = true}`
+  to move graph construction for common mixed batches to engine startup.
+  This trades startup time and device memory for reuse from the first
+  matching batch. The Hopper runner builds up to 16 backbone graphs for
+  65–1024 rows without running a dummy request. By default it builds up
+  to 10 widths through 512 rows on demand. Both modes require at least
+  eight leading decode rows followed by prompt work and a context limit
+  of at most 2048 tokens. See the [configuration limits](../cmake/README.md)
+  and the [first-use benchmark](../benchmarks/mixed.md).
 * The [progress study](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/progress)
   compares CPU time and token latency at 0 and 50 microseconds. GPU
   completion is observed on the next poll. New submissions, pending
