@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc"
+     viewBox="0 0 1104 632" width="1104" height="632">
+<title id="title">Qwen streaming throughput on one H100</title>
+<desc id="desc">Bars show output tokens per second on a shared scale starting at zero. The last column counts correct GSM8K answers per second.</desc>
+<rect width="1104" height="632" rx="18" fill="#0a1926"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif" font-weight="600" style="font-variant-numeric:tabular-nums">
+<text x="32" y="48" font-size="31" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen streaming throughput</text>
+<text x="1072" y="46" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">GSM8K  ·  64 clients  ·  1 H100  ·  BF16</text>
+<text x="32" y="91" font-size="19" fill="#b9cdd9" text-anchor="start" font-weight="600">Model</text>
+<text x="197" y="91" font-size="19" fill="#b9cdd9" text-anchor="start" font-weight="600">Engine</text>
+<text x="345" y="91" font-size="19" fill="#b9cdd9" text-anchor="start" font-weight="600">Output tokens per second</text>
+<text x="1072" y="91" font-size="19" fill="#b9cdd9" text-anchor="end" font-weight="600">Correct answers/s</text>
+<path d="M32 110H1072" stroke="#334d60"/>
+<text x="32" y="168" font-size="24" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3</text>
+<text x="32" y="197" font-size="21" fill="#b9cdd9" text-anchor="start" font-weight="600">0.6B</text>
+<text x="197" y="146" font-size="21" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="345" y="130" width="444.40" height="17" rx="3" fill="#69ffd0"/>
+<text x="910" y="146" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">30,715</text>
+<text x="1072" y="146" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">129.65</text>
+<text x="197" y="182" font-size="21" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="345" y="166" width="310.99" height="17" rx="3" fill="#92bbff"/>
+<text x="910" y="182" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">21,494</text>
+<text x="1072" y="182" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">90.84</text>
+<text x="197" y="218" font-size="21" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="345" y="202" width="279.91" height="17" rx="3" fill="#ffbd80"/>
+<text x="910" y="218" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">19,346</text>
+<text x="1072" y="218" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">81.50</text>
+<path d="M32 239H1072" stroke="#334d60"/>
+<text x="32" y="297" font-size="24" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3</text>
+<text x="32" y="326" font-size="21" fill="#b9cdd9" text-anchor="start" font-weight="600">1.7B</text>
+<text x="197" y="275" font-size="21" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="345" y="259" width="302.73" height="17" rx="3" fill="#69ffd0"/>
+<text x="910" y="275" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">20,923</text>
+<text x="1072" y="275" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">96.37</text>
+<text x="197" y="311" font-size="21" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="345" y="295" width="263.77" height="17" rx="3" fill="#92bbff"/>
+<text x="910" y="311" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">18,230</text>
+<text x="1072" y="311" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">81.24</text>
+<text x="197" y="347" font-size="21" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="345" y="331" width="246.38" height="17" rx="3" fill="#ffbd80"/>
+<text x="910" y="347" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">17,029</text>
+<text x="1072" y="347" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">78.75</text>
+<path d="M32 368H1072" stroke="#334d60"/>
+<text x="32" y="426" font-size="24" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3</text>
+<text x="32" y="455" font-size="21" fill="#b9cdd9" text-anchor="start" font-weight="600">4B</text>
+<text x="197" y="404" font-size="21" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="345" y="388" width="166.58" height="17" rx="3" fill="#69ffd0"/>
+<text x="910" y="404" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">11,513</text>
+<text x="1072" y="404" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">69.31</text>
+<text x="197" y="440" font-size="21" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="345" y="424" width="153.59" height="17" rx="3" fill="#92bbff"/>
+<text x="910" y="440" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">10,615</text>
+<text x="1072" y="440" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">63.70</text>
+<text x="197" y="476" font-size="21" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="345" y="460" width="147.50" height="17" rx="3" fill="#ffbd80"/>
+<text x="910" y="476" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">10,194</text>
+<text x="1072" y="476" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">61.14</text>
+<path d="M32 497H1072" stroke="#334d60"/>
+<text x="32" y="555" font-size="24" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3.5</text>
+<text x="32" y="584" font-size="21" fill="#b9cdd9" text-anchor="start" font-weight="600">0.8B · MTP</text>
+<text x="197" y="533" font-size="21" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="345" y="517" width="271.88" height="17" rx="3" fill="#69ffd0"/>
+<text x="910" y="533" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">18,791</text>
+<text x="1072" y="533" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">47.99</text>
+<text x="197" y="569" font-size="21" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="345" y="553" width="187.92" height="17" rx="3" fill="#92bbff"/>
+<text x="910" y="569" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">12,988</text>
+<text x="1072" y="569" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">32.96</text>
+<text x="197" y="605" font-size="21" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="345" y="589" width="166.47" height="17" rx="3" fill="#ffbd80"/>
+<text x="910" y="605" font-size="22" fill="#f4fbff" text-anchor="end" font-weight="800">11,505</text>
+<text x="1072" y="605" font-size="21" fill="#b9cdd9" text-anchor="end" font-weight="600">29.59</text>
+</g>
+</svg>

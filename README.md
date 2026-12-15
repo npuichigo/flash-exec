@@ -13,7 +13,7 @@ sender. That means you can start a follow-up request on the first token,
 after a full reply, or once several replies arrive. Change the sender
 expression and the same batch planner handles all three schedules.
 
-[Try it on CPU](#run-the-example) · [Run Qwen on an H100](docs/guide.md#generate-tokens-on-an-h100) · [Inside the engine](#inside-the-engine) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
+[Try it on CPU](#run-the-example) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
 
 ## Start on the first token
 
@@ -255,6 +255,34 @@ batch planner, streaming API and cancellation logic.
   single draft token per step.
 
 [GPU setup](docs/guide.md#generate-tokens-on-an-h100) · [Embed in C++](docs/guide.md#c-embedding) · [Python streaming](docs/guide.md#python-streaming) · [Install or build offline](cmake/README.md) · [Measurements](https://github.com/npuichigo/flash-exec/tree/main/results)
+
+## H100 results
+
+With 64 local clients streaming Qwen3-0.6B, Flash Exec delivered
+**30,715 output tokens/s**, compared with **21,494** for vLLM and
+**19,346** for SGLang. The gap narrowed on Qwen3-4B, where both
+other engines delivered the first token sooner at p95.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/qwen-small.svg">
+  <img src="docs/qwen.svg" alt="Output tokens/s for Flash Exec, vLLM and SGLang, respectively. Qwen3-0.6B 30,715, 21,494, 19,346. Qwen3-1.7B 20,923, 18,230, 17,029. Qwen3-4B 11,513, 10,615, 10,194. Qwen3.5-0.8B 18,791, 12,988, 11,505.">
+</picture>
+
+Each pass served all 1,319 GSM8K questions on one H100 with greedy
+BF16 decoding. Timing includes prefill and token delivery. It excludes
+HTTP, tokenization and grading. **Correct/s** counts strictly correct
+answers per second. The comparison covers the whole engine, including
+kernels, batching and scheduling. It cannot isolate the effect of stdexec.
+
+* [Qwen3](https://github.com/npuichigo/flash-exec/tree/main/results/overhead-20261214#after-tuning-all-three-engines)
+  pools 24 passes per model and engine with tuned graph settings.
+* [Qwen3.5](https://github.com/npuichigo/flash-exec/tree/main/results/serving-20261214#choosing-the-draft-length-at-each-load)
+  uses a separate sweep of multi-token prediction (MTP), with three
+  passes per setting. The highest correct/s for each engine came from
+  one draft token for Flash Exec, four for vLLM 0.34.0 and five for
+  SGLang 1.0.0. Both baselines had higher peak scores per pass.
+
+[Check the figure](https://github.com/npuichigo/flash-exec/tree/main/results#recheck-a-claim) · [Compare scheduling policies](https://github.com/npuichigo/flash-exec/tree/main/results/host-20261215#what-did-scheduling-change)
 
 **Open diagnostic.** Compute Sanitizer reports an `initcheck` warning
 after BF16 cuBLAS calls on H100. A [standalone reproducer](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/diagnostics)
