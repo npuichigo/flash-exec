@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash Exec · A spoken reply</title>
+<style>
+:root {color-scheme:dark; --bg:#091721;--surface:#102634;--line:#2c4454;--soft:#abc4d3;--ink:#f1f8fc;
+  --text:#83c5ff;--talk:#62f1c5;--wave:#c2a8ff;--audio:#ffd184}
+* {box-sizing:border-box}
+body {margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main {max-width:1020px;padding:28px 24px;margin:auto}
+header, .choices, .header, .controls, .key {display:flex;gap:12px;align-items:center}
+header,.header {justify-content:space-between;flex-wrap:wrap}
+header {color:var(--talk);font-size:13px;letter-spacing:.12em;font-weight:750}
+small, .note, #device {color:var(--soft);font-size:14px;letter-spacing:0;font-weight:450}
+h1 {font-size:clamp(25px,4vw,40px);letter-spacing:-.035em;line-height:1.2;margin:20px 0 12px}
+p {margin:8px 0 15px}
+button,select {font:inherit;cursor:pointer;border:1px solid var(--line);color:var(--ink);
+  background:var(--surface);padding:9px 14px;border-radius:10px}
+button:hover,select:hover {border-color:var(--soft)}
+:focus-visible {outline:3px solid var(--audio);outline-offset:3px}
+#chip {display:inline-block;width:18px;height:18px;vertical-align:-2px;border-radius:5px;margin-right:10px}
+.choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0 12px}
+.policy {text-align:left;padding:14px 18px}
+.policy[aria-pressed=true] {border-color:var(--talk);background:#123538;box-shadow:inset 0 0 0 1px var(--talk)}
+.policy b {display:block;font-size:23px;color:var(--audio);margin-top:4px}
+.panel {background:var(--surface);border-radius:14px;padding:20px 24px;border:1px solid var(--line)}
+.key {flex-wrap:wrap;justify-content:space-between;margin-bottom:18px}
+.key b {font-weight:600}
+#answer {min-height:3.2em;color:var(--text);font-size:17px;margin-bottom:0}
+#lanes {display:grid;grid-template-columns:100px minmax(0,1fr);align-items:center;gap:12px 0}
+#lanes span {font-size:14px;font-weight:600}
+.track {position:relative;height:22px;border-radius:4px;background:#091925}
+.bar {position:absolute;height:100%;border-radius:4px;opacity:.9}
+.segment {border-right:2px solid #091925}
+.cursor {position:absolute;top:-6px;bottom:-6px;border-left:2px solid white;pointer-events:none}
+.ticks {display:flex;justify-content:space-between;color:var(--soft);font-size:12px}
+.controls {margin:14px 0 6px}
+#play {font-weight:700;color:var(--bg);background:var(--talk);min-width:100px}
+#seek {min-width:1px;flex:1;accent-color:var(--talk)}
+#position {text-align:right;min-width:69px}
+#status {margin-bottom:2px}
+pre {font:14px/1.52 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
+  background:#07121c;color:#cfe2ef;padding:16px 18px;border-radius:10px;margin:14px 0}
+#detail {color:var(--talk);font-weight:550}
+@media(max-width:630px) {
+  main {padding:16px 12px}.panel {padding:15px 12px}.choices {gap:6px}.policy {padding:10px 8px;font-size:14px}
+  .policy b {font-size:clamp(15px,4.4vw,20px)} .policy small {font-size:12px}
+  #lanes {grid-template-columns:79px minmax(0,1fr)}#lanes span {font-size:12px}
+  pre {font-size:11.5px;white-space:pre;overflow-x:auto;padding:12px} #answer {font-size:15px} .key {gap:4px 12px;font-size:14px}
+  .controls {gap:6px}#play {min-width:72px}#device {font-size:12px}
+}
+</style>
+<main>
+  <header>FLASH EXEC &nbsp; / &nbsp; QWEN2.5-OMNI-3B <span id="device"></span></header>
+  <div class="header">
+    <h1>When can speech start?</h1>
+    <select id="prompt" aria-label="Prompt"></select>
+  </div>
+  <p><span id="chip"></span><span id="question"></span></p>
+  <div id="options" class="choices" role="group" aria-label="Schedule"></div>
+  <div class="panel">
+    <div class="key" id="stats"></div>
+    <div id="lanes"></div>
+    <div class="controls">
+      <button id="play" type="button">Play</button>
+      <input id="seek" type="range" min="0" value="0" step="1" aria-label="Replay time">
+      <output id="position" for="seek"></output>
+    </div>
+    <p class="note" id="status"></p>
+    <p id="answer"></p>
+  </div>
+  <p id="detail"></p>
+  <pre id="code"></pre>
+  <p class="note" id="scope"></p>
+</main>
+<script>
+"use strict";
+const data = /*REPLAYS*/;
+const $ = id => document.getElementById(id);
+const ms = t => Math.round(t).toLocaleString('en-US') + ' ms';
+const sec = t => (t/1000).toFixed(2) + ' s';
+const modes = {
+  serial: ['Serial','Each consumer waits for its producer to finish.',
+    'return until_finished(features_, think())\n    | ex::let_value([this] { return until_finished(codes_, talk()); })\n    | ex::let_value([this] { return render(); });'],
+  'text-first': ['Text-first','Finish the text first. Render audio as speech codes arrive.',
+    'return until_finished(features_, think())\n    | ex::let_value([this] {\n          return ex::when_all(until_finished(codes_, talk()), render());\n      });'],
+  overlap: ['Overlap','The Talker starts on the first reply hidden state. Token2Wav starts on a window of speech codes.',
+    'return ex::when_all(\n    until_finished(features_, think()),\n    until_finished(codes_, talk()),\n    render());']
+};
+const prompts = {
+  blue: ['Blue image + speech','#0000ff'],
+  red: ['Red image + speech','#ff0000'],
+  paris: ['Text question',null]
+};
+function element(tag, parent, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  parent.append(node);
+  return node;
+}
+for (const [id,[name]] of Object.entries(prompts)) {
+  if (data.runs[id]) element('option',$('prompt'),name).value = id;
+}
+$('device').textContent = data.gpu + '  ·  ' + data.settings.first_window + ' / ' +
+  data.settings.window + ' codes';
+let selected = 'overlap', row, spans, length, frame, origin, epoch = 0, context, clock;
+let sources = [];
+const buffers = new Map();
+function chunks(run) {
+  // Align the first callback with the native first-audio event and
+  // retain the observed spacing of all subsequent deliveries.
+  const first = run.deliveries[0][0];
+  let end = 0, offset = 0;
+  return run.deliveries.map(([arrival, samples]) => {
+    const start = Math.max(end, run.timing.first_audio + arrival - first);
+    end = start + samples / 24;
+    const part = [start, end, offset];
+    offset += samples / 24;
+    return part;
+  });
+}
+function track(name, color, parts) {
+  element('span',$('lanes'),name).style.color = color;
+  const lane = element('div',$('lanes'),'','track');
+  for (const [a,b] of parts) {
+    const bar = element('div',lane,'',parts.length>1?'bar segment':'bar');
+    bar.style.left = (100*a/length)+'%';
+    bar.style.width = (100*(b-a)/length)+'%';
+    bar.style.background = color;
+    bar.title = name + '  ' + ms(a) + ' – ' + ms(b);
+  }
+  element('div',lane,'','cursor');
+}
+function show(t) {
+  const d = row.timing;
+  $('seek').value = t;
+  $('position').textContent = sec(t);
+  document.querySelectorAll('.cursor').forEach(node => node.style.left=(100*t/length)+'%');
+  $('answer').textContent = t >= d.text_done ? row.text :
+      (t < d.first_text ? 'Waiting for the first token…' : 'Text is streaming…');
+  const part = spans.findIndex(([a,b]) => t>=a && t<b);
+  const state = part >= 0 ? 'Audio chunk ' + (part+1) + ' of ' + spans.length :
+    t < d.first_audio ? 'First audio in ' + ms(d.first_audio-t) :
+    t < spans.at(-1)[1] ? 'Waiting for the next chunk' : 'Playback complete';
+  $('status').textContent = state + (row.clip ? '  ·  Synthetic voice' : '  ·  Timing only');
+}
+function pause() {
+  ++epoch;
+  cancelAnimationFrame(frame);
+  sources.forEach(source => source.stop());
+  sources = [];
+  $('play').textContent = 'Play';
+}
+function refresh() {
+  pause();
+  const key = $('prompt').value, series = data.runs[key];
+  row = series[selected];
+  const d = row.timing;
+  spans = chunks(row);
+  length = Math.ceil(Math.max(...Object.values(series).map(r => chunks(r).at(-1)[1]))/500)*500;
+  $('seek').max=length;
+  $('chip').style.display = key==='paris' ? 'none' : 'inline-block';
+  $('chip').style.background = prompts[key][1] || '';
+  $('question').textContent = key === 'paris' ? 'What is the capital of France? Answer in one complete sentence.' :
+      'Spoken question about the image color';
+  $('options').replaceChildren();
+  for (const [mode,[label]] of Object.entries(modes)) {
+    const node = element('button',$('options'),label,'policy');
+    node.setAttribute('aria-pressed', String(mode===selected));
+    element('b',node,ms(series[mode].timing.first_audio));
+    element('small',node,'First audio');
+    node.onclick=()=>{ selected=mode; refresh(); $('options').querySelector('[aria-pressed=true]').focus(); };
+  }
+  $('stats').replaceChildren();
+  for (const title of ['Text done '+ms(d.text_done), 'Last audio '+ms(d.done),
+        row.lead < 0 ? 'Playback gap '+ms(-row.lead) : 'Min. audio lead '+ms(row.lead)]) {
+    element('b',$('stats'),title);
+  }
+  $('lanes').replaceChildren();
+  track('Thinker','var(--text)',[[0,d.text_done]]);
+  track('Talker','var(--talk)',[[d.talk_start,d.codes_done]]);
+  track('Token2Wav','var(--wave)',[[d.render_start,d.done]]);
+  track('Playback','var(--audio)',spans);
+  element('span',$('lanes'));
+  const ticks = element('div',$('lanes'),'','ticks');
+  for (let i=0;i<=4;i++) element('div',ticks,(length*i/4000).toFixed(1)+' s');
+  $('detail').textContent = modes[selected][1];
+  $('code').textContent = modes[selected][2];
+  $('scope').textContent = 'First measured round, after preparation and capture. Stage spans include waits. '+
+      'Playback starts as soon as the first chunk arrives. The text appears in full at the end of decoding. '+
+      (row.clip ? 'This file includes the locally generated reply.' : 'Build with --audio-dir to hear generated replies.');
+  show(0);
+}
+function tick() {
+  const now = Math.max(0,clock()-origin);
+  show(Math.min(length,now));
+  if (now>=length) pause();
+  else frame = requestAnimationFrame(tick);
+}
+async function play() {
+  if ($('play').textContent === 'Pause') { pause(); return; }
+  const version=++epoch;
+  $('play').textContent='Pause';
+  let start=Number($('seek').value);
+  if (start>=length) start=0;
+  if (row.clip) {
+    context ||= new AudioContext({sampleRate:24000});
+    await context.resume();
+    if (version!==epoch) return;
+    const key=$('prompt').value + selected;
+    if (!buffers.has(key)) {
+      const bytes=Uint8Array.from(atob(row.clip),c=>c.charCodeAt(0));
+      buffers.set(key,await context.decodeAudioData(bytes.buffer));
+      if (version!==epoch) return;
+    }
+    clock=()=>1000*context.currentTime;
+    origin=clock()+30-start;
+    for (const [from,to,offset] of spans) {
+      if (to<=start) continue;
+      const node=context.createBufferSource();
+      node.buffer=buffers.get(key);
+      node.connect(context.destination);
+      const at=Math.max(start,from);
+      node.start((origin+at)/1000,(offset+at-from)/1000,(to-at)/1000);
+      sources.push(node);
+    }
+  } else {
+    clock=()=>performance.now();
+    origin=clock()-start;
+  }
+  tick();
+}
+$('play').onclick=()=>play().catch(error=>{pause(); $('status').textContent = error.message;});
+$('seek').oninput=event=>{pause();show(Number(event.target.value));};
+$('prompt').onchange=refresh;
+refresh();
+</script>
+</html>

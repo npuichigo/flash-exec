@@ -15,7 +15,7 @@ sender. That means you can start a follow-up request on the first token,
 after a full reply, or once several replies arrive. Change the sender
 expression and the same batch planner handles all three schedules.
 
-[Try it on CPU](#run-the-example) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
+[Try it on CPU](#run-the-example) · [Run on GPU](docs/guide.md#generate-tokens-on-an-h100) · [Text and speech](docs/omni.md) · [Inside the engine](#inside-the-engine) · [H100 results](#h100-results) · [Design notes](docs/design.md) · [Apache 2.0](LICENSE)
 
 ## Start on the first token
 
@@ -265,6 +265,17 @@ short window still produces audio. To prioritize text, use
 `let_value` after the Thinker and keep `when_all` around the two
 speech stages. [Try all three schedules](docs/omni.md#choose-where-to-wait)
 on the same CUDA Graphs.
+
+On one H100, a spoken question about a blue image gave us a choice.
+Over six warm runs per schedule, median first audio arrived at
+**1,660 ms** with serial execution, **726 ms** with text first and
+**664 ms** with full overlap. Starting the Talker early saved about
+60 ms and delayed text completion by 24 ms.
+
+Each `co_await` between diffusion steps also gives the renderer a
+chance to stop. When the speech budget ran out just after rendering
+started, the renderer stopped after one of nine steps in all six trials.
+[See the timeline and replay the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
 
 ## Run with real models
 

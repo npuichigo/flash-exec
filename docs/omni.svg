@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1104" height="488" viewBox="0 0 1104 488" role="img" aria-labelledby="title desc">
+<title id="title">Three ways to schedule Qwen2.5-Omni on one H100</title>
+<desc id="desc">Each bar spans a stage, including waits. Starting the waveform decoder early accounts for most of the reduction in time to first audio.</desc>
+<rect width="1104" height="488" rx="18" fill="#0b1c2a"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif">
+<text x="35" y="40" font-size="30" fill="#f1f8fc" font-weight="800" text-anchor="start">When can playback begin?</text>
+<text x="1069" y="39" font-size="18" fill="#b1c8d7" font-weight="600" text-anchor="end">Qwen2.5-Omni-3B  ·  H100  ·  Blue image + speech</text>
+<circle cx="41" cy="73" r="5" fill="#83c5ff"/>
+<text x="54" y="79" font-size="18" fill="#83c5ff" font-weight="600" text-anchor="start">Thinker</text>
+<circle cx="189" cy="73" r="5" fill="#62f1c5"/>
+<text x="202" y="79" font-size="18" fill="#62f1c5" font-weight="600" text-anchor="start">Talker</text>
+<circle cx="323" cy="73" r="5" fill="#c2a8ff"/>
+<text x="336" y="79" font-size="18" fill="#c2a8ff" font-weight="600" text-anchor="start">Token2Wav</text>
+<circle cx="511" cy="73" r="5" fill="#ffd184"/>
+<text x="524" y="79" font-size="18" fill="#ffd184" font-weight="600" text-anchor="start">First audio</text>
+<text x="211" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">0 s</text>
+<path d="M211 133V430" stroke="#263e50"/>
+<text x="330.2" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">0.5 s</text>
+<path d="M330.2 133V430" stroke="#263e50"/>
+<text x="449.3" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">1 s</text>
+<path d="M449.3 133V430" stroke="#263e50"/>
+<text x="568.5" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">1.5 s</text>
+<path d="M568.5 133V430" stroke="#263e50"/>
+<text x="687.7" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">2 s</text>
+<path d="M687.7 133V430" stroke="#263e50"/>
+<text x="806.8" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">2.5 s</text>
+<path d="M806.8 133V430" stroke="#263e50"/>
+<text x="926" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">3 s</text>
+<path d="M926 133V430" stroke="#263e50"/>
+<text x="1045.2" y="122" font-size="16" fill="#b1c8d7" font-weight="600" text-anchor="middle">3.5 s</text>
+<path d="M1045.2 133V430" stroke="#263e50"/>
+<text x="35" y="160" font-size="21" fill="#f1f8fc" font-weight="800" text-anchor="start">Serial</text>
+<text x="35" y="187" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Text 135 ms</text>
+<text x="35" y="211" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Done 3,582 ms</text>
+<rect x="211.0" y="145" width="32.2" height="13" rx="4" fill="#83c5ff"/>
+<rect x="243.2" y="165" width="291.6" height="13" rx="4" fill="#62f1c5"/>
+<rect x="534.8" y="185" width="529.9" height="13" rx="4" fill="#c2a8ff"/>
+<path d="M606.6 185V222" stroke="#ffd184"/>
+<circle cx="606.6" cy="191" r="6" stroke="#0b1c2a" stroke-width="2" fill="#ffd184"/>
+<text x="616.6" y="226" font-size="20" fill="#ffd184" font-weight="800" text-anchor="start">1,660 ms</text>
+<text x="35" y="261" font-size="21" fill="#f1f8fc" font-weight="800" text-anchor="start">Text-first</text>
+<text x="35" y="288" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Text 136 ms</text>
+<text x="35" y="312" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Done 2,905 ms</text>
+<rect x="211.0" y="246" width="32.3" height="13" rx="4" fill="#83c5ff"/>
+<rect x="243.3" y="266" width="417.1" height="13" rx="4" fill="#62f1c5"/>
+<rect x="297.3" y="286" width="606.0" height="13" rx="4" fill="#c2a8ff"/>
+<path d="M384 286V323" stroke="#ffd184"/>
+<circle cx="384.0" cy="292" r="6" stroke="#0b1c2a" stroke-width="2" fill="#ffd184"/>
+<text x="394" y="327" font-size="20" fill="#ffd184" font-weight="800" text-anchor="start">726 ms</text>
+<text x="35" y="362" font-size="21" fill="#f1f8fc" font-weight="800" text-anchor="start">Overlap</text>
+<text x="35" y="389" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Text 160 ms</text>
+<text x="35" y="413" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Done 2,842 ms</text>
+<rect x="211.0" y="347" width="38.1" height="13" rx="4" fill="#83c5ff"/>
+<rect x="214.9" y="367" width="428.4" height="13" rx="4" fill="#62f1c5"/>
+<rect x="282.8" y="387" width="605.5" height="13" rx="4" fill="#c2a8ff"/>
+<path d="M369.4 387V424" stroke="#ffd184"/>
+<circle cx="369.4" cy="393" r="6" stroke="#0b1c2a" stroke-width="2" fill="#ffd184"/>
+<text x="379.4" y="428" font-size="20" fill="#ffd184" font-weight="800" text-anchor="start">664 ms</text>
+<text x="35" y="467" font-size="17" fill="#b1c8d7" font-weight="600" text-anchor="start">Warm replay   ·   Six runs per schedule   ·   Median stage spans include waits   ·   Audio is ready at the first chunk</text>
+</g>
+</svg>

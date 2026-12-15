@@ -1,0 +1,2642 @@
+{
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "torch": "2.9.1+cu128",
+  "transformers": "4.57.3",
+  "settings": {
+    "capacity": 256,
+    "seed": 42,
+    "first_window": 48,
+    "window": 96
+  },
+  "question_digest": "b91aa0669a27a1639e1d93450e196f2b0f44d93f72555bd43279fc60d22d9e3d",
+  "runs": [
+    {
+      "round": 1,
+      "case": "red",
+      "schedule": "serial",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 45.98233196884394,
+      "request_ms": 2396.341843996197,
+      "thread_ms": 20.521872999999857,
+      "replay": {
+        "first_text": 9.277798,
+        "text_done": 97.461432,
+        "talk_start": 97.472175,
+        "first_code": 103.287614,
+        "codes_done": 889.739801,
+        "render_start": 889.753465,
+        "first_audio": 1190.760597,
+        "done": 2350.231573,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          1190.9661720274016,
+          16320
+        ],
+        [
+          1576.680644066073,
+          23040
+        ],
+        [
+          1961.9075320661068,
+          23040
+        ],
+        [
+          2350.2992360154167,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 1,
+      "case": "red",
+      "schedule": "text-first",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 80.2384780254215,
+      "request_ms": 2042.5671170232818,
+      "thread_ms": 16.35241700000023,
+      "replay": {
+        "first_text": 9.308658,
+        "text_done": 95.485048,
+        "talk_start": 95.494911,
+        "first_code": 101.289607,
+        "codes_done": 1164.428868,
+        "render_start": 321.141848,
+        "first_audio": 682.655734,
+        "done": 1962.176103,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          682.8694039722905,
+          16320
+        ],
+        [
+          1194.915600004606,
+          23040
+        ],
+        [
+          1577.033511013724,
+          23040
+        ],
+        [
+          1962.2484459541738,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 1,
+      "case": "red",
+      "schedule": "overlap",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 49.92607200983912,
+      "request_ms": 1969.8798570316285,
+      "thread_ms": 18.36970199999932,
+      "replay": {
+        "first_text": 9.241632,
+        "text_done": 111.920131,
+        "talk_start": 16.060417,
+        "first_code": 24.99942,
+        "codes_done": 1154.942229,
+        "render_start": 281.847102,
+        "first_audio": 643.525665,
+        "done": 1919.804081,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          643.709757947363,
+          16320
+        ],
+        [
+          1155.1362259779125,
+          23040
+        ],
+        [
+          1535.4414719622582,
+          23040
+        ],
+        [
+          1919.8700570268556,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 51.87161406502128,
+      "request_ms": 3642.102445010096,
+      "thread_ms": 24.006382999999687,
+      "replay": {
+        "first_text": 9.783837,
+        "text_done": 135.585794,
+        "talk_start": 135.593271,
+        "first_code": 141.432127,
+        "codes_done": 1360.980929,
+        "render_start": 1360.992378,
+        "first_audio": 1661.992265,
+        "done": 3590.094269,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1662.2019719798118,
+          16320
+        ],
+        [
+          2047.6039180066437,
+          23040
+        ],
+        [
+          2433.075980981812,
+          23040
+        ],
+        [
+          2818.6708639841527,
+          23040
+        ],
+        [
+          3204.568727989681,
+          23040
+        ],
+        [
+          3590.15530499164,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 54.60353393573314,
+      "request_ms": 2969.876955030486,
+      "thread_ms": 28.367505000000293,
+      "replay": {
+        "first_text": 9.25209,
+        "text_done": 136.6383,
+        "talk_start": 136.652547,
+        "first_code": 142.433747,
+        "codes_done": 1895.50265,
+        "render_start": 374.265427,
+        "first_audio": 734.686055,
+        "done": 2915.128912,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          734.8931030137464,
+          16320
+        ],
+        [
+          1252.8477309970185,
+          23040
+        ],
+        [
+          1733.3954790374264,
+          23040
+        ],
+        [
+          2147.678273031488,
+          23040
+        ],
+        [
+          2531.418338068761,
+          23040
+        ],
+        [
+          2915.191038046032,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 64.6982480539009,
+      "request_ms": 2913.1197560345754,
+      "thread_ms": 25.334958000000185,
+      "replay": {
+        "first_text": 9.54481,
+        "text_done": 160.272843,
+        "talk_start": 16.511193,
+        "first_code": 25.725671,
+        "codes_done": 1821.193193,
+        "render_start": 301.157577,
+        "first_audio": 662.304563,
+        "done": 2848.25607,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          662.5439419876784,
+          16320
+        ],
+        [
+          1187.3509780270979,
+          23040
+        ],
+        [
+          1671.2042270228267,
+          23040
+        ],
+        [
+          2081.8602149374783,
+          23040
+        ],
+        [
+          2464.9254200048745,
+          23040
+        ],
+        [
+          2848.358453018591,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "paris",
+      "schedule": "serial",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 0.9097850415855646,
+      "request_ms": 4201.038965024054,
+      "thread_ms": 33.59216900000028,
+      "replay": {
+        "first_text": 9.268149,
+        "text_done": 161.251665,
+        "talk_start": 161.260782,
+        "first_code": 167.040976,
+        "codes_done": 1590.465558,
+        "render_start": 1590.478848,
+        "first_audio": 1891.983238,
+        "done": 4200.016541,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          1892.1624339418486,
+          16320
+        ],
+        [
+          2276.0650879936293,
+          23040
+        ],
+        [
+          2660.728159942664,
+          23040
+        ],
+        [
+          3049.171905964613,
+          23040
+        ],
+        [
+          3432.985418010503,
+          23040
+        ],
+        [
+          3816.3327910006046,
+          23040
+        ],
+        [
+          4200.052783940919,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "paris",
+      "schedule": "text-first",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.0989309521391988,
+      "request_ms": 3373.589719994925,
+      "thread_ms": 30.588186000001016,
+      "replay": {
+        "first_text": 9.273373,
+        "text_done": 161.772397,
+        "talk_start": 161.784957,
+        "first_code": 167.568906,
+        "codes_done": 2182.761638,
+        "render_start": 387.475353,
+        "first_audio": 747.939417,
+        "done": 3372.372316,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          748.1143570039421,
+          16320
+        ],
+        [
+          1267.7968019852415,
+          23040
+        ],
+        [
+          1751.5039900317788,
+          23040
+        ],
+        [
+          2223.918942036107,
+          23040
+        ],
+        [
+          2605.213755974546,
+          23040
+        ],
+        [
+          2988.8393620494753,
+          23040
+        ],
+        [
+          3372.412250027992,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "paris",
+      "schedule": "overlap",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.0004029609262943,
+      "request_ms": 3294.251441024244,
+      "thread_ms": 28.768626999999825,
+      "replay": {
+        "first_text": 9.290807,
+        "text_done": 190.886585,
+        "talk_start": 16.06576,
+        "first_code": 24.975039,
+        "codes_done": 2088.454111,
+        "render_start": 313.476521,
+        "first_audio": 676.463294,
+        "done": 3293.105919,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          676.7124220496044,
+          16320
+        ],
+        [
+          1194.0183750120923,
+          23040
+        ],
+        [
+          1676.4900590060279,
+          23040
+        ],
+        [
+          2144.648362067528,
+          23040
+        ],
+        [
+          2526.171001023613,
+          23040
+        ],
+        [
+          2909.8254590062425,
+          23040
+        ],
+        [
+          3293.1434490019456,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "red",
+      "schedule": "serial",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 58.96036792546511,
+      "request_ms": 2427.5552469771355,
+      "thread_ms": 18.83753100000085,
+      "replay": {
+        "first_text": 9.28629,
+        "text_done": 99.375789,
+        "talk_start": 99.38681,
+        "first_code": 105.271093,
+        "codes_done": 916.887884,
+        "render_start": 916.905149,
+        "first_audio": 1217.666106,
+        "done": 2368.447647,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          1217.8913610987365,
+          16320
+        ],
+        [
+          1601.4581270283088,
+          23040
+        ],
+        [
+          1984.91088708397,
+          23040
+        ],
+        [
+          2368.528460036032,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 2,
+      "case": "red",
+      "schedule": "overlap",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 50.010800012387335,
+      "request_ms": 1973.1523100053892,
+      "thread_ms": 17.08009900000107,
+      "replay": {
+        "first_text": 9.270962,
+        "text_done": 111.823993,
+        "talk_start": 16.016331,
+        "first_code": 25.083991,
+        "codes_done": 1124.059549,
+        "render_start": 281.476927,
+        "first_audio": 642.159394,
+        "done": 1922.993848,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          642.3633759841323,
+          16320
+        ],
+        [
+          1156.0862199403346,
+          23040
+        ],
+        [
+          1537.7413659589365,
+          23040
+        ],
+        [
+          1923.0757999466732,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 2,
+      "case": "red",
+      "schedule": "text-first",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 54.005205049179494,
+      "request_ms": 2014.1432620584965,
+      "thread_ms": 16.83743999999976,
+      "replay": {
+        "first_text": 9.332172,
+        "text_done": 95.659859,
+        "talk_start": 95.678663,
+        "first_code": 101.492835,
+        "codes_done": 1164.62379,
+        "render_start": 322.761108,
+        "first_audio": 684.330522,
+        "done": 1959.976457,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          684.5667319139466,
+          16320
+        ],
+        [
+          1195.2141500078142,
+          23040
+        ],
+        [
+          1576.5408849110827,
+          23040
+        ],
+        [
+          1960.0629470078275,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 2,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 53.637983975932,
+      "request_ms": 3629.2180699529126,
+      "thread_ms": 25.91140100000011,
+      "replay": {
+        "first_text": 9.270834,
+        "text_done": 135.140607,
+        "talk_start": 135.148983,
+        "first_code": 140.914766,
+        "codes_done": 1356.424642,
+        "render_start": 1356.436924,
+        "first_audio": 1657.502072,
+        "done": 3575.412662,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1657.7877890085801,
+          16320
+        ],
+        [
+          2041.2018420174718,
+          23040
+        ],
+        [
+          2424.97871897649,
+          23040
+        ],
+        [
+          2808.404249022715,
+          23040
+        ],
+        [
+          3191.8793179793283,
+          23040
+        ],
+        [
+          3575.5047319689766,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 46.04829696472734,
+      "request_ms": 2885.5480059282854,
+      "thread_ms": 29.01196400000039,
+      "replay": {
+        "first_text": 9.27396,
+        "text_done": 159.122969,
+        "talk_start": 15.989731,
+        "first_code": 25.04914,
+        "codes_done": 1827.661636,
+        "render_start": 301.28021,
+        "first_audio": 663.257419,
+        "done": 2839.325008,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          663.4364769561216,
+          16320
+        ],
+        [
+          1178.2057429663837,
+          23040
+        ],
+        [
+          1658.0485299928114,
+          23040
+        ],
+        [
+          2073.1128050247207,
+          23040
+        ],
+        [
+          2456.1433059861884,
+          23040
+        ],
+        [
+          2839.379523997195,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 54.709563963115215,
+      "request_ms": 2958.8621880393475,
+      "thread_ms": 27.738330000000033,
+      "replay": {
+        "first_text": 9.353573,
+        "text_done": 136.180649,
+        "talk_start": 136.194617,
+        "first_code": 141.991966,
+        "codes_done": 1887.147561,
+        "render_start": 362.819889,
+        "first_audio": 727.631351,
+        "done": 2904.016145,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          727.83429606352,
+          16320
+        ],
+        [
+          1241.7466989718378,
+          23040
+        ],
+        [
+          1720.0675159692764,
+          23040
+        ],
+        [
+          2136.872948030941,
+          23040
+        ],
+        [
+          2520.6405610078946,
+          23040
+        ],
+        [
+          2904.0826889686286,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "paris",
+      "schedule": "serial",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.1643620673567057,
+      "request_ms": 4176.4458529651165,
+      "thread_ms": 31.624933999999882,
+      "replay": {
+        "first_text": 9.486346,
+        "text_done": 161.878644,
+        "talk_start": 161.888726,
+        "first_code": 167.677408,
+        "codes_done": 1562.618619,
+        "render_start": 1562.632339,
+        "first_audio": 1863.922636,
+        "done": 4175.161503,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          1864.1094159102067,
+          16320
+        ],
+        [
+          2249.0809839218855,
+          23040
+        ],
+        [
+          2634.1875409707427,
+          23040
+        ],
+        [
+          3019.4981899112463,
+          23040
+        ],
+        [
+          3404.7085728961974,
+          23040
+        ],
+        [
+          3789.907206897624,
+          23040
+        ],
+        [
+          4175.205474952236,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "paris",
+      "schedule": "overlap",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 0.9775860235095024,
+      "request_ms": 3298.1201999355108,
+      "thread_ms": 29.121545000000637,
+      "replay": {
+        "first_text": 9.308533,
+        "text_done": 190.894632,
+        "talk_start": 15.984972,
+        "first_code": 24.877299,
+        "codes_done": 2097.746951,
+        "render_start": 313.597504,
+        "first_audio": 677.183069,
+        "done": 3297.038496,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          677.3653149139136,
+          16320
+        ],
+        [
+          1195.823156973347,
+          23040
+        ],
+        [
+          1679.1523939464241,
+          23040
+        ],
+        [
+          2147.9375140042976,
+          23040
+        ],
+        [
+          2529.477613978088,
+          23040
+        ],
+        [
+          2912.8003099467605,
+          23040
+        ],
+        [
+          3297.074971953407,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "paris",
+      "schedule": "text-first",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.0322079760953784,
+      "request_ms": 3374.808152904734,
+      "thread_ms": 30.26607899999867,
+      "replay": {
+        "first_text": 9.284519,
+        "text_done": 162.383231,
+        "talk_start": 162.391901,
+        "first_code": 168.238594,
+        "codes_done": 2180.851168,
+        "render_start": 391.858101,
+        "first_audio": 755.78717,
+        "done": 3373.662317,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          755.9761799639091,
+          16320
+        ],
+        [
+          1270.4853219911456,
+          23040
+        ],
+        [
+          1753.8161249831319,
+          23040
+        ],
+        [
+          2223.9308790303767,
+          23040
+        ],
+        [
+          2606.03057697881,
+          23040
+        ],
+        [
+          2989.910951931961,
+          23040
+        ],
+        [
+          3373.704639961943,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "red",
+      "schedule": "text-first",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 58.44537599477917,
+      "request_ms": 2028.7539559649304,
+      "thread_ms": 19.530669000001666,
+      "replay": {
+        "first_text": 9.251594,
+        "text_done": 95.662828,
+        "talk_start": 95.681051,
+        "first_code": 101.477501,
+        "codes_done": 1175.378567,
+        "render_start": 321.123368,
+        "first_audio": 682.554317,
+        "done": 1970.175492,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          682.76130000595,
+          16320
+        ],
+        [
+          1199.7256940230727,
+          23040
+        ],
+        [
+          1581.0766729991883,
+          23040
+        ],
+        [
+          1970.2405319549143,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 3,
+      "case": "red",
+      "schedule": "serial",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 55.60982890892774,
+      "request_ms": 2398.290407960303,
+      "thread_ms": 18.167823999998944,
+      "replay": {
+        "first_text": 9.381889,
+        "text_done": 95.681658,
+        "talk_start": 95.689888,
+        "first_code": 101.864425,
+        "codes_done": 885.029753,
+        "render_start": 885.043185,
+        "first_audio": 1186.217552,
+        "done": 2342.541772,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          1186.4496800117195,
+          16320
+        ],
+        [
+          1571.4821740984917,
+          23040
+        ],
+        [
+          1956.822540028952,
+          23040
+        ],
+        [
+          2342.605036101304,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 3,
+      "case": "red",
+      "schedule": "overlap",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 52.174332085996866,
+      "request_ms": 2031.5773100592196,
+      "thread_ms": 20.54936699999743,
+      "replay": {
+        "first_text": 9.337623,
+        "text_done": 112.367794,
+        "talk_start": 16.034422,
+        "first_code": 25.033703,
+        "codes_done": 1239.363326,
+        "render_start": 307.416392,
+        "first_audio": 678.98622,
+        "done": 1979.257818,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          679.2548520024866,
+          16320
+        ],
+        [
+          1207.6413139002398,
+          23040
+        ],
+        [
+          1595.5397109501064,
+          23040
+        ],
+        [
+          1979.3272129027173,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 3,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 52.19370301347226,
+      "request_ms": 2957.5829750392586,
+      "thread_ms": 31.62050699999952,
+      "replay": {
+        "first_text": 9.266877,
+        "text_done": 136.720809,
+        "talk_start": 136.733465,
+        "first_code": 142.554288,
+        "codes_done": 1883.866059,
+        "render_start": 362.902224,
+        "first_audio": 724.151241,
+        "done": 2905.223925,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          724.3814199464396,
+          16320
+        ],
+        [
+          1243.9642630051821,
+          23040
+        ],
+        [
+          1723.3478530542925,
+          23040
+        ],
+        [
+          2138.93580599688,
+          23040
+        ],
+        [
+          2522.0966159831733,
+          23040
+        ],
+        [
+          2905.2947940072045,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 55.845906026661396,
+      "request_ms": 3628.632880980149,
+      "thread_ms": 24.680040999999875,
+      "replay": {
+        "first_text": 9.28309,
+        "text_done": 134.899209,
+        "talk_start": 134.908234,
+        "first_code": 140.738427,
+        "codes_done": 1353.352109,
+        "render_start": 1353.362427,
+        "first_audio": 1654.092399,
+        "done": 3572.61872,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1654.3597109848633,
+          16320
+        ],
+        [
+          2037.9534870153293,
+          23040
+        ],
+        [
+          2421.478491043672,
+          23040
+        ],
+        [
+          2805.585936992429,
+          23040
+        ],
+        [
+          3189.0430450439453,
+          23040
+        ],
+        [
+          3572.706848033704,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 51.44722992554307,
+      "request_ms": 2895.983104943298,
+      "thread_ms": 26.46730300000044,
+      "replay": {
+        "first_text": 9.317469,
+        "text_done": 162.325302,
+        "talk_start": 16.137181,
+        "first_code": 25.15292,
+        "codes_done": 1813.825857,
+        "render_start": 304.084866,
+        "first_audio": 666.916292,
+        "done": 2844.310995,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          667.1169809997082,
+          16320
+        ],
+        [
+          1182.9031920060515,
+          23040
+        ],
+        [
+          1665.195187088102,
+          23040
+        ],
+        [
+          2076.9327110610902,
+          23040
+        ],
+        [
+          2460.7363460818306,
+          23040
+        ],
+        [
+          2844.3627770757303,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "paris",
+      "schedule": "text-first",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.50313600897789,
+      "request_ms": 3372.844244004227,
+      "thread_ms": 28.44241000000025,
+      "replay": {
+        "first_text": 9.380758,
+        "text_done": 161.534493,
+        "talk_start": 161.549431,
+        "first_code": 168.610588,
+        "codes_done": 2185.53145,
+        "render_start": 387.519574,
+        "first_audio": 749.675073,
+        "done": 3371.164725,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          749.8817449668422,
+          16320
+        ],
+        [
+          1261.9617129676044,
+          23040
+        ],
+        [
+          1743.1183679727837,
+          23040
+        ],
+        [
+          2216.74120798707,
+          23040
+        ],
+        [
+          2599.1658219136298,
+          23040
+        ],
+        [
+          2984.491006936878,
+          23040
+        ],
+        [
+          3371.2226499337703,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "paris",
+      "schedule": "serial",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.4435589546337724,
+      "request_ms": 4300.1509519526735,
+      "thread_ms": 38.378402999999395,
+      "replay": {
+        "first_text": 9.380642,
+        "text_done": 163.217198,
+        "talk_start": 163.225179,
+        "first_code": 169.007376,
+        "codes_done": 1688.397061,
+        "render_start": 1688.409001,
+        "first_audio": 1990.476933,
+        "done": 4298.554548,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          1990.684874006547,
+          16320
+        ],
+        [
+          2373.5946390079334,
+          23040
+        ],
+        [
+          2756.811453960836,
+          23040
+        ],
+        [
+          3140.267836046405,
+          23040
+        ],
+        [
+          3526.791107025929,
+          23040
+        ],
+        [
+          3912.95996401459,
+          23040
+        ],
+        [
+          4298.607403994538,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "paris",
+      "schedule": "overlap",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.1039640521630645,
+      "request_ms": 3331.954924040474,
+      "thread_ms": 31.858721999999062,
+      "replay": {
+        "first_text": 9.343831,
+        "text_done": 208.786231,
+        "talk_start": 16.18341,
+        "first_code": 25.873383,
+        "codes_done": 2130.251132,
+        "render_start": 339.401869,
+        "first_audio": 703.851185,
+        "done": 3330.732102,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          704.0397459641099,
+          16320
+        ],
+        [
+          1231.4886029344052,
+          23040
+        ],
+        [
+          1711.436353973113,
+          23040
+        ],
+        [
+          2181.7254070192575,
+          23040
+        ],
+        [
+          2563.530631014146,
+          23040
+        ],
+        [
+          2947.174413013272,
+          23040
+        ],
+        [
+          3330.787841929123,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "red",
+      "schedule": "text-first",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 51.73008202109486,
+      "request_ms": 2010.9629679936916,
+      "thread_ms": 15.883131999999023,
+      "replay": {
+        "first_text": 9.268815,
+        "text_done": 95.561402,
+        "talk_start": 95.572536,
+        "first_code": 101.3778,
+        "codes_done": 1162.623237,
+        "render_start": 321.190018,
+        "first_audio": 683.035419,
+        "done": 1959.036861,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          683.297076029703,
+          16320
+        ],
+        [
+          1194.8246359825134,
+          23040
+        ],
+        [
+          1575.6788429571316,
+          23040
+        ],
+        [
+          1959.1540639521554,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 4,
+      "case": "red",
+      "schedule": "overlap",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 71.74382999073714,
+      "request_ms": 1994.2620060173795,
+      "thread_ms": 15.812765999999812,
+      "replay": {
+        "first_text": 9.262365,
+        "text_done": 112.345275,
+        "talk_start": 16.107501,
+        "first_code": 25.00409,
+        "codes_done": 1121.547371,
+        "render_start": 282.018726,
+        "first_audio": 642.544649,
+        "done": 1922.393533,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          642.7467160392553,
+          16320
+        ],
+        [
+          1155.720169073902,
+          23040
+        ],
+        [
+          1537.2185640735552,
+          23040
+        ],
+        [
+          1922.4579699803144,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 4,
+      "case": "red",
+      "schedule": "serial",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 47.65407100785524,
+      "request_ms": 2383.472722955048,
+      "thread_ms": 15.52124100000185,
+      "replay": {
+        "first_text": 9.307838,
+        "text_done": 95.272926,
+        "talk_start": 95.28342,
+        "first_code": 101.090241,
+        "codes_done": 884.128708,
+        "render_start": 884.141869,
+        "first_audio": 1185.346144,
+        "done": 2335.690033,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          1185.5442279484123,
+          16320
+        ],
+        [
+          1568.9215299207717,
+          23040
+        ],
+        [
+          1952.2327929735184,
+          23040
+        ],
+        [
+          2335.753380903043,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 4,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 71.03141595143825,
+      "request_ms": 2999.3675829609856,
+      "thread_ms": 24.11149499999965,
+      "replay": {
+        "first_text": 9.337268,
+        "text_done": 134.874618,
+        "talk_start": 134.890005,
+        "first_code": 140.690312,
+        "codes_done": 1898.826998,
+        "render_start": 360.016759,
+        "first_audio": 747.081713,
+        "done": 2928.185783,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          747.3127970006317,
+          16320
+        ],
+        [
+          1264.9342610966414,
+          23040
+        ],
+        [
+          1747.5463930750266,
+          23040
+        ],
+        [
+          2159.8503900459036,
+          23040
+        ],
+        [
+          2544.220858020708,
+          23040
+        ],
+        [
+          2928.2765210373327,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 46.888848999515176,
+      "request_ms": 2891.372019890696,
+      "thread_ms": 26.869060999999306,
+      "replay": {
+        "first_text": 9.384093,
+        "text_done": 159.917461,
+        "talk_start": 16.194716,
+        "first_code": 25.287465,
+        "codes_done": 1813.551742,
+        "render_start": 302.004293,
+        "first_audio": 665.60006,
+        "done": 2844.337786,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          665.820826892741,
+          16320
+        ],
+        [
+          1184.5193339977413,
+          23040
+        ],
+        [
+          1667.381463921629,
+          23040
+        ],
+        [
+          2077.522126957774,
+          23040
+        ],
+        [
+          2460.896394914016,
+          23040
+        ],
+        [
+          2844.396292930469,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 64.55461599398404,
+      "request_ms": 3644.426014041528,
+      "thread_ms": 26.199469000001585,
+      "replay": {
+        "first_text": 9.297378,
+        "text_done": 136.078699,
+        "talk_start": 136.085928,
+        "first_code": 141.884674,
+        "codes_done": 1359.319743,
+        "render_start": 1359.333143,
+        "first_audio": 1660.824609,
+        "done": 3579.710872,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1661.106958054006,
+          16320
+        ],
+        [
+          2045.1990109868348,
+          23040
+        ],
+        [
+          2429.042591014877,
+          23040
+        ],
+        [
+          2812.7256829757243,
+          23040
+        ],
+        [
+          3196.2990739848465,
+          23040
+        ],
+        [
+          3579.8057169886306,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "paris",
+      "schedule": "text-first",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.2631589779630303,
+      "request_ms": 3372.5300260121003,
+      "thread_ms": 30.955081000001883,
+      "replay": {
+        "first_text": 9.297091,
+        "text_done": 165.061439,
+        "talk_start": 165.074053,
+        "first_code": 170.874457,
+        "codes_done": 2172.288173,
+        "render_start": 392.849287,
+        "first_audio": 755.469332,
+        "done": 3371.141677,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          755.6857180316001,
+          16320
+        ],
+        [
+          1271.0865979315713,
+          23040
+        ],
+        [
+          1752.4614440044388,
+          23040
+        ],
+        [
+          2221.25306900125,
+          23040
+        ],
+        [
+          2603.582640993409,
+          23040
+        ],
+        [
+          2987.293955986388,
+          23040
+        ],
+        [
+          3371.191252954304,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "paris",
+      "schedule": "overlap",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.1870160233229399,
+      "request_ms": 3287.0595359709114,
+      "thread_ms": 26.723588000002962,
+      "replay": {
+        "first_text": 9.307681,
+        "text_done": 191.443929,
+        "talk_start": 16.021043,
+        "first_code": 25.024769,
+        "codes_done": 2107.243256,
+        "render_start": 314.259006,
+        "first_audio": 677.464831,
+        "done": 3285.745075,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          677.6448539458215,
+          16320
+        ],
+        [
+          1191.3577968953177,
+          23040
+        ],
+        [
+          1670.233340933919,
+          23040
+        ],
+        [
+          2137.0398229919374,
+          23040
+        ],
+        [
+          2518.5142268892378,
+          23040
+        ],
+        [
+          2902.2161919856444,
+          23040
+        ],
+        [
+          3285.796378972009,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "paris",
+      "schedule": "serial",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.2518499279394746,
+      "request_ms": 4173.138311016373,
+      "thread_ms": 30.9557379999994,
+      "replay": {
+        "first_text": 9.739905,
+        "text_done": 162.041265,
+        "talk_start": 162.049175,
+        "first_code": 167.817722,
+        "codes_done": 1564.213461,
+        "render_start": 1564.225952,
+        "first_audio": 1865.137081,
+        "done": 4171.748684,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          1865.3371980180964,
+          16320
+        ],
+        [
+          2248.9423910155892,
+          23040
+        ],
+        [
+          2632.655907073058,
+          23040
+        ],
+        [
+          3020.0476030586287,
+          23040
+        ],
+        [
+          3404.271456063725,
+          23040
+        ],
+        [
+          3788.1898750783876,
+          23040
+        ],
+        [
+          4171.812418033369,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "red",
+      "schedule": "overlap",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 46.699099941179156,
+      "request_ms": 1972.5531080039218,
+      "thread_ms": 18.674144999998532,
+      "replay": {
+        "first_text": 9.278026,
+        "text_done": 111.824407,
+        "talk_start": 15.998655,
+        "first_code": 24.909622,
+        "codes_done": 1135.88798,
+        "render_start": 282.955874,
+        "first_audio": 644.575217,
+        "done": 1925.715638,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          644.7703579906374,
+          16320
+        ],
+        [
+          1153.6823599599302,
+          23040
+        ],
+        [
+          1541.1360809812322,
+          23040
+        ],
+        [
+          1925.7798970211297,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 5,
+      "case": "red",
+      "schedule": "serial",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 60.86886301636696,
+      "request_ms": 2426.8739820690826,
+      "thread_ms": 20.19884699999963,
+      "replay": {
+        "first_text": 9.293061,
+        "text_done": 98.027698,
+        "talk_start": 98.040738,
+        "first_code": 103.886437,
+        "codes_done": 906.096524,
+        "render_start": 906.127073,
+        "first_audio": 1209.154639,
+        "done": 2365.831351,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          1209.4483349937946,
+          16320
+        ],
+        [
+          1594.7837199782953,
+          23040
+        ],
+        [
+          1980.5225259624422,
+          23040
+        ],
+        [
+          2365.9126220736653,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 5,
+      "case": "red",
+      "schedule": "text-first",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 49.190900987014174,
+      "request_ms": 2014.3433429766446,
+      "thread_ms": 18.443536999999566,
+      "replay": {
+        "first_text": 9.25211,
+        "text_done": 95.937039,
+        "talk_start": 95.953622,
+        "first_code": 103.604357,
+        "codes_done": 1163.577887,
+        "render_start": 323.674074,
+        "first_audio": 684.304238,
+        "done": 1964.98127,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          684.4867760082707,
+          16320
+        ],
+        [
+          1196.3773319730535,
+          23040
+        ],
+        [
+          1577.4150850484148,
+          23040
+        ],
+        [
+          1964.6564030554146,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 5,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 65.94595196656883,
+      "request_ms": 2904.633614933118,
+      "thread_ms": 25.421035000000813,
+      "replay": {
+        "first_text": 9.374415,
+        "text_done": 160.047062,
+        "talk_start": 16.255907,
+        "first_code": 25.330139,
+        "codes_done": 1808.942698,
+        "render_start": 301.438544,
+        "first_audio": 663.241271,
+        "done": 2838.540375,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          663.4809219976887,
+          16320
+        ],
+        [
+          1182.9002379672602,
+          23040
+        ],
+        [
+          1660.418341984041,
+          23040
+        ],
+        [
+          2070.70089597255,
+          23040
+        ],
+        [
+          2454.805872985162,
+          23040
+        ],
+        [
+          2838.61648500897,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 50.08061497937888,
+      "request_ms": 3634.6573140472174,
+      "thread_ms": 23.92343800000063,
+      "replay": {
+        "first_text": 9.259843,
+        "text_done": 134.695873,
+        "talk_start": 134.704234,
+        "first_code": 140.485639,
+        "codes_done": 1358.396752,
+        "render_start": 1358.408074,
+        "first_audio": 1659.539515,
+        "done": 3584.437248,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1659.7656620433554,
+          16320
+        ],
+        [
+          2044.0655450802296,
+          23040
+        ],
+        [
+          2429.2069770162925,
+          23040
+        ],
+        [
+          2814.3403420690447,
+          23040
+        ],
+        [
+          3199.362033046782,
+          23040
+        ],
+        [
+          3584.5075061079115,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 48.71680203359574,
+      "request_ms": 2946.7819220153615,
+      "thread_ms": 23.68290899999792,
+      "replay": {
+        "first_text": 9.255214,
+        "text_done": 134.731536,
+        "talk_start": 134.745997,
+        "first_code": 140.711417,
+        "codes_done": 1868.279954,
+        "render_start": 359.434086,
+        "first_audio": 723.575507,
+        "done": 2897.917876,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          723.7936749588698,
+          16320
+        ],
+        [
+          1240.712094004266,
+          23040
+        ],
+        [
+          1720.0643910327926,
+          23040
+        ],
+        [
+          2130.8773149503395,
+          23040
+        ],
+        [
+          2514.4437140552327,
+          23040
+        ],
+        [
+          2897.9955640388653,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "paris",
+      "schedule": "overlap",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 0.93801598995924,
+      "request_ms": 3292.553930077702,
+      "thread_ms": 26.49128699999892,
+      "replay": {
+        "first_text": 9.260274,
+        "text_done": 192.199195,
+        "talk_start": 15.923415,
+        "first_code": 24.862682,
+        "codes_done": 2089.508248,
+        "render_start": 315.076953,
+        "first_audio": 676.16473,
+        "done": 3291.512154,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          676.3203070731834,
+          16320
+        ],
+        [
+          1194.686361006461,
+          23040
+        ],
+        [
+          1674.193738028407,
+          23040
+        ],
+        [
+          2142.324427026324,
+          23040
+        ],
+        [
+          2524.2075599962845,
+          23040
+        ],
+        [
+          2908.439213060774,
+          23040
+        ],
+        [
+          3291.548324050382,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "paris",
+      "schedule": "serial",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.0830790270119905,
+      "request_ms": 4176.002076012082,
+      "thread_ms": 27.620984999998655,
+      "replay": {
+        "first_text": 9.307981,
+        "text_done": 161.410897,
+        "talk_start": 161.422665,
+        "first_code": 167.207551,
+        "codes_done": 1561.119152,
+        "render_start": 1561.128832,
+        "first_audio": 1862.175165,
+        "done": 4174.803112,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          1862.3497580410913,
+          16320
+        ],
+        [
+          2248.2128440169618,
+          23040
+        ],
+        [
+          2635.3861750103533,
+          23040
+        ],
+        [
+          3020.0208510505036,
+          23040
+        ],
+        [
+          3404.9297670135275,
+          23040
+        ],
+        [
+          3790.115103009157,
+          23040
+        ],
+        [
+          4174.843847984448,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "paris",
+      "schedule": "text-first",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 0.9179490152746439,
+      "request_ms": 3365.0959379738197,
+      "thread_ms": 26.9785700000007,
+      "replay": {
+        "first_text": 9.326136,
+        "text_done": 161.155141,
+        "talk_start": 161.165688,
+        "first_code": 166.927319,
+        "codes_done": 2167.373612,
+        "render_start": 388.087767,
+        "first_audio": 749.724748,
+        "done": 3364.078214,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          749.8802420450374,
+          16320
+        ],
+        [
+          1268.2362450286746,
+          23040
+        ],
+        [
+          1747.266602003947,
+          23040
+        ],
+        [
+          2215.2332820696756,
+          23040
+        ],
+        [
+          2596.753478050232,
+          23040
+        ],
+        [
+          2980.5156000657007,
+          23040
+        ],
+        [
+          3364.112857962027,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "red",
+      "schedule": "overlap",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 53.70369798038155,
+      "request_ms": 1972.244153963402,
+      "thread_ms": 16.740354999999596,
+      "replay": {
+        "first_text": 9.290124,
+        "text_done": 112.339097,
+        "talk_start": 15.992617,
+        "first_code": 24.942733,
+        "codes_done": 1123.079272,
+        "render_start": 281.221783,
+        "first_audio": 642.145263,
+        "done": 1918.399637,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          642.3441249644384,
+          16320
+        ],
+        [
+          1152.9769100015983,
+          23040
+        ],
+        [
+          1533.849754021503,
+          23040
+        ],
+        [
+          1918.4609559597448,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 6,
+      "case": "red",
+      "schedule": "text-first",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 68.43076297082007,
+      "request_ms": 2027.251748018898,
+      "thread_ms": 16.979827000000114,
+      "replay": {
+        "first_text": 9.44001,
+        "text_done": 95.447723,
+        "talk_start": 95.458734,
+        "first_code": 101.374512,
+        "codes_done": 1161.3898,
+        "render_start": 322.968076,
+        "first_audio": 683.763375,
+        "done": 1958.660861,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          683.9940670179203,
+          16320
+        ],
+        [
+          1193.808170966804,
+          23040
+        ],
+        [
+          1574.6617739787325,
+          23040
+        ],
+        [
+          1958.751715021208,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 6,
+      "case": "red",
+      "schedule": "serial",
+      "text": "The image is red. What do you think about that color?",
+      "code_digest": "a3f6280c23347af14d8f5233d31403396aa1d8327683f434f2ce2d98618f1f49",
+      "prepare_ms": 46.92852101288736,
+      "request_ms": 2389.141247025691,
+      "thread_ms": 18.43374099999906,
+      "replay": {
+        "first_text": 9.246743,
+        "text_done": 95.308597,
+        "talk_start": 95.316728,
+        "first_code": 101.105921,
+        "codes_done": 885.480134,
+        "render_start": 885.491347,
+        "first_audio": 1189.568407,
+        "done": 2342.086839,
+        "text_tokens": 13,
+        "speech_codes": 172,
+        "chunks": 4
+      },
+      "deliveries": [
+        [
+          1189.7936889436096,
+          16320
+        ],
+        [
+          1573.9449230022728,
+          23040
+        ],
+        [
+          1958.215954946354,
+          23040
+        ],
+        [
+          2342.151243938133,
+          20160
+        ]
+      ],
+      "transcript": "The image is red. What do you think about that color?"
+    },
+    {
+      "round": 6,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 49.34057698119432,
+      "request_ms": 2886.064156075008,
+      "thread_ms": 25.827684000002904,
+      "replay": {
+        "first_text": 9.242208,
+        "text_done": 159.343898,
+        "talk_start": 15.96398,
+        "first_code": 24.905998,
+        "codes_done": 1812.079207,
+        "render_start": 300.595783,
+        "first_audio": 665.74428,
+        "done": 2836.55955,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          666.0621440969408,
+          16320
+        ],
+        [
+          1177.6952920481563,
+          23040
+        ],
+        [
+          1656.7630839999765,
+          23040
+        ],
+        [
+          2068.7489330302924,
+          23040
+        ],
+        [
+          2452.367153018713,
+          23040
+        ],
+        [
+          2836.626048083417,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 51.86555709224194,
+      "request_ms": 2950.534176081419,
+      "thread_ms": 24.30371999999892,
+      "replay": {
+        "first_text": 9.287459,
+        "text_done": 135.003805,
+        "talk_start": 135.012267,
+        "first_code": 140.789417,
+        "codes_done": 1871.84807,
+        "render_start": 361.723869,
+        "first_audio": 721.341607,
+        "done": 2898.523248,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          721.570091904141,
+          16320
+        ],
+        [
+          1239.7507929708809,
+          23040
+        ],
+        [
+          1718.8582610106096,
+          23040
+        ],
+        [
+          2130.6396919535473,
+          23040
+        ],
+        [
+          2514.1655299812555,
+          23040
+        ],
+        [
+          2898.602203000337,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 60.62608491629362,
+      "request_ms": 3646.238734945655,
+      "thread_ms": 24.893251000001726,
+      "replay": {
+        "first_text": 9.246075,
+        "text_done": 134.446002,
+        "talk_start": 134.454516,
+        "first_code": 140.236605,
+        "codes_done": 1359.122,
+        "render_start": 1359.134555,
+        "first_audio": 1660.429018,
+        "done": 3585.366472,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1660.8119810698554,
+          16320
+        ],
+        [
+          2043.9445610390976,
+          23040
+        ],
+        [
+          2428.4322700696066,
+          23040
+        ],
+        [
+          2814.464671071619,
+          23040
+        ],
+        [
+          3200.2172170905396,
+          23040
+        ],
+        [
+          3585.4760659858584,
+          19680
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "paris",
+      "schedule": "overlap",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.4044290874153376,
+      "request_ms": 3290.4269500868395,
+      "thread_ms": 27.75402600000021,
+      "replay": {
+        "first_text": 9.408194,
+        "text_done": 191.331255,
+        "talk_start": 16.182968,
+        "first_code": 25.094933,
+        "codes_done": 2095.512655,
+        "render_start": 314.483605,
+        "first_audio": 676.453016,
+        "done": 3288.893653,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          676.6460229409859,
+          16320
+        ],
+        [
+          1190.2792789041996,
+          23040
+        ],
+        [
+          1669.337785919197,
+          23040
+        ],
+        [
+          2137.8909669583663,
+          23040
+        ],
+        [
+          2520.8826758898795,
+          23040
+        ],
+        [
+          2904.813521890901,
+          23040
+        ],
+        [
+          3288.9324259012938,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "paris",
+      "schedule": "text-first",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.3492590514943004,
+      "request_ms": 3368.621157016605,
+      "thread_ms": 30.62238699999753,
+      "replay": {
+        "first_text": 9.292428,
+        "text_done": 165.279814,
+        "talk_start": 165.292306,
+        "first_code": 171.140142,
+        "codes_done": 2165.859576,
+        "render_start": 391.469287,
+        "first_audio": 753.110431,
+        "done": 3367.148612,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          753.2807469833642,
+          16320
+        ],
+        [
+          1270.851153996773,
+          23040
+        ],
+        [
+          1752.804397023283,
+          23040
+        ],
+        [
+          2218.3185330359265,
+          23040
+        ],
+        [
+          2599.721060018055,
+          23040
+        ],
+        [
+          2983.638937934302,
+          23040
+        ],
+        [
+          3367.192564997822,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "paris",
+      "schedule": "serial",
+      "text": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask.",
+      "code_digest": "fe416250016d9982836481b255b90920879741ce654c880488994dc8c5925489",
+      "prepare_ms": 1.2346990406513214,
+      "request_ms": 4174.218049971387,
+      "thread_ms": 27.090494000002963,
+      "replay": {
+        "first_text": 9.353686,
+        "text_done": 161.401729,
+        "talk_start": 161.412717,
+        "first_code": 167.177659,
+        "codes_done": 1559.742378,
+        "render_start": 1559.760118,
+        "first_audio": 1861.037501,
+        "done": 4172.868676,
+        "text_tokens": 23,
+        "speech_codes": 306,
+        "chunks": 7
+      },
+      "deliveries": [
+        [
+          1861.2160349730402,
+          16320
+        ],
+        [
+          2246.166678960435,
+          23040
+        ],
+        [
+          2631.338897976093,
+          23040
+        ],
+        [
+          3016.6308239568025,
+          23040
+        ],
+        [
+          3402.0112089347094,
+          23040
+        ],
+        [
+          3787.6306970138103,
+          23040
+        ],
+        [
+          4172.919983975589,
+          15360
+        ]
+      ],
+      "transcript": "The capital of France is Paris. If you want to know more about Paris or France, feel free to ask."
+    }
+  ]
+}

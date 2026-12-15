@@ -11,6 +11,16 @@ example runs them in one process on one GPU. PyTorch supplies the
 weights and records the CUDA Graphs. Flash Exec schedules their replays
 with stdexec.
 
+<picture>
+  <source media="(max-width: 640px)" srcset="omni-small.svg">
+  <img src="omni.svg" alt="Median first audio on an H100 for a blue image and a spoken question. Serial took 1,660 ms, text-first 726 ms and overlap 664 ms.">
+</picture>
+
+The largest saving came from starting Token2Wav on a partial sequence
+of codes. Text-first kept text completion within 1 ms of serial and
+saved 934 ms to first audio. These are warm replays after preparation
+and capture. [Compare the three schedules and replay the recorded timings](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
+
 ## Run a spoken reply
 
 Use Linux, CMake 3.24+, a C++20 compiler, the CUDA toolkit and a
