@@ -7,6 +7,7 @@ vLLM-Omni in **13.78 seconds**. The two servers delivered **20.46**
 and **5.69** seconds of audio per wall second.
 
 [All passes and traces](servers/README.md) ·
+[Waveform batching](#how-much-comes-from-waveform-batching) ·
 [Decoder scheduling](decode.md) ·
 [Waveform kernels](waveform.md) ·
 [Reproduce](#reproduce)
@@ -72,6 +73,40 @@ next one arrives.
 | 16 | 48 | 1.15 s | 1.30 s | 1.97 s | 20.46 |
 | 16 | 24 | 0.99 s | 1.40 s | 2.29 s | 20.12 |
 
+## How much comes from waveform batching?
+
+The two servers differ in many ways. To separate two decisions, we
+ran four more Flash Exec configurations on the **same H100 as the
+server comparison**. The Thinker and Talker could batch up to 16
+requests throughout. We changed only the request dependency and the
+number of requests the renderer could process together.
+
+| Schedule at 16 clients | Waveform rows | First PCM | Gap-free p95 | Full | Audio s/s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Serial | One | 2.25 s | 3.98 s | 4.26 s | 17.53 |
+| Overlap | One | 1.48 s | 2.92 s | 4.18 s | 17.67 |
+| Serial | Batched | 2.04 s | 3.37 s | 3.57 s | 20.23 |
+| Overlap | Batched | 1.11 s | 2.07 s | 3.28 s | 20.15 |
+
+**Change the dependency.** With the renderer allowed to batch,
+switching the [sender graph](../../src/models/qwen25_omni/pipeline.hpp)
+from `serial` to `overlap` cut median time to first PCM by **46%**
+and p95 gap-free start by **39%**. Audio throughput moved by less
+than 0.5%. Even a renderer handling one request per replay could
+start **0.77 seconds** sooner when it could consume partial results.
+
+**Change the batch limit.** Keeping `overlap` and allowing several
+requests per replay raised throughput by **14%** at 16 clients.
+The renderer delivered 90 audio chunks with 39 replays, compared
+with 73 chunks and 73 replays at a limit of one. At four clients
+throughput barely changed, from 12.82 to 12.83. See the
+[replay counts at every load](servers/README.md#waveform-batching-and-dependencies).
+
+Even with the one-row limit, Flash Exec uses different kernels,
+window sizes and stage scheduling from vLLM-Omni. This control
+measures the effect of batching within Flash Exec. It cannot predict
+how the other server would perform with a different renderer.
+
 ## Does one graph for all nine steps help?
 
 This second series used another H100. It held the decoder, window
@@ -105,7 +140,9 @@ the CUDA vocoder](waveform.md#how-much-do-the-kernels-help).
 
 Start a fresh server for each Flash Exec run. Use `sdpa`, `cuda` and
 `early` for the three server configurations. In the second series
-use `step`, `conditional` and `window`.
+use `step`, `conditional` and `window`. For the waveform batching
+control, use the [row limit option](https://github.com/npuichigo/flash-exec/commit/319a153)
+with `one-serial`, `one-overlap`, `many-serial` and `many-overlap`.
 
 ```bash
 profile=cuda
@@ -114,13 +151,15 @@ name="$profile-$pass"
 backend=cuda
 first=48
 graph=step
+limits=()
 case "$profile" in
+  one-*) limits+=(--waveform-max-batch 1) ;;
   sdpa) backend=sdpa ;;
   early) first=24 ;;
   conditional|window) graph="$profile" ;;
 esac
 python -u benchmarks/speech/loopback.py omni --snapshot "$omni" --port 19635 \
-  --max-batch 16 --replay-streams 3 --waveform-log "$name.csv" \
+  --max-batch 16 "${limits[@]}" --replay-streams 3 --waveform-log "$name.csv" \
   --decode-attention "$backend" --first-window "$first" --window 96 \
   --diffusion "$graph" --waveform-batch-budget 384 \
   --wider-windows 144 192 240 288 336 --dit-projection split-bf16 \
@@ -135,6 +174,7 @@ client run to close the replay log.
 ```bash
 port=19635
 args=(--schedule overlap)
+if [[ "$profile" == *-serial ]]; then args=(--schedule serial); fi
 if [[ "$profile" == vllm ]]; then
   port=19633
   args=()
@@ -151,6 +191,15 @@ on one vLLM-Omni process, then `early, sdpa, cuda` and finally
 `cuda, early, sdpa`. The graph series ran `conditional, window, step`,
 then `window, step, conditional` and finally `step, conditional, window`.
 
+The waveform batching control ran on the first GPU after the server
+series. Run the four profiles in this order for each pass.
+
+| Pass | Process order |
+| ---: | --- |
+| 1 | one-serial, one-overlap, many-serial, many-overlap |
+| 2 | many-overlap, many-serial, one-overlap, one-serial |
+| 3 | many-serial, one-serial, many-overlap, one-overlap |
+
 Each level warmed up once per client, staggered starts by 30 ms
 and refilled as clients finished. Measured wall time includes the
 stagger and drain. The [playback calculations](../../benchmarks/speech/metrics.py)
@@ -158,7 +207,7 @@ use the time and byte count of each audio delivery including leading
 silence. We report medians of three pass statistics. Each p95 uses the
 23rd of 24 replies and can vary between runs.
 
-Across both series **all 1,512 measured replies** contained the
+Across the three series **all 2,376 measured replies** contained the
 expected word in the generated text and in a Whisper transcript.
 The same three prompts repeated eight times per load. One asked for
 the capital of France and two combined a spoken question with a red

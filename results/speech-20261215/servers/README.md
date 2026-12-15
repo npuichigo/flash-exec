@@ -3,7 +3,7 @@
 [Setup and interpretation](../servers.md) · [Rebuild](../servers.py)
 
 Each entry is the median of three passes with 24 measured replies
-per load. All 1,512 replies passed the text and speech checks.
+per load. All 2,376 replies passed the text and speech checks.
 Latency columns are in seconds. Text and first PCM are the medians
 of time to first text and audio. Gap-free and p95 measure the median
 and 95th percentile of the earliest uninterrupted playback start.
@@ -42,6 +42,48 @@ and the same 48-code first window. Only diffusion capture changes.
 | 16 | One step per replay | 3.697 | 20.62 | 0.230 | 1.05 | 1.20 | 2.10 | 3.35 | 5.63 |
 | 16 | Conditional loop | 3.633 | 20.27 | 0.258 | 1.10 | 1.24 | 2.00 | 3.22 | 5.58 |
 | 16 | Unrolled window | 3.805 | 20.83 | 0.247 | 1.12 | 1.26 | 1.92 | 3.21 | 5.56 |
+
+## Waveform batching and dependencies
+
+All four configurations use the direct KV decoder, three streams,
+16 live slots and the same code budget on the server comparison GPU.
+Each single-row run limits only the renderer. The Talker and Thinker
+can still combine work across requests.
+
+| Clients | Configuration | Req/s | Audio s/s | Text | First PCM | Gap-free | p95 | Full | Length |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | Serial · one waveform row | 2.353 | 13.41 | 0.150 | 1.23 | 1.23 | 1.60 | 1.62 | 5.70 |
+| 4 | Overlap · one waveform row | 2.249 | 12.82 | 0.152 | 0.63 | 0.63 | 0.72 | 1.71 | 5.70 |
+| 4 | Serial · batched waveform | 2.387 | 13.61 | 0.139 | 1.28 | 1.28 | 1.58 | 1.64 | 5.70 |
+| 4 | Overlap · batched waveform | 2.251 | 12.83 | 0.154 | 0.55 | 0.55 | 0.71 | 1.68 | 5.70 |
+| 8 | Serial · one waveform row | 2.860 | 16.44 | 0.169 | 1.77 | 1.80 | 2.36 | 2.57 | 5.75 |
+| 8 | Overlap · one waveform row | 2.916 | 16.36 | 0.171 | 0.94 | 0.99 | 1.33 | 2.51 | 5.61 |
+| 8 | Serial · batched waveform | 3.039 | 17.23 | 0.186 | 1.70 | 1.75 | 2.28 | 2.26 | 5.65 |
+| 8 | Overlap · batched waveform | 3.132 | 17.25 | 0.182 | 0.78 | 0.78 | 1.09 | 2.29 | 5.51 |
+| 16 | Serial · one waveform row | 3.100 | 17.53 | 0.244 | 2.25 | 2.77 | 3.98 | 4.26 | 5.63 |
+| 16 | Overlap · one waveform row | 3.175 | 17.67 | 0.243 | 1.48 | 2.02 | 2.92 | 4.18 | 5.54 |
+| 16 | Serial · batched waveform | 3.587 | 20.23 | 0.241 | 2.04 | 2.24 | 3.37 | 3.57 | 5.66 |
+| 16 | Overlap · batched waveform | 3.705 | 20.15 | 0.270 | 1.11 | 1.33 | 2.07 | 3.28 | 5.44 |
+
+Each replay runs on one width. Events count client audio chunks
+and shared counts chunks rendered with another client. Peak is the
+largest number of real requests in one replay. Positions include
+context and padded lanes. Values are medians of three pass counts.
+
+| Clients | Schedule | Replays | Events | Shared | Peak | Positions |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | Serial · one waveform row | 72 | 72 | 0 | 1 | 9,600 |
+| 4 | Overlap · one waveform row | 107 | 107 | 0 | 1 | 11,280 |
+| 4 | Serial · batched waveform | 70 | 72 | 4 | 2 | 9,600 |
+| 4 | Overlap · batched waveform | 97 | 133 | 65 | 3 | 13,200 |
+| 8 | Serial · one waveform row | 71 | 71 | 0 | 1 | 9,600 |
+| 8 | Overlap · one waveform row | 78 | 78 | 0 | 1 | 9,792 |
+| 8 | Serial · batched waveform | 59 | 72 | 22 | 4 | 9,744 |
+| 8 | Overlap · batched waveform | 50 | 107 | 90 | 5 | 11,856 |
+| 16 | Serial · one waveform row | 68 | 68 | 0 | 1 | 9,168 |
+| 16 | Overlap · one waveform row | 73 | 73 | 0 | 1 | 9,408 |
+| 16 | Serial · batched waveform | 42 | 69 | 41 | 8 | 9,648 |
+| 16 | Overlap · batched waveform | 39 | 90 | 76 | 8 | 10,512 |
 
 ## Individual passes
 
@@ -229,3 +271,107 @@ Pass 3 · [Requests](window-3.csv) · [Batches](window-3-batches.csv) · [Replay
 | 4 | 10.96 | 2.190 | 12.48 | 0.55 | 0.55 | 0.66 | 1.74 | 5.70 | 143 | 14,064 |
 | 8 | 8.10 | 2.964 | 16.89 | 0.75 | 0.75 | 1.15 | 2.41 | 5.70 | 118 | 12,480 |
 | 16 | 6.24 | 3.846 | 20.83 | 1.12 | 1.26 | 1.92 | 2.94 | 5.42 | 90 | 10,320 |
+
+### Serial · one waveform row
+
+Pass 1 · [Requests](one-serial-1.csv) · [Batches](one-serial-1-batches.csv) · [Replays](one-serial-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.17 | 2.359 | 13.45 | 1.14 | 1.14 | 1.62 | 1.64 | 5.70 | 72 | 9,600 |
+| 8 | 8.39 | 2.860 | 16.44 | 1.77 | 1.80 | 2.36 | 2.57 | 5.75 | 71 | 9,600 |
+| 16 | 7.77 | 3.089 | 17.59 | 2.25 | 2.77 | 3.96 | 4.26 | 5.70 | 68 | 9,312 |
+
+Pass 2 · [Requests](one-serial-2.csv) · [Batches](one-serial-2-batches.csv) · [Replays](one-serial-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.20 | 2.353 | 13.41 | 1.32 | 1.32 | 1.59 | 1.61 | 5.70 | 72 | 9,600 |
+| 8 | 8.44 | 2.844 | 15.66 | 1.77 | 1.80 | 2.25 | 2.46 | 5.50 | 72 | 9,408 |
+| 16 | 7.71 | 3.112 | 17.53 | 2.29 | 2.79 | 4.02 | 4.09 | 5.63 | 67 | 9,168 |
+
+Pass 3 · [Requests](one-serial-3.csv) · [Batches](one-serial-3-batches.csv) · [Replays](one-serial-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.33 | 2.324 | 13.25 | 1.23 | 1.23 | 1.60 | 1.62 | 5.70 | 72 | 9,600 |
+| 8 | 8.38 | 2.863 | 16.46 | 1.79 | 1.82 | 2.37 | 2.57 | 5.75 | 71 | 9,600 |
+| 16 | 7.74 | 3.100 | 17.04 | 2.21 | 2.76 | 3.98 | 4.27 | 5.50 | 68 | 9,072 |
+
+### Overlap · one waveform row
+
+Pass 1 · [Requests](one-overlap-1.csv) · [Batches](one-overlap-1-batches.csv) · [Replays](one-overlap-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.67 | 2.249 | 12.82 | 0.65 | 0.65 | 0.72 | 1.75 | 5.70 | 107 | 11,280 |
+| 8 | 8.23 | 2.917 | 16.34 | 0.94 | 0.99 | 1.33 | 2.51 | 5.60 | 78 | 9,792 |
+| 16 | 7.56 | 3.175 | 17.30 | 1.46 | 1.86 | 2.85 | 4.26 | 5.45 | 75 | 9,408 |
+
+Pass 2 · [Requests](one-overlap-2.csv) · [Batches](one-overlap-2-batches.csv) · [Replays](one-overlap-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.65 | 2.253 | 12.84 | 0.63 | 0.63 | 0.72 | 1.71 | 5.70 | 107 | 11,280 |
+| 8 | 8.23 | 2.916 | 16.36 | 0.94 | 0.99 | 1.31 | 2.50 | 5.61 | 78 | 9,792 |
+| 16 | 7.42 | 3.235 | 17.92 | 1.56 | 2.02 | 2.92 | 3.68 | 5.54 | 72 | 9,216 |
+
+Pass 3 · [Requests](one-overlap-3.csv) · [Batches](one-overlap-3-batches.csv) · [Replays](one-overlap-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.72 | 2.239 | 12.76 | 0.62 | 0.62 | 0.76 | 1.71 | 5.70 | 108 | 11,328 |
+| 8 | 8.29 | 2.893 | 16.64 | 0.95 | 0.98 | 1.34 | 2.51 | 5.75 | 78 | 9,936 |
+| 16 | 7.65 | 3.137 | 17.67 | 1.48 | 2.15 | 3.10 | 4.18 | 5.63 | 73 | 9,456 |
+
+### Serial · batched waveform
+
+Pass 1 · [Requests](many-serial-1.csv) · [Batches](many-serial-1-batches.csv) · [Replays](many-serial-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.03 | 2.393 | 13.64 | 1.28 | 1.28 | 1.58 | 1.64 | 5.70 | 72 | 9,600 |
+| 8 | 7.90 | 3.039 | 17.17 | 1.78 | 1.80 | 2.32 | 2.41 | 5.65 | 72 | 9,792 |
+| 16 | 6.30 | 3.811 | 20.13 | 2.04 | 2.24 | 3.07 | 3.50 | 5.28 | 69 | 9,168 |
+
+Pass 2 · [Requests](many-serial-2.csv) · [Batches](many-serial-2-batches.csv) · [Replays](many-serial-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.06 | 2.385 | 13.60 | 1.31 | 1.31 | 1.59 | 1.64 | 5.70 | 72 | 9,600 |
+| 8 | 7.90 | 3.037 | 17.46 | 1.67 | 1.72 | 2.26 | 2.24 | 5.75 | 71 | 9,744 |
+| 16 | 6.69 | 3.587 | 20.31 | 1.98 | 2.17 | 3.43 | 3.57 | 5.66 | 69 | 9,648 |
+
+Pass 3 · [Requests](many-serial-3.csv) · [Batches](many-serial-3-batches.csv) · [Replays](many-serial-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.05 | 2.387 | 13.61 | 1.26 | 1.26 | 1.57 | 1.61 | 5.70 | 72 | 9,600 |
+| 8 | 7.82 | 3.071 | 17.23 | 1.70 | 1.75 | 2.28 | 2.26 | 5.61 | 72 | 9,648 |
+| 16 | 6.77 | 3.547 | 20.23 | 2.17 | 2.39 | 3.37 | 3.87 | 5.70 | 68 | 9,648 |
+
+### Overlap · batched waveform
+
+Pass 1 · [Requests](many-overlap-1.csv) · [Batches](many-overlap-1-batches.csv) · [Replays](many-overlap-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.62 | 2.261 | 12.89 | 0.56 | 0.56 | 0.71 | 1.59 | 5.70 | 129 | 13,008 |
+| 8 | 7.66 | 3.132 | 17.24 | 0.78 | 0.78 | 1.08 | 2.33 | 5.50 | 113 | 12,096 |
+| 16 | 6.44 | 3.727 | 20.15 | 1.11 | 1.33 | 1.97 | 3.24 | 5.41 | 90 | 10,656 |
+
+Pass 2 · [Requests](many-overlap-2.csv) · [Batches](many-overlap-2-batches.csv) · [Replays](many-overlap-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.76 | 2.230 | 12.71 | 0.54 | 0.54 | 0.72 | 1.69 | 5.70 | 133 | 13,200 |
+| 8 | 7.81 | 3.074 | 17.25 | 0.78 | 0.78 | 1.13 | 2.29 | 5.61 | 107 | 11,856 |
+| 16 | 6.53 | 3.673 | 19.98 | 1.14 | 1.37 | 2.07 | 3.28 | 5.44 | 87 | 10,272 |
+
+Pass 3 · [Requests](many-overlap-3.csv) · [Batches](many-overlap-3-batches.csv) · [Replays](many-overlap-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | First PCM | Gap-free | p95 | Full | Length | Events | Positions |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 10.66 | 2.251 | 12.83 | 0.55 | 0.55 | 0.67 | 1.68 | 5.70 | 139 | 13,488 |
+| 8 | 7.63 | 3.146 | 17.34 | 0.86 | 0.86 | 1.09 | 2.28 | 5.51 | 105 | 11,664 |
+| 16 | 6.48 | 3.705 | 20.37 | 1.10 | 1.30 | 2.08 | 3.35 | 5.50 | 90 | 10,512 |

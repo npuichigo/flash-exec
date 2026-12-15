@@ -20,18 +20,29 @@ GRAPHS = {
     "window": "Unrolled window",
 }
 
+LIMITS = {
+    "one-serial": "Serial · one waveform row",
+    "one-overlap": "Overlap · one waveform row",
+    "many-serial": "Serial · batched waveform",
+    "many-overlap": "Overlap · batched waveform",
+}
+CASES = ENGINES | GRAPHS | LIMITS
+
 
 def settings(name):
     if name == "vllm":
         return None
-    return {
-        "schedule": "overlap",
+    config = {
+        "schedule": "serial" if name.endswith("-serial") else "overlap",
         "replay_streams": 3,
         "decode_attention": "sdpa" if name == "sdpa" else "cuda",
         "first_window": 24 if name == "early" else 48,
         "window": 96,
         "diffusion": name if name in GRAPHS else "step",
     }
+    if name.startswith("one-"):
+        config["waveform_max_batch"] = 1
+    return config
 
 
 def collect(source, target, name, run):
@@ -51,7 +62,7 @@ def study(root=DATA):
             dict(measurements(name, run, root=root, configuration=settings(name)))
             for run in PASSES
         ]
-        for name in (*ENGINES, *GRAPHS)
+        for name in CASES
     }
 
 
@@ -68,6 +79,22 @@ def table(data, names):
             )
 
 
+def activity(data):
+    for n in LOADS:
+        for name, label in LIMITS.items():
+            a = aggregate(data[name], n)
+            if (
+                name.startswith("many-")
+                and n == 16
+                and any(run[n]["peak"] < 2 for run in data[name])
+            ):
+                raise ValueError(f"no shared waveform replay for {name}")
+            yield (
+                f"| {n} | {label} | {a['replays']} | {a['events']} | "
+                f"{a['shared']} | {a['peak']} | {a['positions']:,} |"
+            )
+
+
 def report(data):
     lines = [
         "# Qwen2.5-Omni-3B served under load",
@@ -75,7 +102,7 @@ def report(data):
         "[Setup and interpretation](../servers.md) · [Rebuild](../servers.py)",
         "",
         "Each entry is the median of three passes with 24 measured replies",
-        "per load. All 1,512 replies passed the text and speech checks.",
+        "per load. All 2,376 replies passed the text and speech checks.",
         "Latency columns are in seconds. Text and first PCM are the medians",
         "of time to first text and audio. Gap-free and p95 measure the median",
         "and 95th percentile of the earliest uninterrupted playback start.",
@@ -92,13 +119,31 @@ def report(data):
         "",
         *table(data, GRAPHS),
         "",
+        "## Waveform batching and dependencies",
+        "",
+        "All four configurations use the direct KV decoder, three streams,",
+        "16 live slots and the same code budget on the server comparison GPU.",
+        "Each single-row run limits only the renderer. The Talker and Thinker",
+        "can still combine work across requests.",
+        "",
+        *table(data, LIMITS),
+        "",
+        "Each replay runs on one width. Events count client audio chunks",
+        "and shared counts chunks rendered with another client. Peak is the",
+        "largest number of real requests in one replay. Positions include",
+        "context and padded lanes. Values are medians of three pass counts.",
+        "",
+        "| Clients | Schedule | Replays | Events | Shared | Peak | Positions |",
+        "| ---: | --- | ---: | ---: | ---: | ---: | ---: |",
+        *activity(data),
+        "",
         "## Individual passes",
         "",
         "Wall includes the initial stagger and final drain. Events count",
         "audio chunks. Positions include both context and padded lanes.",
         "",
     ]
-    for name, label in {**ENGINES, **GRAPHS}.items():
+    for name, label in CASES.items():
         lines.extend([f"### {label}", ""])
         for run, series in enumerate(data[name], 1):
             stem = f"{name}-{run}"
@@ -128,7 +173,7 @@ def main():
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--extract", type=Path, help="client directory with checked.jsonl")
     parser.add_argument("--directory", type=Path, default=DATA)
-    parser.add_argument("--case", choices=(*ENGINES, *GRAPHS))
+    parser.add_argument("--case", choices=CASES)
     parser.add_argument("--pass-number", type=int, choices=PASSES)
     args = parser.parse_args()
     if args.extract:
