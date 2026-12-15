@@ -31,6 +31,7 @@ class Case:
     vocab: int = 248320
     draft: int = 1
     graph: dict | None = None
+    min_decode: int = 0
 
 
 PEERS = {
@@ -40,7 +41,7 @@ PEERS = {
 }
 
 
-def settings(case, doc, *, cases, clients, rate):
+def settings(case, doc, *, cases, clients, rate, trace=None):
     spec = cases[case]
     peer, _, tag = case.partition("-")
     engine = peer if tag else "flash"
@@ -56,7 +57,7 @@ def settings(case, doc, *, cases, clients, rate):
         and doc["warmup_cap"] == (512 if rate else 64)
         and doc["draft_tokens"] == spec.draft
         and doc["draft_vocab"] == spec.vocab
-        and doc.get("arrival_sha256") == TRACES.get(rate)
+        and doc.get("arrival_sha256") == (trace or TRACES.get(rate))
         and not doc["disable_overlap"]
         and not doc["sampling"]
         and (doc.get("graph_options") or None) == spec.graph
@@ -66,6 +67,7 @@ def settings(case, doc, *, cases, clients, rate):
     if engine == "flash":
         require(
             doc["prefill_delay_steps"] == spec.delay
+            and doc.get("prefill_delay_min_decode", 0) == spec.min_decode
             and doc["verification"] == spec.policy
             and doc["poll_us"] == 0
             and doc["settings"] == {},
