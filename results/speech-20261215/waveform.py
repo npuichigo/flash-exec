@@ -17,6 +17,9 @@ NAMES = {
     "budget": "Limit replay size",
     "adaptive": "Combine pending codes",
     "split": "Add split BF16 projections",
+    "prior": "Split BF16, repeated",
+    "attention": "Fused diffusion blocks",
+    "vocoder": "Add CUDA vocoder activation",
     "vllm": "vLLM-Omni",
 }
 PASSES = (1, 2, 3)
@@ -68,7 +71,7 @@ def replays(stem, kind, groups):
     for c, replies in groups.items():
         workload = [(w, n, lanes) for clients, w, n, lanes in rows if clients == c]
         for w, n, lanes in workload:
-            widest = 336 if kind in ("adaptive", "split") else 96
+            widest = 96 if kind in ("default", "budget") else 336
             if (
                 not 1 <= n <= c
                 or lanes != 1 << (n - 1).bit_length()
@@ -135,7 +138,7 @@ def report(data):
         "[Interpretation and setup](../waveform.md) · [Audit script](../waveform.py)",
         "",
         "Each row below takes the median of three passes of 24 requests each.",
-        "All 1,080 measured requests passed the text and speech checks.",
+        "All 1,728 measured requests passed the text and speech checks.",
         "The four delay columns give first PCM, gap-free start, its p95 and",
         "full response in seconds. Other delays are medians. Audio s/s divides",
         "the sum of generated audio durations by the full measurement interval.",

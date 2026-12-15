@@ -3,7 +3,7 @@
 [Interpretation and setup](../waveform.md) · [Audit script](../waveform.py)
 
 Each row below takes the median of three passes of 24 requests each.
-All 1,080 measured requests passed the text and speech checks.
+All 1,728 measured requests passed the text and speech checks.
 The four delay columns give first PCM, gap-free start, its p95 and
 full response in seconds. Other delays are medians. Audio s/s divides
 the sum of generated audio durations by the full measurement interval.
@@ -22,6 +22,15 @@ the sum of generated audio durations by the full measurement interval.
 | Add split BF16 projections | 4 | 0.934 | 5.19 | 1.15 | 1.24 | 1.51 | 4.16 |
 | Add split BF16 projections | 8 | 1.180 | 6.74 | 1.92 | 2.86 | 3.91 | 6.24 |
 | Add split BF16 projections | 16 | 1.413 | 7.79 | 2.11 | 6.21 | 8.24 | 9.23 |
+| Split BF16, repeated | 4 | 0.932 | 5.18 | 1.21 | 1.29 | 1.63 | 4.18 |
+| Split BF16, repeated | 8 | 1.168 | 6.76 | 1.93 | 2.91 | 4.07 | 6.30 |
+| Split BF16, repeated | 16 | 1.440 | 7.87 | 2.72 | 5.97 | 7.80 | 9.06 |
+| Fused diffusion blocks | 4 | 1.284 | 7.13 | 0.79 | 0.79 | 0.92 | 3.01 |
+| Fused diffusion blocks | 8 | 1.559 | 9.03 | 1.19 | 1.36 | 1.62 | 4.91 |
+| Fused diffusion blocks | 16 | 1.957 | 10.44 | 1.70 | 2.68 | 3.08 | 6.46 |
+| Add CUDA vocoder activation | 4 | 1.367 | 7.59 | 0.75 | 0.75 | 0.87 | 2.77 |
+| Add CUDA vocoder activation | 8 | 1.740 | 9.97 | 1.06 | 1.20 | 1.35 | 4.37 |
+| Add CUDA vocoder activation | 16 | 2.188 | 11.95 | 1.57 | 2.05 | 2.49 | 5.56 |
 | vLLM-Omni | 4 | 0.811 | 4.74 | 4.79 | 4.79 | 6.20 | 4.79 |
 | vLLM-Omni | 8 | 0.850 | 5.04 | 8.68 | 8.68 | 10.99 | 8.68 |
 | vLLM-Omni | 16 | 0.920 | 5.49 | 13.81 | 13.81 | 19.01 | 13.81 |
@@ -47,6 +56,15 @@ Each value is a separate median over the three passes.
 | Add split BF16 projections | 4 | 89 | 135 | 83 | 3 | 13,152 | 1,056 |
 | Add split BF16 projections | 8 | 51 | 110 | 90 | 5 | 12,096 | 864 |
 | Add split BF16 projections | 16 | 37 | 92 | 82 | 8 | 10,416 | 144 |
+| Split BF16, repeated | 4 | 90 | 132 | 72 | 3 | 12,960 | 768 |
+| Split BF16, repeated | 8 | 51 | 109 | 96 | 4 | 11,856 | 720 |
+| Split BF16, repeated | 16 | 37 | 93 | 84 | 8 | 10,320 | 240 |
+| Fused diffusion blocks | 4 | 136 | 144 | 15 | 2 | 12,672 | 0 |
+| Fused diffusion blocks | 8 | 100 | 148 | 84 | 4 | 13,776 | 720 |
+| Fused diffusion blocks | 16 | 59 | 143 | 121 | 8 | 13,200 | 624 |
+| Add CUDA vocoder activation | 4 | 141 | 144 | 6 | 2 | 12,672 | 0 |
+| Add CUDA vocoder activation | 8 | 101 | 146 | 79 | 4 | 13,536 | 672 |
+| Add CUDA vocoder activation | 16 | 65 | 141 | 110 | 8 | 12,912 | 336 |
 
 ## Individual passes
 
@@ -163,6 +181,87 @@ Pass 3 · [Requests](split-3.csv) · [Batches](split-3-batches.csv) · [Replays]
 | 4 | 25.70 | 0.934 | 5.19 | 0.166 | 1.15 | 1.71 | 4.16 | 5.55 | 131 |
 | 8 | 20.21 | 1.188 | 6.80 | 0.196 | 1.92 | 3.88 | 6.06 | 5.72 | 107 |
 | 16 | 17.42 | 1.378 | 7.71 | 0.281 | 2.11 | 7.97 | 9.23 | 5.59 | 92 |
+
+
+### Split BF16, repeated
+
+Pass 1 · [Requests](prior-1.csv) · [Batches](prior-1-batches.csv) · [Replays](prior-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 25.37 | 0.946 | 5.25 | 0.157 | 1.12 | 1.56 | 4.18 | 5.55 | 134 |
+| 8 | 20.73 | 1.158 | 6.69 | 0.175 | 1.93 | 4.40 | 6.41 | 5.78 | 107 |
+| 16 | 16.28 | 1.474 | 8.03 | 0.498 | 2.78 | 8.27 | 9.06 | 5.45 | 86 |
+
+Pass 2 · [Requests](prior-2.csv) · [Batches](prior-2-batches.csv) · [Replays](prior-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 25.75 | 0.932 | 5.18 | 0.158 | 1.26 | 1.74 | 4.18 | 5.55 | 126 |
+| 8 | 20.55 | 1.168 | 6.76 | 0.200 | 1.69 | 4.07 | 6.30 | 5.79 | 115 |
+| 16 | 16.79 | 1.430 | 7.87 | 0.281 | 2.06 | 7.80 | 8.28 | 5.51 | 96 |
+
+Pass 3 · [Requests](prior-3.csv) · [Batches](prior-3-batches.csv) · [Replays](prior-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 26.01 | 0.923 | 5.12 | 0.149 | 1.21 | 1.63 | 4.05 | 5.55 | 132 |
+| 8 | 20.13 | 1.192 | 6.83 | 0.206 | 1.97 | 3.72 | 6.24 | 5.72 | 109 |
+| 16 | 16.67 | 1.440 | 7.84 | 0.319 | 2.72 | 7.52 | 9.12 | 5.45 | 93 |
+
+
+### Fused diffusion blocks
+
+Pass 1 · [Requests](attention-1.csv) · [Batches](attention-1-batches.csv) · [Replays](attention-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 18.75 | 1.280 | 7.11 | 0.173 | 0.79 | 1.04 | 3.02 | 5.55 | 144 |
+| 8 | 15.40 | 1.559 | 8.99 | 0.194 | 1.19 | 1.60 | 4.91 | 5.77 | 148 |
+| 16 | 12.39 | 1.938 | 10.44 | 0.373 | 1.80 | 3.14 | 6.46 | 5.39 | 143 |
+
+Pass 2 · [Requests](attention-2.csv) · [Batches](attention-2-batches.csv) · [Replays](attention-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 18.66 | 1.286 | 7.14 | 0.168 | 0.81 | 0.92 | 2.97 | 5.55 | 144 |
+| 8 | 15.47 | 1.551 | 9.03 | 0.199 | 1.15 | 1.63 | 4.94 | 5.82 | 149 |
+| 16 | 12.21 | 1.965 | 10.89 | 0.294 | 1.70 | 3.01 | 6.58 | 5.54 | 145 |
+
+Pass 3 · [Requests](attention-3.csv) · [Batches](attention-3-batches.csv) · [Replays](attention-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 18.69 | 1.284 | 7.13 | 0.161 | 0.78 | 0.88 | 3.01 | 5.55 | 144 |
+| 8 | 15.30 | 1.568 | 9.04 | 0.182 | 1.22 | 1.62 | 4.88 | 5.77 | 148 |
+| 16 | 12.26 | 1.957 | 10.31 | 0.277 | 1.66 | 3.08 | 6.11 | 5.27 | 139 |
+
+
+### Add CUDA vocoder activation
+
+Pass 1 · [Requests](vocoder-1.csv) · [Batches](vocoder-1-batches.csv) · [Replays](vocoder-1-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 17.56 | 1.367 | 7.59 | 0.167 | 0.75 | 0.87 | 2.80 | 5.55 | 144 |
+| 8 | 13.47 | 1.782 | 9.95 | 0.202 | 1.06 | 1.34 | 4.16 | 5.58 | 142 |
+| 16 | 10.57 | 2.271 | 11.98 | 0.328 | 1.58 | 2.52 | 5.56 | 5.27 | 139 |
+
+Pass 2 · [Requests](vocoder-2.csv) · [Batches](vocoder-2-batches.csv) · [Replays](vocoder-2-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 17.55 | 1.367 | 7.59 | 0.157 | 0.75 | 0.88 | 2.77 | 5.55 | 144 |
+| 8 | 13.79 | 1.740 | 9.97 | 0.205 | 1.10 | 1.37 | 4.37 | 5.73 | 146 |
+| 16 | 10.97 | 2.188 | 11.72 | 0.280 | 1.42 | 2.49 | 5.55 | 5.36 | 141 |
+
+Pass 3 · [Requests](vocoder-3.csv) · [Batches](vocoder-3-batches.csv) · [Replays](vocoder-3-replays.csv)
+
+| Clients | Wall | Req/s | Audio s/s | Text | Audio | p95 | Full | Length | Events |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 17.57 | 1.366 | 7.58 | 0.157 | 0.75 | 0.84 | 2.73 | 5.55 | 144 |
+| 8 | 13.88 | 1.729 | 9.97 | 0.197 | 1.05 | 1.35 | 4.41 | 5.77 | 147 |
+| 16 | 11.02 | 2.178 | 11.95 | 0.322 | 1.57 | 2.42 | 5.76 | 5.49 | 143 |
 
 
 ### vLLM-Omni
