@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -33,10 +34,11 @@ struct Step {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc != 2) return 2;
+    if (argc != 2 && (argc != 3 || std::string_view(argv[2]) != "--mma")) return 2;
     using namespace flash;
-    Limits limits{.slots = 11, .context = 512, .rows = 301};
+    Limits limits{.slots = 25, .context = 512, .rows = 301};
     qwen::Options options;
+    if (argc == 3) options.mma = 2;
     options.kv_tokens = 0;
     options.trace = true;
     auto runner = qwen::make_runner(qwen::Weights(argv[1]), limits, options);
@@ -69,6 +71,24 @@ int main(int argc, char** argv) try {
         mixed.check(*runner, 1);
         next.check(*runner, 0);
         for (int i = 0; i < limits.slots; ++i)
+            runner->release(i);
+    }
+    // Reuse a single-page graph across changing active rows. Reorder
+    // decode relative to prefill so feedback must follow the slot.
+    for (int n : {17, 22, 25, 19}) {
+        Step first, next;
+        for (int i = 0; i < n; ++i) {
+            if (!runner->reserve(i, 6)) throw std::runtime_error("page reservation");
+            first.capital(i, i % 2);
+            next.rows.push_back({n - i - 1, 5, Row::previous});
+            next.select.push_back(i);
+            next.expected.push_back(13);
+        }
+        runner->launch(0, {first.rows, first.select});
+        runner->launch(1, {next.rows, next.select});
+        first.check(*runner, 0);
+        next.check(*runner, 1);
+        for (int i = 0; i < n; ++i)
             runner->release(i);
     }
     runner->drain();

@@ -22,10 +22,14 @@ def cases(tok):
     sizes = (255, 256, 257, 511, 512, 513, 80, 128, 254, 259, 640,
              768, 769, 777, 1023, 1024, 1025, 1200, 1535, 1536, 1793,
              2020, 99, 320, 385, 192, 255, 260, 511, 769, 124, 65, 528)
+    # Exercise a padded batch entirely within one page before the longest
+    # rows cross into the second. Repeat with recycled pages.
+    short = (64, 95, 127, 99, 171, 193, 192, 158, 239, 240, 250, 247, 252,
+             237, 107, 218, 125, 236, 245)
     groups = []
-    for round_id in range(3):
+    for round_id, lengths in enumerate((sizes, sizes, sizes, short, short)):
         group = []
-        for i, size in enumerate(sizes):
+        for i, size in enumerate(lengths):
             prompts, answers = workload(tok, 8, size)
             index = (i + round_id) % 8
             group.append((prompts[index], 5 + (i * 7 + round_id) % 16, answers[index]))

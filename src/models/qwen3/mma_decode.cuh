@@ -1,4 +1,4 @@
-// One CTA per physical page and four sibling queries. A warp owns two
+// One CTA per physical page and a group of sibling queries. A warp owns two
 // groups of 16 tokens. Permuting K and Q dimensions together makes every
 // lane's vector loads contiguous. Transpose V in registers for the second
 // matrix product, leaving the HND cache usable by either prefill library.
@@ -16,27 +16,18 @@ __device__ __forceinline__ void mma16(float4& c, unsigned a0, unsigned a1, unsig
         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
 }
 
-template <bool Registers>
-__device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B* values,
-                                            Partial* output, const Row* rows, KVMap map, int heads,
-                                            int splits, const int* active) {
-    static_assert(Pages::size == 256 && head == 128);
-    int shard = blockIdx.x / (heads / 4);
-    int i = shard / splits, tile = shard % splits, a = blockIdx.x % (heads / 4) * 4;
-    if (active && i >= *active) return;
-    auto row = rows[i];
-    int length = min(Pages::size, row.position + 1 - tile * Pages::size);
-    if (row.slot < 0 || length <= 0) return;
+template <int G, bool Registers> __device__ __forceinline__ void mma_attention(Page page) {
+    static_assert((G == 2 || G == 4) && Pages::size == 256 && head == 128);
     int t = threadIdx.x, warp = t / 32, r = t % 32 / 4, c = t % 4;
-    auto offset = map.base(row.slot, tile, a / (heads / map.heads));
-    auto* q = qkv + (i * (heads + 2 * map.heads) + a + r % 4) * head;
+    int length = page.length;
+    auto* q = page.query + (r % G) * head;
     auto read = [](const B* p) { return *reinterpret_cast<const uint4*>(p); };
     auto load = [&](const B* p, int token, int column) {
-        return token < length ? read(p + offset + token * head + column) : uint4{};
+        return token < length ? read(p + token * head + column) : uint4{};
     };
-    __shared__ float peaks[4][8], sums[4][8];
-    __shared__ __align__(16) unsigned short weights[4][Registers ? 1 : 256];
-    __shared__ float partial[8][4][130];
+    __shared__ float peaks[G][8], sums[G][8];
+    __shared__ __align__(16) unsigned short weights[G][Registers ? 1 : 256];
+    __shared__ float partial[8][G][130];
     float4 dot[2]{};
 #pragma unroll
     for (int j = 0; j < head; j += 32) {
@@ -45,17 +36,17 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
 #pragma unroll
         for (int b = 0; b < 2; ++b) {
             int token = warp * 32 + b * 16 + r;
-            auto k0 = load(keys, token, d);
-            auto k1 = load(keys, token + 8, d);
+            auto k0 = load(page.key, token, d);
+            auto k1 = load(page.key, token + 8, d);
             mma16(dot[b], k0.x, k1.x, k0.y, k1.y, query.x, query.y);
             mma16(dot[b], k0.z, k1.z, k0.w, k1.w, query.z, query.w);
         }
     }
-    float peak[4];
+    float peak[G];
     uint2 fragments[2];
     if constexpr (Registers) {
-        // Each lane has two queries and four scores per query. The two
-        // columns for each head are duplicated in the 8-wide MMA result.
+        // Each lane has two queries and four scores per query. Each
+        // head repeats across the eight columns of the MMA result.
         // Keep logits, maxima and weights in registers. A register
         // transpose produces B for the PV product without shared memory.
         float hi0 = -INFINITY, hi1 = -INFINITY;
@@ -75,7 +66,7 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
             hi0 = fmaxf(hi0, __shfl_xor_sync(0xffffffff, hi0, d));
             hi1 = fmaxf(hi1, __shfl_xor_sync(0xffffffff, hi1, d));
         }
-        if (!r && c < 2) {
+        if (!r && c < G / 2) {
             peaks[2 * c][warp] = hi0;
             peaks[2 * c + 1][warp] = hi1;
         }
@@ -100,13 +91,13 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
             s0 += __shfl_xor_sync(0xffffffff, s0, d);
             s1 += __shfl_xor_sync(0xffffffff, s1, d);
         }
-        if (!r && c < 2) {
+        if (!r && c < G / 2) {
             sums[2 * c][warp] = s0;
             sums[2 * c + 1][warp] = s1;
         }
     } else {
-        __shared__ float scores[4][256];
-        if (c < 2) {
+        __shared__ float scores[G][256];
+        if (c < G / 2) {
 #pragma unroll
             for (int b = 0; b < 2; ++b) {
                 int p = warp * 32 + b * 16 + r;
@@ -117,9 +108,9 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
             }
         }
         __syncthreads();
-        float score[4];
+        float score[G];
 #pragma unroll
-        for (int g = 0; g < 4; ++g) {
+        for (int g = 0; g < G; ++g) {
             score[g] = t < length ? scores[g][t] * 0.088388347648f : -INFINITY;
             float p = score[g];
 #pragma unroll
@@ -129,7 +120,7 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
         }
         __syncthreads();
 #pragma unroll
-        for (int g = 0; g < 4; ++g) {
+        for (int g = 0; g < G; ++g) {
             float p = peaks[g][t % 8];
 #pragma unroll
             for (int d = 4; d; d >>= 1)
@@ -153,22 +144,22 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
             w0 = fragments[b].x;
             w1 = fragments[b].y;
         } else {
-            auto* w = reinterpret_cast<const unsigned*>(weights[r % 4] + start + 2 * c);
+            auto* w = reinterpret_cast<const unsigned*>(weights[r % G] + start + 2 * c);
             w0 = w[0];
             w1 = w[4];
         }
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
             int d = j * 32 + c * 8;
-            auto v0 = load(values, start + r, d);
-            auto v1 = load(values, start + r + 8, d);
+            auto v0 = load(page.value, start + r, d);
+            auto v1 = load(page.value, start + r + 8, d);
             mma16(acc[j * 2], transpose8(v0.x), transpose8(v0.y), transpose8(v1.x), transpose8(v1.y),
                   w0, w1);
             mma16(acc[j * 2 + 1], transpose8(v0.z), transpose8(v0.w), transpose8(v1.z),
                   transpose8(v1.w), w0, w1);
         }
     }
-    if (c < 2) {
+    if (c < G / 2) {
 #pragma unroll
         for (int j = 0; j < 8; ++j) {
             int d = j / 2 * 32 + j % 2 * 4 + r / 2 * 8 + r % 2;
@@ -180,12 +171,10 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
     }
     __syncthreads();
 #pragma unroll
-    for (int h = 0; h < 4; h += 2) {
+    for (int h = 0; h < G; h += 2) {
         int g = h + t / head, d = t % head;
-        auto& dst = output[shard * heads + a + g];
         if constexpr (Registers) {
-            // One barrier in total. Merge independent warp softmax states
-            // in FP32, then merge the pages of each request as usual.
+            // Merge independent warp softmax states in FP32.
             float p = peaks[g][t % 8], top = p;
 #pragma unroll
             for (int j = 1; j < 8; j *= 2)
@@ -198,25 +187,15 @@ __device__ __forceinline__ void decode_mma4(const B* qkv, const B* keys, const B
 #pragma unroll
             for (int j = 1; j < 8; j *= 2)
                 total += __shfl_xor_sync(0xffffffff, total, j);
-            dst.numerator[d] = y;
-            if (!d) {
-                dst.sum = total;
-                dst.peak = top;
-            }
+            page.store(g, d, y, total, top);
         } else {
-            float y = 0;
+            float y = 0, z = 0;
 #pragma unroll
-            for (int j = 0; j < 8; ++j)
+            for (int j = 0; j < 8; ++j) {
                 y += partial[j][g][d];
-            dst.numerator[d] = y;
-            if (!d) {
-                float sum = 0;
-#pragma unroll
-                for (int j = 0; j < 8; ++j)
-                    sum += sums[g][j];
-                dst.sum = sum;
-                dst.peak = peak[g];
+                z += sums[g][j];
             }
+            page.store(g, d, y, z, peak[g]);
         }
     }
 }

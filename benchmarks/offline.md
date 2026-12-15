@@ -53,6 +53,16 @@ reuse across repetitions. The Flash Exec row budget counts prompt and
 decode rows in a step. The other engines retain their own batching
 policies.
 
+On Hopper, the built-in paged decoder uses FP32 attention weights by
+default. Set `FLASH_MMA=2` to use Tensor Cores with two or four queries
+per KV head. This rounds the unnormalized softmax weights to BF16 and
+keeps the sums and accumulators in FP32. Generated tokens can change.
+The shared-memory variant (`FLASH_MMA=1`) applies to grouped reductions
+of four queries in mixed or multi-page batches. The
+[single-page path](../docs/design.md) combines the cache update and
+attention when a single block can own all readers of a KV head.
+External XQA and FlashAttention decode paths use their own kernels.
+
 ## Baseline adapters
 
 Use the public offline APIs in vLLM 0.34.0 and SGLang 1.0.0. The two

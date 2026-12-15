@@ -196,20 +196,16 @@ struct PagedBackend {
         return {padded, padded};
     }
 
-    template <int G> void decode(int n, B* tmp, B* k, B* v, B* out, Row* rows) {
+    template <int G, int Mma = 0, bool Direct = false>
+    void decode(int n, B* tmp, B* k, B* v, B* out, Row* rows, PageNorm norm = {}) {
         int tiles = mixed ? pages.width : splits;
         const int* active = mixed ? schedule + words() : nullptr;
-        if (G == 4 && mma == 2)
-            res.launch<decode_mma4<true>>(n * (s.heads / G) * tiles, 256, tmp, k, v, partial, rows, map,
-                                          s.heads, tiles, active);
-        else if (G == 4 && mma)
-            res.launch<decode_mma4<false>>(n * (s.heads / G) * tiles, 256, tmp, k, v, partial, rows,
-                                           map, s.heads, tiles, active);
-        else
-            res.launch<decode_pages<G>>(n * (s.heads / G) * tiles, 256, tmp, k, v, partial, rows, map,
-                                        s.heads, tiles, active);
-        res.launch<merge_pages>(n * s.heads, 32, partial, out, rows, s.heads, tiles, active);
+        res.launch<decode_pages<G, Mma, Direct>>(n * (s.heads / G) * tiles, 256, tmp, k, v, partial,
+                                                 rows, map, s.heads, tiles, active, norm, out);
+        if constexpr (!Direct)
+            res.launch<merge_pages>(n * s.heads, 32, partial, out, rows, s.heads, tiles, active);
     }
+
     void attention(int layer, int n, B* tmp, const B* qw, const B* kw, B* k, B* v, B* out, Row* rows) {
         int warps = n * (s.heads + s.kv_heads);
 #ifdef FLASH_XQA
@@ -221,6 +217,14 @@ struct PagedBackend {
             return;
         }
 #endif
+        // Only a complete group of queries in a single page can update
+        // its own K/V without synchronizing with other blocks.
+        if (splits == 1 && !packed_decode && s.heads == sharing * s.kv_heads) {
+            PageNorm norm{qw, kw, rotary};
+            if (sharing == 2 && mma == 2) return decode<2, 2, true>(n, tmp, k, v, out, rows, norm);
+            if (sharing == 2) return decode<2, 0, true>(n, tmp, k, v, out, rows, norm);
+            if (sharing == 4 && mma == 2) return decode<4, 2, true>(n, tmp, k, v, out, rows, norm);
+        }
         if (n <= 16)
             res.launch<prepare_pages<1>>(warps, 32, tmp, qw, kw, k, v, rows, map, s.heads, rotary, n,
                                          static_cast<B*>(nullptr), out);
@@ -239,8 +243,14 @@ struct PagedBackend {
         };
         auto previous = [&] {
             int count = std::min(n, l.slots);
-            if (sharing == 4)
+            if (sharing == 4 && mma == 2)
+                decode<4, 2>(count, tmp, k, v, out, rows);
+            else if (sharing == 4 && mma == 1)
+                decode<4, 1>(count, tmp, k, v, out, rows);
+            else if (sharing == 4)
                 decode<4>(count, tmp, k, v, out, rows);
+            else if (sharing == 2 && mma == 2)
+                decode<2, 2>(count, tmp, k, v, out, rows);
             else if (sharing == 2)
                 decode<2>(count, tmp, k, v, out, rows);
             else
