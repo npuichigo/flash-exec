@@ -328,31 +328,37 @@ with `Model(backend="cuda")` and run without PyTorch.
 ### What happens when the speech budget runs out?
 
 Suppose the Talker hits its step limit just as Token2Wav starts a
-nine-step diffusion window. **stdexec carries the cancellation across
+nine-step diffusion window. **stdexec carries cancellation across
 stages.** When the Talker reports an error, `when_all` requests stop
-for its siblings. The renderer reads that stop token from its sender
-environment and checks it after each GPU completion.
+for its siblings. By default the renderer checks its stop token
+[between steps](src/models/qwen25_omni/pipeline.hpp).
+
+Can we launch the entire window as **one CUDA Graph** and still stop
+early? Register a callback on that same token. It can set a flag
+while the coroutine is suspended.
 
 ```cpp
 auto stop = co_await ex::read_env(ex::get_stop_token);
-// Once a window is ready
-for (int i = 0; i < steps; ++i) {
-    Denoise step{window, i == 0, i + 1 == steps};
-    auto samples = co_await renderer_.step(0, step);
-    if (stop.stop_requested()) co_return;
-    if (step.end) sink_.audio(window, samples);
-}
+auto cancel = [this]() noexcept { waveform_.cancel(); };
+ex::stop_callback_for_t<decltype(stop), decltype(cancel)> forward(stop, cancel);
 ```
 
-Cancellation is cooperative. The GPU finishes the step already in
-flight. The coroutine skips the remaining work, and the caller receives
-the original error without a partial audio chunk.
+The [GPU loop](src/models/qwen25_omni/conditional.cu) reads the flag
+after each step. On stop it skips the remaining steps and the vocoder.
+The coroutine waits for completion and returns the original error
+without sending a partial window.
 
-With a 50-step speech budget and a 48-code first window on one H100,
-the renderer stopped after **1 of 9 steps** in all six paired trials.
-Median time from submission to the budget error fell from **562 ms to
-294 ms** compared with queueing the entire window up front.
-[Inspect the cancellation experiment](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215#what-does-awaiting-one-diffusion-step-buy).
+| Qwen2.5-Omni on one H100 | First audio | Budget error | Steps before stop |
+| --- | ---: | ---: | ---: |
+| Await each step | 596 ms | 311 ms | 1 of 9 |
+| One unrolled graph | 596 ms | 546 ms | 9 of 9 |
+| One conditional graph | 596 ms | **310 ms** | **1 of 9** |
+
+Each row covers 12 full replies and 12 requests with a 50-step speech
+budget. First audio barely changed. The conditional graph also reduced
+median CPU time on the submitting thread from 22.1 to 17.4 ms per full
+reply. [Try the three modes](docs/omni.md#put-an-entire-window-in-one-graph)
+or [inspect the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-graphs-20261215).
 
 ## Run with real models
 

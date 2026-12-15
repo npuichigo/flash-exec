@@ -1,8 +1,9 @@
 // The caller owns the graphs, their tensor storage and three CUDA streams.
-// Only the progress thread touches the pinned mailboxes between replays.
+// A conditional renderer can also observe its pinned stop flag mid-replay.
 #include "pipeline.hpp"
 #include "../../cuda/completion.hpp"
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -24,7 +25,9 @@ struct DecodeGraphs {
 struct AudioGraphs {
     CUstream stream;
     CUgraphExec begin, step, end;
-    std::int64_t* range;
+    // Pinned words for begin, end and a stop flag. The graph copies
+    // only the first two. A conditional loop reads the third in place.
+    std::int64_t* control;
     float* samples;
     int size, steps;
 };
@@ -61,18 +64,25 @@ struct Renderer {
     int current = 0;
 
     int steps(Window w) const { return windows[w.first ? 1 : 0].steps; }
+    void cancel() noexcept {
+        static_assert(std::atomic_ref<std::int64_t>::is_always_lock_free);
+        for (int i = 0; i < 2; ++i) {
+            if (!windows[i].begin)
+                std::atomic_ref(windows[i].control[2]).store(1, std::memory_order_release);
+        }
+    }
     void launch(int, Denoise step) {
         const auto& w = step.window;
         current = w.first ? 1 : 0;
         auto& graphs = windows[current];
         if (step.begin) {
             if (!times.chunks) times.render_start = timer.ms();
-            graphs.range[0] = w.begin;
-            graphs.range[1] = w.end;
-            check(cuGraphLaunch(graphs.begin, graphs.stream));
+            graphs.control[0] = w.begin;
+            graphs.control[1] = w.end;
+            if (graphs.begin) check(cuGraphLaunch(graphs.begin, graphs.stream));
         }
         check(cuGraphLaunch(graphs.step, graphs.stream));
-        if (step.end) check(cuGraphLaunch(graphs.end, graphs.stream));
+        if (step.end && graphs.end) check(cuGraphLaunch(graphs.end, graphs.stream));
         event.record(graphs.stream);
     }
     std::optional<std::span<float>> poll(int) {
@@ -128,9 +138,12 @@ extern "C" int flash_omni(const Limits* limits, const DecodeGraphs* text, const 
         for (int i = 0; i < 2; ++i) {
             auto& a = audio[i];
             int width = i ? limits->window : limits->first_window;
-            if (!a.stream || !a.begin || !a.step || !a.end || !a.range || !a.samples || a.steps < 1 ||
+            bool whole = !a.begin && !a.end && a.steps == 1;
+            bool split = a.begin && a.end && a.steps > 0;
+            if (!a.stream || (!whole && !split) || !a.step || !a.control || !a.samples ||
                 a.size != width * samples_per_code)
                 throw std::invalid_argument("invalid audio graphs or output size");
+            if (whole) a.control[2] = 0;
         }
 
         *times = {};

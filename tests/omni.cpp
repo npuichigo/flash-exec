@@ -41,6 +41,8 @@ struct Renderer {
     float sample = 1;
     int calls = 0, drains = 0, first_at = 0;
     bool fail = false;
+    bool cancelled = false;
+    void cancel() noexcept { cancelled = true; }
     int steps(Window) const { return 3; }
     void launch(int, Denoise step) {
         if (fail) throw std::runtime_error("render");
@@ -92,7 +94,7 @@ void check(int length, Schedule schedule, int width) {
     }
     assert(sent == length && output.windows.back().final);
     assert(wave.calls == 3 * static_cast<int>(output.windows.size()));
-    assert(!thinker.drains && !talker.drains && !wave.drains);
+    assert(!thinker.drains && !talker.drains && !wave.drains && !wave.cancelled);
 }
 
 void failure(std::string_view fault, std::string_view expected, Schedule schedule) {
@@ -129,7 +131,7 @@ void failure(std::string_view fault, std::string_view expected, Schedule schedul
     if (fault == "client" && schedule != Schedule::serial) assert(talker.launched < talker.length);
     if (fault == "mid-window") {
         assert(wave.calls < 3 && output.windows.empty());
-        if (schedule != Schedule::serial) assert(wave.calls > 0);
+        if (schedule != Schedule::serial) assert(wave.calls > 0 && wave.cancelled);
     }
     if (fault == "text client") {
         assert(wave.calls == (schedule == Schedule::overlap ? 1 : 0));

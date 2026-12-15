@@ -12,6 +12,7 @@ from .waveform import Waveform
 
 # These indices are the Schedule values at the native boundary.
 SCHEDULES = ("serial", "overlap", "text-first")
+DIFFUSION = ("step", "window", "conditional")
 
 
 class _Limits(ct.Structure):
@@ -31,7 +32,9 @@ class _Decoder(ct.Structure):
 
 
 class _Audio(ct.Structure):
-    _fields_ = [(k, ct.c_void_p) for k in ("stream", "start", "step", "end", "span", "pcm")] + [
+    _fields_ = [
+        (k, ct.c_void_p) for k in ("stream", "start", "step", "end", "control", "pcm")
+    ] + [
         ("size", ct.c_int),
         ("steps", ct.c_int),
     ]
@@ -39,13 +42,13 @@ class _Audio(ct.Structure):
     def __init__(self, stream, stage):
         super().__init__(
             stream.cuda_stream,
-            stage.start.raw_cuda_graph_exec(),
+            stage.start.raw_cuda_graph_exec() if stage.start is not None else None,
             stage.step.raw_cuda_graph_exec(),
-            stage.end.raw_cuda_graph_exec(),
-            stage.host_range.data_ptr(),
+            stage.end.raw_cuda_graph_exec() if stage.end is not None else None,
+            stage.control.data_ptr(),
             stage.pcm.data_ptr(),
             stage.pcm.numel(),
-            stage.steps,
+            stage.steps if stage.start is not None else 1,
         )
 
 
@@ -103,6 +106,7 @@ class Session:
         code_limit=1024,
         first_window=48,
         window=96,
+        diffusion="step",
     ):
         self._run = _load()
         self._lock = Lock()
@@ -117,6 +121,8 @@ class Session:
             raise ValueError("invalid decoder limits")
         if not 8 <= first_window <= window <= 32768:
             raise ValueError("require 8 <= first_window <= window <= 32768")
+        if diffusion not in DIFFUSION:
+            raise ValueError(f"expected diffusion in {DIFFUSION}")
         if capacity is None:
             capacity = inputs.input_ids.size(1)
         if (
@@ -146,7 +152,7 @@ class Session:
                 stream.synchronize()
             with torch.cuda.stream(self.streams[2]):
                 for wave in self.windows.values():
-                    wave.capture()
+                    wave.capture(diffusion)
             self.streams[2].synchronize()
             self._graphs = (
                 _Decoder(self.streams[0], self.thinker),
@@ -179,7 +185,7 @@ class Session:
         finally:
             self._lock.release()
 
-    def run(self, on_text, on_audio, *, schedule="overlap"):
+    def run(self, on_text, on_audio, *, schedule="overlap", speech_budget=None):
         """Deliver token IDs and owned 24 kHz float32 chunks on this thread.
 
         Callbacks run on the progress path. Keep them short. Raising from a
@@ -187,21 +193,27 @@ class Session:
         Times in the returned dict count milliseconds from native submission.
         Choose "overlap" to start both consumers early, "text-first" to
         defer speech until the text is complete or "serial" to wait at
-        both boundaries.
+        both boundaries. An optional speech_budget limits Talker steps
+        including EOS for this request without resizing the captured graphs.
         """
         if schedule not in SCHEDULES:
             raise ValueError(f"expected one of {SCHEDULES}")
+        limits = _Limits.from_buffer_copy(self._limits)
+        if speech_budget is not None:
+            if not isinstance(speech_budget, int) or not 2 <= speech_budget <= limits.codes:
+                raise ValueError(f"speech_budget must be an integer from 2 to {limits.codes}")
+            limits.codes = speech_budget
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("this session is already running")
         try:
             if not self._prepared:
                 raise RuntimeError("prepare a valid prompt before running this session")
             with torch.cuda.device(self.device):
-                return self._deliver(on_text, on_audio, SCHEDULES.index(schedule))
+                return self._deliver(on_text, on_audio, SCHEDULES.index(schedule), limits)
         finally:
             self._lock.release()
 
-    def _deliver(self, on_text, on_audio, schedule):
+    def _deliver(self, on_text, on_audio, schedule, limits):
         # Exceptions must never unwind through a C callback.
         errors = []
 
@@ -226,7 +238,7 @@ class Session:
         times = _Timings()
         message = ct.create_string_buffer(512)
         result = self._run(
-            self._limits, *self._graphs, text, audio, schedule, times, message, len(message)
+            limits, *self._graphs, text, audio, schedule, times, message, len(message)
         )
         if errors:
             raise errors[0]

@@ -12,7 +12,7 @@ from scipy.signal import resample_poly
 from transformers import TextStreamer
 
 from . import Model
-from .runtime import SCHEDULES
+from .runtime import DIFFUSION, SCHEDULES
 
 
 def read_audio(path):
@@ -32,10 +32,13 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("answer.wav"))
     parser.add_argument("--speaker", choices=["Chelsie", "Ethan"], default="Chelsie")
     parser.add_argument("--schedule", choices=SCHEDULES, default="overlap")
+    parser.add_argument("--diffusion", choices=DIFFUSION, default="step")
     parser.add_argument(
         "--first-window", type=int, default=48, help="speech codes in the first window"
     )
-    parser.add_argument("--window", type=int, default=96, help="speech codes per subsequent window")
+    parser.add_argument(
+        "--window", type=int, default=96, help="speech codes per subsequent window"
+    )
     parser.add_argument("--text-limit", type=int, default=128)
     parser.add_argument("--code-limit", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=42)
@@ -60,6 +63,7 @@ def main():
         seed=args.seed,
         first_window=args.first_window,
         window=args.window,
+        diffusion=args.diffusion,
         text_limit=args.text_limit,
         code_limit=args.code_limit,
     )

@@ -39,6 +39,36 @@ def check_conditioning(session):
     torch.cuda.synchronize(session.device)
 
 
+def check_budget(session):
+    """Stop just after the renderer has acquired its first window."""
+    for limit in (1, 1025, 2.5):
+        try:
+            session.run(None, None, speech_budget=limit)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted invalid speech budget")
+    wave = session.windows[48]
+    with torch.inference_mode():
+        wave.pcm.fill_(float("nan"))
+        wave.index.zero_()
+    torch.cuda.synchronize(session.device)
+    chunks = []
+    try:
+        session.run(lambda _: None, chunks.append, speech_budget=50)
+    except RuntimeError as error:
+        if "speech limit" not in str(error):
+            raise
+    else:
+        raise AssertionError("lost speech budget error")
+    assert not chunks
+    if wave.start is None and not wave.conditional:
+        assert wave.index.item() == wave.steps
+    else:
+        assert 1 <= wave.index.item() < wave.steps
+        assert wave.pcm.isnan().all()
+
+
 def main():
     model = Model(sys.argv[1])
 
@@ -67,7 +97,7 @@ def main():
         else:
             raise AssertionError("lost callback error")
 
-    def check(inputs, expected, schedule):
+    def check(session, inputs, expected, schedule):
         session.prepare(inputs)
         ids, audio = [], []
         times = session.run(ids.append, audio.append, schedule=schedule)
@@ -96,17 +126,24 @@ def main():
             assert times["render_start"] <= times["codes_done"]
         return pcm
 
-    reply = check(red, "red", "overlap")
+    check_budget(session)
+    reply = check(session, red, "red", "overlap")
     # Feed generated speech back to the audio encoder. There is no color
     # hint or image on this turn. Change prompt length without recapture.
     heard = model.prompt(
         "What color did the speaker mention? Reply with the color.",
         audio=resample_poly(reply, 2, 3),
     )
-    check(heard, "red", "overlap")
-    check(blue, "blue", "overlap")
-    check(red, "red", "text-first")
-    check(red, "red", "serial")
+    check(session, heard, "red", "overlap")
+    check(session, blue, "blue", "overlap")
+    check(session, red, "red", "text-first")
+    check(session, red, "red", "serial")
+    for diffusion in sys.argv[2:] or ["window"]:
+        other = model.capture(red, capacity=384, diffusion=diffusion)
+        check_budget(other)
+        recovered = check(other, red, "red", "overlap")
+        assert np.corrcoef(reply, recovered)[0, 1] > 0.99
+        del other
     # A short decode budget is independent of the renderer's window size.
     short = model.capture(red, code_limit=2, first_window=48, window=48)
     try:
