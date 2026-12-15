@@ -4,6 +4,7 @@ import argparse
 from html import escape
 
 from figure import ACTIVE, COST, FIRST, MUTED, PAPER, TEXT
+from high_load import CLIENTS, aggregate, runs
 from load_records import HERE
 from load_report import read, statistics
 
@@ -15,10 +16,9 @@ SERIES = (
 LOADS = [4, 8, 12, 16, 24, 32]
 
 
-def draw(small):
+def draw(small, data, loads, repeated):
     w, h = (490, 928) if small else (1104, 537)
     pad = 25 if small else 36
-    data = {k: {c: statistics(g) for c, g in read(k).items()} for k, *_ in SERIES}
     title = "Qwen3-TTS under load"
     description = (
         "One H100. Flash Exec CUDA, vLLM-Omni fused with first audio priority and SGLang-Omni CuTeDSL. "
@@ -58,6 +58,8 @@ def draw(small):
 
     label(pad, 46, title, size=29 if small else 32, weight=800)
     subtitle = "0.6B  ·  One H100  ·  96 attempts per point"
+    if repeated:
+        subtitle = "0.6B  ·  One H100  ·  3 × 192 per point"
     if small:
         label(pad, 76, subtitle, MUTED, 18)
     else:
@@ -80,7 +82,7 @@ def draw(small):
         ymax = 4 * tick
 
         def x(c):
-            return round(x0 + (x1 - x0) * (c - LOADS[0]) / (LOADS[-1] - LOADS[0]), 2)
+            return round(x0 + (x1 - x0) * (c - loads[0]) / (loads[-1] - loads[0]), 2)
 
         def y(value):
             if not 0 <= value <= ymax:
@@ -90,31 +92,53 @@ def draw(small):
         for val in range(0, ymax + 1, tick):
             label(x0 - 12, y(val) + 6, val, MUTED, 16, align="end")
             path(f"M{x0} {y(val)}H{x1}", "#284153" if val else "#577486")
-        for c in LOADS:
+        for c in loads:
             label(x(c), y1 + 27, c, MUTED, 17, align="middle")
         for k, _, color, shape in reversed(SERIES):
-            pts = [(x(c), y(data[k][c][key])) for c in LOADS]
+            pts = [(x(c), y(data[k][c][key])) for c in loads]
             path("M" + " L".join(f"{px:g} {py:g}" for px, py in pts), color, 3)
             for px, py in pts:
                 symbol(px, py, shape, color)
-            value = data[k][LOADS[-1]][key]
-            label(x1 + 12, y(value) + 6, f"{value:.1f}", color, 19, weight=800)
+            value = data[k][loads[-1]][key]
+            offset = 0
+            if repeated and key == "audio_s_per_s":
+                # Two series finish within a pixel. Keep the points at
+                # their true locations and separate only the labels.
+                offset = {"cuda": 13, "vllm-first": -13}.get(k, 0)
+                if offset:
+                    path(f"M{x1 + 4} {y(value)}l10 {offset}", color, 1.7)
+            label(
+                x1 + (18 if offset else 12),
+                y(value) + 6 + offset,
+                f"{value:.1f}",
+                color,
+                19,
+                weight=800,
+            )
         label((x0 + x1) / 2, y1 + 56, "Concurrent clients", MUTED, 17, align="middle")
 
     width = w - 2 * pad if small else 489
     top = 191 if small else 153
-    panel(pad, top, width, "audio_s_per_s", "Audio seconds / second", 90, "Higher is better")
+    panel(
+        pad,
+        top,
+        width,
+        "audio_s_per_s",
+        "Audio seconds / second",
+        140 if repeated else 90,
+        "Higher is better",
+    )
     panel(
         pad if small else w - pad - width,
         top + 355 if small else top,
         width,
         "p95_continuous_ms",
         "Gap-free start · p95 ms",
-        60,
+        100 if repeated else 60,
         "Lower is better",
     )
-    total = sum(data["cuda"][c]["requests"] for c in LOADS)
-    counts = [sum(data[k][c]["completed"] for c in LOADS) for k, *_ in SERIES]
+    total = sum(data["cuda"][c]["attempts" if repeated else "requests"] for c in loads)
+    counts = [sum(data[k][c]["completed"] for c in loads) for k, *_ in SERIES]
     if small:
         path(f"M{pad} {h - 45}H{w - pad}", "#284153")
         label(pad, h - 17, f"Completed out of {total}", MUTED, 17)
@@ -135,15 +159,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    for small in (False, True):
-        name = "speech-load-small.svg" if small else "speech-load.svg"
-        path = HERE.parents[1] / "docs" / name
-        svg = draw(small)
-        if args.check:
-            if path.read_text() != svg:
-                raise SystemExit(f"out of date: {path}")
-        else:
-            path.write_text(svg)
+    original = {k: {c: statistics(g) for c, g in read(k).items()} for k, *_ in SERIES}
+    repeated = {
+        k: dict(aggregate(list(runs(stack))))
+        for k, stack in (("cuda", "flash"), ("vllm-first", "vllm"), ("sglang-cute", "sglang"))
+    }
+    for stem, data, loads in (("load", original, LOADS), ("batches", repeated, CLIENTS)):
+        for small in (False, True):
+            name = f"speech-{stem}{'-small' if small else ''}.svg"
+            path = HERE.parents[1] / "docs" / name
+            svg = draw(small, data, loads, stem == "batches")
+            if args.check:
+                if path.read_text() != svg:
+                    raise SystemExit(f"out of date: {path}")
+            else:
+                path.write_text(svg)
 
 
 if __name__ == "__main__":
