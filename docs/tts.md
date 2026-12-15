@@ -136,6 +136,7 @@ groups those operations into launches. Neither waits for A or C to
 reach B's position.
 
 Try [staggered clients](../benchmarks/speech/README.md#continuous-arrivals)
+or [read the H100 results](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md#how-many-slots)
 to see how latency changes as the number of clients exceeds the slot count.
 
 Choose when to start the codec for each request. For example, a file

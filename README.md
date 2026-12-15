@@ -328,20 +328,19 @@ The [text writer](src/models/qwen25_omni/batch.cpp) runs alongside
 the Thinker. Waiting on a listener leaves the GPU free to decode
 another token. The request retains its slot until delivery drains.
 
-On one H100, a spoken question about a blue image gave us a choice.
-Over six warm runs per schedule, median first audio arrived at
-**1,660 ms** with serial execution, **726 ms** with text first and
-**664 ms** with full overlap. Starting the Talker early saved about
-60 ms and delayed text completion by 24 ms.
+**Do those stages actually batch?** With 16 clients asking about a
+city or the color of an image, the largest Thinker, Talker and
+waveform batches had **11, 16 and 11 real rows**. Of the Talker steps
+for completed requests, 97.9% ran alongside another request.
 
-[See the timeline and replay the measurements](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
-
-In a separate [HTTP comparison](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215#what-changes-with-an-image-and-a-spoken-question),
-both engines spoke the same 5.34-second answer about the blue image.
-Flash Exec delivered the first of six audio chunks at **726 ms** and
-finished at 2,723 ms. The tested vLLM-Omni configuration delivered a
-single audio event at 2,465 ms. Playback could start 1.74 seconds
-earlier with Flash Exec. vLLM-Omni finished generation 257 ms earlier.
+An early chunk can still leave a listener waiting for the next one.
+At eight clients, the median first audio arrived in **2.70 s** but
+uninterrupted playback could start at **8.47 s**. The tested vLLM-Omni
+configuration returned a single audio event at **8.52 s**. At four
+clients Flash Exec could start gap-free playback sooner. At sixteen
+vLLM-Omni could.
+[See the concurrent measurements](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md#multimodal-replies)
+or [replay one request](https://github.com/npuichigo/flash-exec/tree/main/results/omni-20261215).
 
 ### From text to streaming speech
 
@@ -371,31 +370,50 @@ rows independently. A new request can take a free slot while a longer
 one is still producing audio. The Talker [publishes a frame count](docs/tts.md#when-work-starts-and-where-it-runs)
 and goes ahead. Only the codec waits for enough frames to play.
 
-**Change just the dependency.** On the same native CUDA session,
-switching from `let_value` to `when_all` moved median time to first
-PCM from **229.4 ms to 7.2 ms** across 30 pairs. Every pair returned
-byte-identical audio. Both schedules use stdexec. The gain comes from
-starting the codec earlier.
+**Two requests can choose different schedules and still share a
+batch.** A listener can get the first frame right away. A file writer
+can wait until the Talker succeeds. The [choice](src/models/qwen3_tts/pipeline.hpp)
+happens once per request with `exec::variant_sender`, a stdexec extension.
 
-**Change the backend.** In separate runs we sent three texts to
-each server over loopback HTTP. The green dot marks when the client
-had the first nonquiet 10 ms block. The last column gives wall time
-per second of generated speech. Smaller is faster.
+```cpp
+auto select(bool overlap) {
+    using Reply = exec::variant_sender<decltype(stream()), decltype(serial())>;
+    return overlap ? Reply{stream()} : Reply{serial()};
+}
+```
+
+On one 32-slot CUDA service we switched only that dependency. At
+**eight clients**, median first PCM went from **362 ms to 13 ms**.
+At **32 clients** it went from **507 ms to 19 ms**. Both paths use
+stdexec. The [four passes per schedule](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md#change-the-dependency)
+used the same prompts and seeds. Batch composition and sampled output
+can change when the codec starts earlier.
+
+**Serving under load.** Each HTTP client submits one request at a
+time and refills as soon as its reply finishes. The chart compares
+complete serving stacks on the same H100. We selected each stack’s
+highest-throughput configuration at 32 clients and kept it for all
+six loads. Flash Exec used 32 slots.
+
+**Gap-free start** is the earliest playback time that avoids a later
+stall, calculated from the recorded arrivals. Latency uses completed
+HTTP replies. At the 256-frame limit Flash Exec reported two errors.
+Four vLLM-Omni replies and one SGLang-Omni reply reached that duration
+and completed normally over HTTP. Every attempt counts toward elapsed
+time in the throughput calculation.
 
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/speech-small.svg">
-  <img src="docs/speech.svg" alt="Qwen3-TTS on one H100. Median wall milliseconds per second of audio were 42.5 for Flash Exec CUDA and 145.0 for PyTorch, 48.1 for vLLM-Omni fused and 48.7 with first audio priority, 53.6 for SGLang-Omni and 47.2 with CuTeDSL.">
+  <source media="(max-width: 640px)" srcset="docs/speech-load-small.svg">
+  <img src="docs/speech-load.svg" alt="Qwen3-TTS with 4 to 32 concurrent clients. At 32 clients Flash Exec CUDA, vLLM-Omni with first-audio priority and SGLang-Omni CuTeDSL produced 232.7, 324.2 and 162.9 audio seconds per wall second. Their p95 gap-free playback starts were 24.5, 149.9 and 212.0 ms.">
 </picture>
 
-The native path changes the kernels and reuses codec state. The
-two Flash Exec rows share the same sender graph. Leading silence
-also matters. If a player preserves it, SGLang-Omni with CuTeDSL
-reaches the first nonquiet block at an estimated 383 ms, compared
-with 442 ms for Flash Exec CUDA. These are single-request results.
-The comparison uses [55bb214](https://github.com/npuichigo/flash-exec/commit/55bb214).
-We repeated the paired test after fusing the native predictor.
+vLLM-Omni produced the most audio per second. Flash Exec had the
+earliest gap-free start at p95. Leading silence changes what a
+listener hears. At eight clients, SGLang-Omni with CuTeDSL reached
+the first nonquiet block at an estimated **391 ms**, Flash Exec at
+**452 ms** and vLLM-Omni at **482 ms**, assuming gap-free playback.
 
-[Check transcripts and settings](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215) · [See the follow-up](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215#after-fusing-the-predictor) · [Replay a pair](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/reproduce.md#replay-a-pair)
+[Batch sizes, transcripts and settings](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md) · [Single-request scheduling control](https://github.com/npuichigo/flash-exec/tree/main/results/speech-20261215) · [Replay a pair](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/reproduce.md#replay-a-pair)
 
 ### What happens when the speech budget runs out?
 
@@ -430,7 +448,7 @@ without sending a partial window.
 | Unrolled | 596 ms | 546 ms | 9 of 9 |
 | Conditional | 596 ms | **310 ms** | **1 of 9** |
 
-On one H100, each row covers 12 full replies and 12 requests with a
+In this single-request test on an H100, each row covers 12 full replies and 12 requests with a
 50-step speech budget. The last column counts diffusion steps completed
 before stop. First audio barely changed. The conditional graph also reduced
 median CPU time on the submitting thread from 22.1 to 17.4 ms per full

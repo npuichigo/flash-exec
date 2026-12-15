@@ -11,7 +11,9 @@ example runs them in one process on one GPU. PyTorch supplies the
 weights and records the CUDA Graphs. Flash Exec schedules their replays
 with stdexec. Use [continuous batching](#continuous-batching) for
 online arrivals or a [dedicated session](#keep-a-session-warm) to
-compare the three execution policies.
+compare the three execution policies. The figure below measures one
+warm request. [Concurrent clients](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md#multimodal-replies)
+can see different first audio and playback times.
 
 <picture>
   <source media="(max-width: 640px)" srcset="omni-small.svg">

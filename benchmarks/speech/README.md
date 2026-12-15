@@ -6,6 +6,10 @@ work with an existing server. The optional [loopback adapter](loopback.py)
 exposes one Flash Exec session or a shared batcher for these fixed
 workloads. It binds to `127.0.0.1` for local benchmarking only.
 
+See [the concurrent H100 runs](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/load.md)
+for client and server settings, timing distributions and checks on
+the audio that reached each client.
+
 ## Qwen3-TTS
 
 Build the [CUDA or PyTorch backend](../../docs/tts.md) and set

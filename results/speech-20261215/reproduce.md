@@ -1,5 +1,8 @@
 # Reproduce the speech comparison
 
+For multiple clients, use the [continuous batching recipe](load.md#reproduce).
+The commands below measure one request at a time.
+
 Run commands from the repository root. The original comparison used
 [55bb214](https://github.com/npuichigo/flash-exec/commit/55bb214).
 The [native decoder follow-up](decoder.md) used
