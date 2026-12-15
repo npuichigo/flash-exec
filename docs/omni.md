@@ -123,7 +123,7 @@ for (int i = 0; i < steps; ++i) {
     Denoise step{window, i == 0, i + 1 == steps};
     auto samples = co_await renderer_.step(0, step);
     if (stop.stop_requested()) co_return;
-    if (step.end) sink_.audio(window, samples);
+    if (step.end) co_await sink_.audio(window, samples);
 }
 ```
 
@@ -192,6 +192,41 @@ return until_finished(features_, think())
      | ex::let_value([this] { return render(); });
 ```
 
+### Choose where work runs
+
+`when_all` starts independent branches and joins their completions.
+The [backend](../src/speech/batching.py) binds CUDA streams to the
+graph launches. You can vary these choices independently.
+
+```python
+from qwen25_omni import Model
+
+model = Model()
+session = model.capture(model.prompt("What is the capital of France?"))
+for streams in (1, 2, 3):
+    ids, audio = [], []
+    times = session.run(ids.append, audio.append, schedule="overlap", replay_streams=streams)
+    print(streams, times["first_audio"], times["done"])
+```
+
+| `replay_streams` | Which launches share a stream |
+| --- | --- |
+| 1 | Thinker, Talker and Token2Wav interleave on one stream. |
+| 2 | Thinker and Talker share one. Token2Wav has its own. |
+| 3 (default) | Each stage has its own. |
+
+The [dedicated driver](../src/models/qwen25_omni/cuda.cpp) and
+[batch driver](../src/speech/device.hpp) submit each ready operation
+with `cuGraphLaunch(graph, stream)`. For three streams the launch
+descriptors carry `S0, S1, S2`. For one stream all three carry `S0`.
+Each operation keeps its own output buffer and completion signal.
+
+The same option on `model.batcher` fixes placement for the service.
+It only controls replay. Capture workspaces stay separate, input
+preparation has its own stream, and CPU callback placement is unchanged.
+One long graph can delay other work on a shared stream. Multiple
+streams permit overlap when the dependencies and GPU resources allow it.
+
 ## Continuous batching
 
 Submit one prompt at a time. The first request can already be speaking
@@ -226,8 +261,8 @@ with model.batcher(max_batch=4, capacity=256) as service:
 Each request owns a [sender pipeline](../src/models/qwen25_omni/pipeline.hpp).
 One [C++ worker](../src/speech/serve.hpp) drives all of them. A
 [single slot table](../src/speech/plan.hpp) records the next operation
-for each request. A bit mask per CUDA stream identifies which slots
-can run. The three streams can have different batch sizes at the same
+for each request. A bit mask per stage identifies which slots
+can run. The three stages can have different batch sizes at the same
 instant. The [TTS example](tts.md#continuous-batching) shows how a
 single slot can participate in two different batches at once.
 

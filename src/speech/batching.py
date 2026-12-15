@@ -77,6 +77,29 @@ def widths(slots):
     yield slots
 
 
+def _shared_prefix(count, stages):
+    # With two streams for three stages, keep the long renderer on its
+    # own stream. Always retain the input stream for the first decoder.
+    if type(count) is not int or not 1 <= count <= stages:
+        raise ValueError(f"replay_streams must be an integer from 1 to {stages}")
+    return stages - count + 1
+
+
+def bind_replays(count, *stages):
+    """Bind private launch descriptors, borrowing the same graphs and buffers."""
+    shared = _shared_prefix(count, len(stages))
+    if shared == 1:
+        return stages
+    result = list(stages)
+    for i in range(1, shared):
+        # A stage has one decoder descriptor or an array of window sizes.
+        view = type(stages[i]).from_buffer_copy(stages[i])
+        for graph in view if isinstance(view, ct.Array) else (view,):
+            graph.stream = stages[0].stream
+        result[i] = view
+    return tuple(result)
+
+
 class Request:
     """Cancellation of a running request completes after its last device work drains."""
 
@@ -379,14 +402,24 @@ class _Service:
 class Batcher:
     """Use as a context manager. Normal exit drains requests. An exception cancels them."""
 
-    def __init__(self, max_batch, max_pending, trace, capture, limit, stages, times):
+    def __init__(
+        self, max_batch, max_pending, trace, capture, limit, stages, times, replay_streams
+    ):
         if not isinstance(max_batch, int) or not 1 <= max_batch <= 64:
             raise ValueError("max_batch must be an integer from 1 to 64")
         if not isinstance(max_pending, int) or max_pending < 0:
             raise ValueError("max_pending must be a nonnegative integer")
         if trace is not None and not callable(trace):
             raise TypeError("trace must be callable")
+        shared = _shared_prefix(replay_streams, len(stages))
         backend, options = capture(max_batch)
+        # Each batcher owns a private table. Change only the launch
+        # stream, before any requests can use the captured graphs.
+        if shared > 1:
+            first = next(g.stream for g in backend.graphs if g.stage == 0)
+            for g in backend.graphs:
+                if g.stage < shared:
+                    g.stream = first
         self._service = _Service(
             max_batch, max_pending, backend, trace, limit, stages, times, options
         )

@@ -7,6 +7,7 @@ from threading import Lock
 import numpy as np
 import torch
 
+from .batching import bind_replays
 from .decoder import Talker, Thinker
 from .waveform import Waveform
 
@@ -217,7 +218,9 @@ class Session:
         finally:
             self._lock.release()
 
-    def run(self, on_text, on_audio, *, schedule="overlap", speech_budget=None):
+    def run(
+        self, on_text, on_audio, *, schedule="overlap", speech_budget=None, replay_streams=3
+    ):
         """Deliver token IDs and owned 24 kHz float32 chunks on this thread.
 
         Callbacks run on the progress path. Keep them short. Raising from a
@@ -227,9 +230,12 @@ class Session:
         defer speech until the text is complete or "serial" to wait at
         both boundaries. An optional speech_budget limits Talker steps
         including EOS for this request without resizing the captured graphs.
+        Use one replay stream for all stages, two to isolate the renderer,
+        or three to run each stage on its own stream.
         """
         if schedule not in SCHEDULES:
             raise ValueError(f"expected one of {SCHEDULES}")
+        views = bind_replays(replay_streams, *self._graphs)
         limits = _Limits.from_buffer_copy(self._limits)
         if speech_budget is not None:
             if not isinstance(speech_budget, int) or not 2 <= speech_budget <= limits.codes:
@@ -241,11 +247,13 @@ class Session:
             if not self._prepared:
                 raise RuntimeError("prepare a valid prompt before running this session")
             with torch.cuda.device(self.device):
-                return self._deliver(on_text, on_audio, SCHEDULES.index(schedule), limits)
+                return self._deliver(
+                    on_text, on_audio, SCHEDULES.index(schedule), limits, views
+                )
         finally:
             self._lock.release()
 
-    def _deliver(self, on_text, on_audio, schedule, limits):
+    def _deliver(self, on_text, on_audio, schedule, limits, views):
         # Exceptions must never unwind through a C callback.
         errors = []
 
@@ -269,9 +277,7 @@ class Session:
 
         times = _Timings()
         message = ct.create_string_buffer(512)
-        result = self._run(
-            limits, *self._graphs, text, audio, schedule, times, message, len(message)
-        )
+        result = self._run(limits, *views, text, audio, schedule, times, message, len(message))
         if errors:
             raise errors[0]
         if result:

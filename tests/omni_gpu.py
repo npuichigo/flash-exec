@@ -96,13 +96,16 @@ def continuous(model, red, blue, heard, diffusion):
 
     # Cover both window widths for the step path. A single width keeps
     # the unrolled whole-window graph small enough for the checkpoint test.
+    streams = {"step": 3, "window": 1, "conditional": 2}[diffusion]
     with model.batcher(
         4,
+        replay_streams=streams,
         capacity=384,
         window=96 if diffusion == "step" else 48,
         diffusion=diffusion,
         trace=observe,
     ) as service:
+        assert len({g.stream for g in service._service.backend.graphs}) == streams
         altered = red.copy()
         del altered["pixel_values"]
         try:
@@ -223,10 +226,10 @@ def main():
         else:
             raise AssertionError("lost callback error")
 
-    def check(session, inputs, expected, schedule):
+    def check(session, inputs, expected, schedule, streams=3):
         session.prepare(inputs)
         ids, audio = [], []
-        times = session.run(ids.append, audio.append, schedule=schedule)
+        times = session.run(ids.append, audio.append, schedule=schedule, replay_streams=streams)
         reply = model.decode(ids)
         print(reply, flush=True)
         if expected not in reply.lower():
@@ -254,6 +257,15 @@ def main():
 
     check_budget(session)
     reply = check(session, red, "red", "overlap")
+    for streams in (1, 2):
+        other = check(session, red, "red", "overlap", streams)
+        assert np.corrcoef(reply, other)[0, 1] > 0.99
+    assert (
+        len(
+            {session._graphs[0].stream, session._graphs[1].stream, session._graphs[2][0].stream}
+        )
+        == 3
+    )
     # Feed generated speech back to the audio encoder. There is no color
     # hint or image on this turn. Change prompt length without recapture.
     heard = model.prompt(

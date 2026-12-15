@@ -15,8 +15,9 @@ struct Timer {
     }
 };
 
-// CUDA callbacks only wake the owner. All sender completions, subsequent
-// launches and client callbacks run on the thread that submitted the request.
+// CUDA callbacks only wake the owner. The progress thread retires GPU
+// work and submits the next launches. Batched services can independently
+// schedule client delivery on other CPU threads.
 struct Progress {
     std::mutex mutex;
     std::condition_variable changed;

@@ -296,6 +296,14 @@ short window still produces audio. To prioritize text, use
 speech stages. [Try all three schedules](docs/omni.md#choose-where-to-wait)
 on the same CUDA Graphs.
 
+**Does `when_all` pick the CUDA streams?** It starts the branches and
+joins their completions. Each `co_await` marks a dependency. The
+[backend binds a stream to each graph](docs/omni.md#choose-where-work-runs)
+before the [driver](src/models/qwen25_omni/cuda.cpp) calls
+`cuGraphLaunch(graph, stream)`. Try `replay_streams=1` to interleave
+the same branches on one stream, or keep the default of three to
+allow GPU overlap.
+
 For [continuous batching](docs/omni.md#continuous-batching), each
 arrival starts its own sender graph. A single worker reads
 [one slot table](src/speech/plan.hpp) and batches Thinker steps,
@@ -357,7 +365,8 @@ with `Model(backend="cuda")` and run without PyTorch.
 For online arrivals, [`model.batcher(max_batch=8)`](docs/tts.md#continuous-batching)
 starts one sender graph per request. The Talker and codec batch ready
 rows independently. A new request can take a free slot while a longer
-one is still producing audio.
+one is still producing audio. The Talker [publishes a frame count](docs/tts.md#when-work-starts-and-where-it-runs)
+and goes ahead. Only the codec waits for enough frames to play.
 
 **Change just the dependency.** On the same native CUDA session,
 switching from `let_value` to `when_all` moved median time to first
