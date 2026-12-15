@@ -38,6 +38,9 @@ struct Options {
     int fa3_min = 0; // minimum padded decode batch, zero disables
     int xqa_min = 0;
     bool tune_gemm = false;
+    // Verify up to three proposed continuations from each request's own
+    // token history on small, greedy decode batches.
+    bool suffix = false;
 
     // Empty uses one compute lane. Zero uses two ordinary streams. A positive
     // SM count partitions the device for concurrent prefill and decode.

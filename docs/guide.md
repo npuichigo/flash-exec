@@ -78,6 +78,30 @@ tokens and `ms` gives cumulative times since group submission. Keep stdin
 open to send more groups. This interface generates fixed lengths. Use
 the streaming APIs for online arrivals and stop tokens.
 
+### Try suffix verification on Qwen3
+
+For greedy requests that repeat text, the Hopper backend can propose up
+to three tokens from each request's own prompt and output. The target
+model verifies the proposals in one pass. No draft weights are needed.
+
+```sh
+printf '12 16 11 17 11 18 11 19 11 16 11 17 11 18 11 19 11 16 11\n\n' |
+  FLASH_SUFFIX=1 FLASH_TRACE=1 build/gpu/flash-exec build/qwen.fxq 8 2048 512
+```
+
+In C++ pass `flash::qwen::Options{.suffix = true}`. This requires paged
+KV and one custom compute stream. The copy stream can still run
+independently. The same engine admits new requests during generation.
+Only decode batches of up to 32 requests with space for four positions
+in every slot can use verification. Other steps use ordinary decoding.
+Look for `graph=suffix` in the trace when graphs are enabled.
+
+The default is off. A [verification step](design.md#verify-a-continuation-from-the-request-itself)
+can return one to four tokens together. If no proposal matches, the
+extra work can cost more than it saves. Batch shape and the order of
+BF16 reductions can change greedy choices. Measure task quality, token
+gaps and throughput on your own traffic.
+
 ### C++ embedding
 
 Link [FlashExec::engine](../cmake/README.md#build-just-the-engine) for

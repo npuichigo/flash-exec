@@ -295,7 +295,9 @@ class Gpu final : public Runner, public Verification {
         check(status);
         return true;
     }
-    bool check_before_launch() const noexcept override { return options.check_before_launch; }
+    Mode mode(int) const noexcept override {
+        return options.check_before_launch ? Mode::check_stop : Mode::ahead;
+    }
     void drain() noexcept override { gpu.drain(); }
 };
 std::unique_ptr<Runner> make_runner(const std::string& path, Limits limits, Options options) {

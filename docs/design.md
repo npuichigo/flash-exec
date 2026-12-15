@@ -90,6 +90,39 @@ until **all** frames that used them have retired. This also handles
 cancellation after submission. An error draining one window cannot
 leave a producer writing into freed request storage.
 
+## Verify a continuation from the request itself
+
+With `FLASH_SUFFIX=1`, a [Qwen3 runner](../src/models/qwen3/suffix_runner.cuh)
+can switch between an ordinary step and a four-position verification
+step at each launch. Consider a request ending in `A B C D A B`. The
+earlier `A B` suggests `C D`. If the target instead predicts `C E`, only
+`C E` reaches the client. No later prediction can rely on the rejected `D`.
+
+1. A [warp per request](../src/models/qwen3/suffix.cuh) searches the
+   committed history for the longest matching suffix of up to ten tokens.
+   Ties prefer the latest match. The previous token fills missing guesses.
+2. The target consumes the last sampled ID and three guesses. The
+   [attention kernel](../src/models/qwen3/verify_mma.cuh) shares KV reads
+   across neighboring positions and masks each query at its own position.
+   The verification graph has a separate cache entry from ordinary decode.
+3. Each slot keeps matching predictions plus the first correction, or
+   all four predictions when all guesses match. The device updates feedback
+   once. The next step overwrites any rejected tail in both history and KV.
+   The worker checks stops, cancellation and budgets inside each block.
+
+The [same window](../src/engine/verification.hpp) handles two dependencies.
+Ordinary frames have a known advance of one, so the next frame can start
+before readback. After verification the host planner needs the accepted
+length for each slot. `Verification::Mode::wait_for_count` holds the next
+launch until those counts arrive. The worker can still handle cancellations.
+Prompts, mixed batches, larger groups and short page tails take the ordinary
+path. No speculative page allocation or second model is required.
+
+For custom verifiers, `mode(frame)` replaces `check_before_launch()`.
+The default `check_stop` still gates launches on possible completion.
+Use `ahead` to let the device advance unconditionally, or `ordinary`
+when a frame returns a single ID per selected row.
+
 ## Publish verified tokens while the next draft runs
 
 [Qwen3.5-0.8B](../src/models/qwen35/cuda.cu) can verify one proposed token

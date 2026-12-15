@@ -25,14 +25,15 @@ template <class Sink, class Join = detail::VerificationJoin> class VerificationW
         VerificationWindow& owner;
         int id;
         Batch batch;
-        bool gate, checked = false;
+        bool ordinary = false, gate = false, checked = false;
         Join state;
         std::exception_ptr error;
 
         void publish(Samples ids) {
-            auto accepted = owner.verifier_.accepted(id);
-            const int width = owner.verifier_.width();
-            if (accepted.size() != batch.select.size() || ids.size() != accepted.size() * width)
+            const int width = ordinary ? 1 : owner.verifier_.width();
+            auto accepted = ordinary ? Samples{} : owner.verifier_.accepted(id);
+            if ((!ordinary && accepted.size() != batch.select.size()) ||
+                ids.size() != batch.select.size() * width)
                 throw std::runtime_error("invalid verification shape");
             for (int count : accepted)
                 if (count < 1 || count > width) throw std::runtime_error("invalid verification length");
@@ -58,11 +59,17 @@ template <class Sink, class Join = detail::VerificationJoin> class VerificationW
             return f.state.join(std::move(publish));
         }
         decltype(ex::connect(operation(std::declval<Frame&>()), std::declval<Finish>())) op;
-        Frame(VerificationWindow& w, int i, Batch b, bool wait)
-            : owner(w), id(i), batch(b), gate(wait), op(ex::connect(operation(*this), Finish{*this})) {}
+        Frame(VerificationWindow& w, int i, Batch b)
+            : owner(w), id(i), batch(b), op(ex::connect(operation(*this), Finish{*this})) {}
         void start() {
             ex::start(op);
             if (error) std::rethrow_exception(error);
+            // start enqueues the frame synchronously. Only poll can publish it.
+            using Mode = Verification::Mode;
+            auto mode = owner.verifier_.mode(id);
+            ordinary = mode == Mode::ordinary;
+            gate = mode == Mode::wait_for_count ||
+                   (mode == Mode::check_stop && owner.sink_.may_finish(batch, owner.verifier_.width()));
         }
         bool poll() {
             owner.readbacks_.poll(id);
@@ -93,8 +100,7 @@ template <class Sink, class Join = detail::VerificationJoin> class VerificationW
     }
     void submit(Batch batch) {
         int id = next();
-        bool gate = verifier_.check_before_launch() && sink_.may_finish(batch, verifier_.width());
-        auto& f = active_[id].emplace(*this, id, batch, gate);
+        auto& f = active_[id].emplace(*this, id, batch);
         ++count_;
         f.start();
     }

@@ -20,29 +20,41 @@ struct Fake final : bench::JoinControl, Verification {
     struct Block {
         Tokens ids, lengths;
         bool read = false, updated = false;
+        bool ordinary = false;
     };
     Block blocks[max_frames];
     std::array<int, 2> next{};
     int stride = 2;
     bool gate = true;
+    bool mixed = false;
+    Tokens positions;
     Fault fault{};
     std::atomic<bool> ready{true}, state{true};
     std::atomic<int> launches{}, first_poll{}, updates{}, delivered{}, releases{}, drains{};
     Verification* verification() noexcept override { return this; }
     int width() const noexcept override { return stride; }
-    bool check_before_launch() const noexcept override { return gate; }
+    Mode mode(int frame) const noexcept override {
+        if (mixed) return blocks[frame].ordinary ? Mode::ordinary : Mode::wait_for_count;
+        return gate ? Mode::check_stop : Mode::ahead;
+    }
     Samples accepted(int frame) const noexcept override { return blocks[frame].lengths; }
     void launch(int frame, Batch batch) override {
         if (fault == Fault::launch) throw std::runtime_error("launch");
         Block& block = blocks[frame];
         assert(block.ids.empty() || (block.read && block.updated));
         block = {};
+        if (mixed) {
+            const auto row = batch.rows.front();
+            positions.push_back(row.position);
+            block.ordinary = row.token != Row::previous || row.position >= 5;
+        }
         for (int i : batch.select) {
             const auto row = batch.rows[i];
             int& id = next[row.slot];
             if (row.token != Row::previous) id = row.token;
             bool pair = id % 2 == 0;
             block.ids.push_back(++id);
+            if (block.ordinary) continue;
             block.ids.push_back(pair ? ++id : -100);
             block.lengths.push_back(pair ? 2 : 1);
         }
@@ -151,6 +163,20 @@ void overlap(int interval = 0) {
     assert(gpu.launches == 2);
 }
 
+void switch_modes() {
+    Fake gpu;
+    gpu.mixed = true;
+    Engine engine(gpu, {1, 8, 1, 2}, 100);
+    Task a(engine, {{9}, 7});
+    a.start();
+    assert(a.get() == (Tokens{10, 11, 12, 13, 14, 15, 16}));
+    wait_for(gpu.releases, 1);
+    // Prompt and first verification can overlap. Later positions must
+    // include every accepted token, even with no stop IDs to check.
+    assert(gpu.first_poll == 2);
+    assert(gpu.positions == (Tokens{0, 1, 3, 5, 6}));
+}
+
 void mixed_lengths() {
     for (int depth : {1, 2}) {
         Fake gpu;
@@ -217,6 +243,7 @@ void shutdown_and_errors() {
 int main(int argc, char** argv) {
     Fake::control = argc == 2 && std::string_view(argv[1]) == "--manual";
     early_cut();
+    switch_modes();
     overlap();
     overlap(10'000'000);
     mixed_lengths();

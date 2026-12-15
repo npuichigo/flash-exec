@@ -49,8 +49,10 @@ def launch(args, groups, budget, graphs):
     trace = [line for line in proc.stderr.splitlines() if line.startswith(("page_size=", "graph="))]
     if not any(s.startswith("page_size=") for s in trace):
         raise AssertionError("paged backend was not used")
-    if graphs and not any("graph=decode" in s for s in trace):
-        raise AssertionError("decode graph was not replayed")
+    expected = "suffix" if os.getenv("FLASH_SUFFIX") == "1" else "decode"
+    if graphs and not any(f"graph={expected} " in s and int(s.split("replays=")[1]) > 0
+                          for s in trace):
+        raise AssertionError(f"{expected} graph was not replayed")
     result = [json.loads(line) for line in proc.stdout.splitlines()]
     assert len(result) == sum(map(len, groups))
     return result, trace
