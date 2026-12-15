@@ -113,6 +113,60 @@ __global__ void add(BF* x, const BF* y, int n) {
     if (i < n) x[i] = bf(f32(x[i]) + f32(y[i]));
 }
 
+// One warp updates a complete 1024-channel residual in four vector
+// loads per input. Preserve the reduction order of the 256-thread RMS
+// kernel by folding the low three column bits within a lane.
+__global__ void residual_norm(BF* state, const BF* delta, const BF* weight, BF* norm) {
+    int lane = threadIdx.x;
+    Pack regs[4], gain[4];
+    float squares[8] = {};
+    int row = blockIdx.x * 128 + lane;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        int at = row + j * 32;
+        auto x = reinterpret_cast<Pack*>(state)[at];
+        auto y = reinterpret_cast<const Pack*>(delta)[at];
+        gain[j] = reinterpret_cast<const Pack*>(weight)[lane + j * 32];
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            x.halves[k] = __hadd2(x.halves[k], y.halves[k]);
+            auto z = __bfloat1622float2(x.halves[k]);
+            squares[k * 2] = fmaf(z.x, z.x, squares[k * 2]);
+            squares[k * 2 + 1] = fmaf(z.y, z.y, squares[k * 2 + 1]);
+        }
+        regs[j] = x;
+        reinterpret_cast<Pack*>(state)[at] = x;
+    }
+    // The original warp folds columns 16, 8, 4, 2 and 1 apart. The
+    // first two distances cross lanes, the final three stay in registers.
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        squares[i] += __shfl_xor_sync(0xffffffffu, squares[i], 2);
+        squares[i] += __shfl_xor_sync(0xffffffffu, squares[i], 1);
+    }
+#pragma unroll
+    for (int stride = 4; stride; stride /= 2)
+#pragma unroll
+        for (int i = 0; i < stride; ++i)
+            squares[i] += squares[i + stride];
+    float total = squares[0];
+    // Reduce the eight warp totals in the original order.
+#pragma unroll
+    for (int bit = 16; bit >= 4; bit /= 2)
+        total += __shfl_xor_sync(0xffffffffu, total, bit);
+    float inv = rsqrtf(total / 1024.f + 1.e-6f);
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            auto z = __bfloat1622float2(regs[j].halves[k]);
+            auto w = __bfloat1622float2(gain[j].halves[k]);
+            regs[j].halves[k] = __floats2bfloat162_rn(z.x * inv * w.x, z.y * inv * w.y);
+        }
+        reinterpret_cast<Pack*>(norm)[row + j * 32] = regs[j];
+    }
+}
+
 template <int K, Act Op = Act::linear>
 void project(const Math& math, const BF* input, const BF* weights, BF* output, int rows, int n,
              BF* scratch = nullptr) {
