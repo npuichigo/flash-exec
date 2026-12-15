@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1104" height="423" viewBox="0 0 1104 423" role="img" aria-labelledby="title desc">
+<title id="title">Qwen2.5-Omni-3B · 16 clients</title>
+<desc id="desc">Each row changes the dependencies in a request. Columns set the number of CUDA streams. Brighter cells mark better values within each panel. A solid fill marks the best observed median.</desc>
+<rect width="1104" height="423" rx="18" fill="#0b1c2a"/>
+<g font-family="Lato, Helvetica Neue, Arial, sans-serif">
+<text x="34" y="45" fill="#f1f8fc" text-anchor="start" font-size="32" font-weight="800">Qwen2.5-Omni-3B · 16 clients</text>
+<text x="1070" y="44" fill="#b1c8d7" text-anchor="end" font-size="20" font-weight="600">CUDA decode  ·  H100  ·  3 × 24 per cell</text>
+<text x="322" y="94" fill="#83c5ff" text-anchor="middle" font-size="24" font-weight="800">First audio</text>
+<text x="322" y="120" fill="#b1c8d7" text-anchor="middle" font-size="18" font-weight="600">median seconds ↓</text>
+<text x="34" y="155" fill="#b1c8d7" text-anchor="start" font-size="18" font-weight="600">Streams →</text>
+<text x="228" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">1</text>
+<text x="34" y="198.5" fill="#f1f8fc" text-anchor="start" font-size="21" font-weight="700">Serial</text>
+<rect x="184" y="167" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.070"/>
+<text x="228" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">3.23</text>
+<text x="34" y="253.5" fill="#f1f8fc" text-anchor="start" font-size="21" font-weight="700">Text first</text>
+<rect x="184" y="222" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.307"/>
+<text x="228" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">1.25</text>
+<text x="34" y="308.5" fill="#f1f8fc" text-anchor="start" font-size="21" font-weight="700">Overlap</text>
+<rect x="184" y="277" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.326"/>
+<text x="228" y="308.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">1.09</text>
+<text x="322" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">2</text>
+<rect x="278" y="167" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.201"/>
+<text x="322" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">2.13</text>
+<rect x="278" y="222" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.337"/>
+<text x="322" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">1.00</text>
+<rect x="278" y="277" width="88" height="49" rx="7" fill="#83c5ff" opacity="1.000"/>
+<text x="322" y="308.5" fill="#0b1c2a" text-anchor="middle" font-size="21" font-weight="800">0.97</text>
+<text x="416" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">3</text>
+<rect x="372" y="167" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.205"/>
+<text x="416" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">2.10</text>
+<rect x="372" y="222" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.324"/>
+<text x="416" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">1.10</text>
+<rect x="372" y="277" width="88" height="49" rx="7" fill="#83c5ff" opacity="0.329"/>
+<text x="416" y="308.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">1.06</text>
+<text x="627" y="94" fill="#62f1c5" text-anchor="middle" font-size="24" font-weight="800">Gap-free start</text>
+<text x="627" y="120" fill="#b1c8d7" text-anchor="middle" font-size="18" font-weight="600">p95 seconds ↓</text>
+<text x="533" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">1</text>
+<rect x="489" y="167" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.070"/>
+<text x="533" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">4.62</text>
+<rect x="489" y="222" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.305"/>
+<text x="533" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">2.30</text>
+<rect x="489" y="277" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.339"/>
+<text x="533" y="308.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">1.96</text>
+<text x="627" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">2</text>
+<rect x="583" y="167" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.201"/>
+<text x="627" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">3.33</text>
+<rect x="583" y="222" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.316"/>
+<text x="627" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">2.18</text>
+<rect x="583" y="277" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.322"/>
+<text x="627" y="308.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">2.13</text>
+<text x="721" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">3</text>
+<rect x="677" y="167" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.196"/>
+<text x="721" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">3.38</text>
+<rect x="677" y="222" width="88" height="49" rx="7" fill="#62f1c5" opacity="0.315"/>
+<text x="721" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">2.20</text>
+<rect x="677" y="277" width="88" height="49" rx="7" fill="#62f1c5" opacity="1.000"/>
+<text x="721" y="308.5" fill="#0b1c2a" text-anchor="middle" font-size="21" font-weight="800">1.95</text>
+<text x="932" y="94" fill="#ffd184" text-anchor="middle" font-size="24" font-weight="800">Throughput</text>
+<text x="932" y="120" fill="#b1c8d7" text-anchor="middle" font-size="18" font-weight="600">audio s/s ↑</text>
+<text x="838" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">1</text>
+<rect x="794" y="167" width="88" height="49" rx="7" fill="#ffd184" opacity="0.189"/>
+<text x="838" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">17.02</text>
+<rect x="794" y="222" width="88" height="49" rx="7" fill="#ffd184" opacity="0.070"/>
+<text x="838" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">13.93</text>
+<rect x="794" y="277" width="88" height="49" rx="7" fill="#ffd184" opacity="0.090"/>
+<text x="838" y="308.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">14.46</text>
+<text x="932" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">2</text>
+<rect x="888" y="167" width="88" height="49" rx="7" fill="#ffd184" opacity="0.307"/>
+<text x="932" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">20.07</text>
+<rect x="888" y="222" width="88" height="49" rx="7" fill="#ffd184" opacity="0.300"/>
+<text x="932" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">19.89</text>
+<rect x="888" y="277" width="88" height="49" rx="7" fill="#ffd184" opacity="0.316"/>
+<text x="932" y="308.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">20.30</text>
+<text x="1026" y="155" fill="#b1c8d7" text-anchor="middle" font-size="19" font-weight="700">3</text>
+<rect x="982" y="167" width="88" height="49" rx="7" fill="#ffd184" opacity="0.307"/>
+<text x="1026" y="198.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">20.06</text>
+<rect x="982" y="222" width="88" height="49" rx="7" fill="#ffd184" opacity="0.321"/>
+<text x="1026" y="253.5" fill="#f1f8fc" text-anchor="middle" font-size="21" font-weight="600">20.42</text>
+<rect x="982" y="277" width="88" height="49" rx="7" fill="#ffd184" opacity="1.000"/>
+<text x="1026" y="308.5" fill="#0b1c2a" text-anchor="middle" font-size="21" font-weight="800">20.92</text>
+<path d="M34 355H1070" stroke="#395165"/>
+<text x="34" y="396" fill="#f1f8fc" text-anchor="start" font-size="19" font-weight="800">CUDA streams</text>
+<text x="199" y="396" fill="#b1c8d7" text-anchor="start" font-size="19" font-weight="600">1 · All stages share</text>
+<text x="462" y="396" fill="#b1c8d7" text-anchor="start" font-size="19" font-weight="600">2 · Thinker and Talker share</text>
+<text x="816" y="396" fill="#b1c8d7" text-anchor="start" font-size="19" font-weight="600">3 · One per stage</text>
+</g>
+</svg>

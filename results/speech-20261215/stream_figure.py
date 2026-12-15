@@ -4,7 +4,7 @@ import argparse
 from html import escape
 
 from figure import ACTIVE, COST, FIRST, MUTED, PAPER, TEXT
-from streams import COUNTS, HERE, POLICIES, aggregate, study
+from streams import COUNTS, CUDA, DATA, HERE, POLICIES, aggregate, study
 
 METRICS = (
     ("first", "First audio", "median seconds ↓", FIRST),
@@ -14,11 +14,13 @@ METRICS = (
 NAMES = {"serial": "Serial", "text-first": "Text first", "overlap": "Overlap"}
 
 
-def draw(small, rows):
+def draw(small, rows, *, cuda=False):
     w, h = (490, 913) if small else (1104, 423)
     pad = 24 if small else 34
     title = "Qwen2.5-Omni-3B · 16 clients"
     subtitle = "One H100  ·  3 × 24 replies per cell"
+    if cuda:
+        subtitle = "CUDA decode  ·  H100  ·  3 × 24 per cell"
     svg = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
@@ -108,12 +110,18 @@ def draw(small, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--cuda", action="store_true", help="use the CUDA decode series")
     args = parser.parse_args()
-    rows = {case: aggregate(results, 16) for case, results in study().items()}
+    series = study(CUDA if args.cuda else DATA, cuda=args.cuda)
+    rows = {case: aggregate(results, 16) for case, results in series.items()}
     for small in (False, True):
-        name = "omni-streams" + ("-small" if small else "") + ".svg"
+        name = (
+            ("omni-decode" if args.cuda else "omni-streams")
+            + ("-small" if small else "")
+            + ".svg"
+        )
         path = HERE.parents[1] / "docs" / name
-        svg = draw(small, rows)
+        svg = draw(small, rows, cuda=args.cuda)
         if args.check:
             if path.read_text() != svg:
                 raise SystemExit(f"out of date {path}")

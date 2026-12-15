@@ -12,6 +12,7 @@ streams brings that down to **1.44 seconds** and raises throughput from
 </picture>
 
 [All loads and individual passes](streams/README.md) ·
+[Repeat with direct KV access](decode.md) ·
 [Sender graph](../../src/models/qwen25_omni/pipeline.hpp) ·
 [Batching and placement](../../docs/omni.md#continuous-batching)
 
