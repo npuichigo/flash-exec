@@ -21,9 +21,9 @@ def settings(case, *, cuda=False):
     return settings
 
 
-def export(source, target, case, run, *, cuda=False):
+def export(source, target, case, run, *, cuda=False, configuration=None):
     """A single server log contains both the warmup and measured completions."""
-    options = settings(case, cuda=cuda)
+    options = configuration or settings(case, cuda=cuda)
     warmup = source / "warmup.jsonl"
     warmed = warm_completions(warmup)
     if warmed != {n: n for n in LOADS}:

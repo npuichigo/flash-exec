@@ -385,6 +385,9 @@ The [decoder study](https://github.com/npuichigo/flash-exec/blob/main/results/sp
 keeps this kernel fixed and tries every combination of schedule and
 stream count. It reports both time to the first chunk and how long
 a listener would need to buffer to avoid later gaps.
+The [server comparison](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/servers.md)
+measures the effect of switching the decoder, shortening the first
+window and grouping all nine diffusion steps into a single graph.
 
 **Keep more requests live than fit in one waveform replay.** With
 `model.batcher(max_batch=16, waveform_batch_budget=384)`, up to 16
