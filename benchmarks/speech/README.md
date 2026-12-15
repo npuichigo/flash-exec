@@ -1,0 +1,108 @@
+# Measure speech at the client
+
+Time one warm request at a time on a persistent HTTP/1.1 connection.
+The [client](client.py) runs against an existing server. The optional
+[loopback adapter](loopback.py) exposes one Flash Exec session for this
+comparison. It accepts only the benchmark workloads, binds to
+`127.0.0.1` and handles one connection at a time.
+
+## Qwen3-TTS
+
+Build the [CUDA or PyTorch backend](../../docs/tts.md) and set
+`PYTHONPATH` as in that guide. Set `tts` to a local
+`Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice` snapshot. Start the adapter in
+the corresponding environment.
+
+```sh
+python benchmarks/speech/loopback.py tts --snapshot "$tts" --backend cuda
+```
+
+In a second terminal, use Python 3.10+ for the PCM client. Run from
+the repository root. Each call creates a new directory with
+`runs.jsonl` and one 24 kHz WAV per measured reply.
+
+```sh
+python benchmarks/speech/client.py tts --port 19634 --output build/speech/stream
+python benchmarks/speech/client.py tts --port 19634 --paired --output build/speech/pairs
+```
+
+The [three texts](workloads.py) have 6, 12 and 30 words. The client
+warms each once, then sends all three in order for ten rounds using
+seeds 42 through 51. Each request includes the complete English text,
+Ryan, CustomVoice, a budget of 256 tokens and streaming PCM16. Use
+`--repeat 1` for a quick check.
+
+* `--paired` asks the same Flash Exec session to run each prompt and
+  seed twice. A header selects overlap or serial delivery. The order
+  reverses each round, including both schedules during warmup.
+  Compare the output hashes as well as the times.
+* For SGLang-Omni, use the first client command with its port. For
+  vLLM-Omni, add `--vllm` to request raw audio and condition on the
+  complete text. Use a fresh output directory for each server.
+
+## Qwen2.5-Omni
+
+Build the [Omni adapter](../../docs/omni.md#run-a-spoken-reply). Set
+`omni` to a local snapshot. Use the same Python dependencies on the
+client for image and WAV handling. Set `question` to a 16 kHz mono WAV
+of “What color is the image? Answer in one complete sentence.”
+
+```sh
+python benchmarks/speech/loopback.py omni --snapshot "$omni"
+```
+
+In the client terminal run the following command. For vLLM-Omni use
+its port and another directory.
+
+```sh
+python benchmarks/speech/client.py omni --port 19635 --question "$question" \
+  --output build/speech/omni
+```
+
+The [request builder](workloads.py) sends a text question about Paris
+and a spoken question about red and blue squares. The client warms up
+with Paris and blue, then repeats all three cases six times. It records
+text and audio from the same streamed response.
+
+## Understand the clocks
+
+Times start before the POST and exclude input construction. For TTS
+the client timestamps each raw HTTP read. For Omni it timestamps
+each parsed text or audio delta before base64 decoding. Wall time
+ends at the end of the HTTP response. Saving WAVs, computing
+[metrics](metrics.py) and running speech recognition are outside the
+timed interval.
+
+| Field | Meaning |
+| --- | --- |
+| `first_ms` | First audio data at the client, including silence |
+| `continuous_ms` | Earliest possible playback start with no subsequent starvation |
+| `lead_ms` | Silence before the first 10 ms block at or above −40 dBFS RMS |
+| `active_ms` | Arrival of the last byte needed to detect that block |
+| `wall_ms` | Whole HTTP request including response delivery |
+| `seconds` | Duration of the returned audio |
+| `rtf` | Wall time divided by returned audio duration, in the same units |
+
+For each arrival subtract the duration of complete samples already
+received. The maximum of these differences is `continuous_ms`. This
+is a retrospective lower bound. A player that starts at this instant
+and preserves the leading quiet will reach the first active block at
+`continuous_ms + lead_ms`. Sound hardware, buffering policy and human
+perception can all affect when someone actually hears speech.
+
+## Verify the output
+
+The optional transcript check validates each WAV against its saved
+SHA-256 and arrival metrics before running Whisper on the CPU. Set
+`asr` to a local `Systran/faster-whisper-base.en` snapshot. The
+command writes `checked.jsonl` alongside the original data.
+
+```sh
+python -m pip install numpy scipy faster-whisper==1.2.1
+python benchmarks/speech/transcribe.py --asr "$asr" build/speech/stream build/speech/pairs
+python tests/test_speech.py
+```
+
+The [clock and protocol tests](../../tests/test_speech.py) use only the
+Python standard library. They cover late chunks, split samples, quiet
+audio, truncated event streams and paired request order.

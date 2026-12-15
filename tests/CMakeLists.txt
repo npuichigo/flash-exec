@@ -35,6 +35,15 @@ if(TARGET flash_qwen)
   endif()
 endif()
 
+if(TARGET flash_omni OR TARGET flash_tts)
+  find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME speech-metrics COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/test_speech.py")
+    set_tests_properties(speech-metrics PROPERTIES TIMEOUT 30)
+  endif()
+endif()
+
 if(TARGET flash_omni)
   set(FLASH_EXEC_TEST_OMNI "" CACHE PATH "Optional local Qwen2.5-Omni-3B snapshot")
   if(FLASH_EXEC_TEST_OMNI)
