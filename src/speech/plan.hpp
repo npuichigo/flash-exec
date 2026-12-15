@@ -49,6 +49,36 @@ template <class Driver, size_t N> class Plan {
     std::uint64_t order_ = 0;
     std::exception_ptr failure_;
 
+    int oldest(size_t lane, Mask rows) const noexcept {
+        int first = std::countr_zero(rows);
+        for (rows &= rows - 1; rows; rows &= rows - 1) {
+            int slot = std::countr_zero(rows);
+            if (slots_[slot][lane].order < slots_[first][lane].order) first = slot;
+        }
+        return first;
+    }
+
+    Mask select(size_t lane, Mask ready, int key) const {
+        Mask matches = 0;
+        for (; ready; ready &= ready - 1) {
+            int slot = std::countr_zero(ready);
+            if (slots_[slot][lane].key == key) matches |= bit(slot);
+        }
+        int limit = drivers_[lane]->max_rows(key);
+        if (limit < 1) throw std::invalid_argument("no speech graph for this batch");
+        if (std::popcount(matches) <= limit) return matches;
+
+        // A large window may fit fewer rows than the slot table. Keep
+        // unselected offers in place with their original arrival order.
+        Mask selected = 0;
+        while (limit--) {
+            Mask row = bit(oldest(lane, matches));
+            selected |= row;
+            matches &= ~row;
+        }
+        return selected;
+    }
+
   public:
     explicit Plan(int count, std::array<Driver*, N> drivers) : drivers_(drivers) {
         if (count < 1 || count > 64) throw std::invalid_argument("invalid speech slot count");
@@ -72,24 +102,18 @@ template <class Driver, size_t N> class Plan {
             if (!s.ready || s.busy) continue;
             // The oldest offer selects the shape. A busy decode loop
             // cannot starve a prefill or a different window size.
-            auto* first = &slots_[std::countr_zero(s.ready)][lane];
-            for (Mask m = s.ready & (s.ready - 1); m; m &= m - 1) {
-                auto& next = slots_[std::countr_zero(m)][lane];
-                if (next.order < first->order) first = &next;
-            }
-            s.rows = 0;
+            int key = slots_[oldest(lane, s.ready)][lane].key;
+            s.rows = select(lane, s.ready, key);
             size_t count = 0;
-            for (Mask m = s.ready; m; m &= m - 1) {
+            for (Mask m = s.rows; m; m &= m - 1) {
                 int slot = std::countr_zero(m);
                 auto& next = slots_[slot][lane];
-                if (next.key != first->key) continue;
-                s.rows |= bit(slot);
                 batch_[count++] = {next.begin, next.end, slot};
             }
             s.ready &= ~s.rows;
             s.busy = s.rows;
             s.done = false;
-            drivers_[lane]->launch(first->key, std::span<const Route>(batch_.data(), count));
+            drivers_[lane]->launch(key, std::span<const Route>(batch_.data(), count));
         }
     }
 

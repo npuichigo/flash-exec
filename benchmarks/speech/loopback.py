@@ -184,6 +184,11 @@ def main():
     sub = parser.add_subparsers(dest="model", required=True)
     t = sub.add_parser("tts")
     o = sub.add_parser("omni")
+    o.add_argument(
+        "--waveform-batch-budget",
+        type=int,
+        help="maximum speech codes per Token2Wav replay, including padding",
+    )
     t.add_argument("--backend", choices=["cuda", "torch"], required=True)
     for command, port in ((t, 19634), (o, 19635)):
         command.add_argument("--snapshot", type=Path, required=True)
@@ -194,6 +199,12 @@ def main():
     args = parser.parse_args()
     if args.max_batch is not None and not 1 <= args.max_batch <= 64:
         parser.error("--max-batch must be between 1 and 64")
+    if (
+        args.model == "omni"
+        and args.waveform_batch_budget is not None
+        and (not args.max_batch or args.waveform_batch_budget < 96)
+    ):
+        parser.error("--waveform-batch-budget requires --max-batch and at least 96 codes")
 
     server_type = ConcurrentServer if args.max_batch else HTTPServer
     with ExitStack() as stack:
@@ -210,6 +221,8 @@ def main():
 
             server.model = Model(args.snapshot)
             options = {"capacity": 256, "first_window": 48, "window": 96}
+            if args.max_batch:
+                options["waveform_batch_budget"] = args.waveform_batch_budget
         server.service = None
         if args.max_batch:
             server.service = stack.enter_context(

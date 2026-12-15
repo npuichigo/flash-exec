@@ -33,7 +33,9 @@ def collate(prompts, capacity):
 
 class Graphs:
     @torch.inference_mode()
-    def __init__(self, model, slots, capacity, limits, speaker, seed, diffusion):
+    def __init__(
+        self, model, slots, capacity, limits, speaker, seed, diffusion, waveform_batch_budget
+    ):
         self.model = model
         self.device = model.thinker.device
         voice = model.speaker_map[speaker]
@@ -55,7 +57,10 @@ class Graphs:
             self.streams[stage].synchronize()
         with torch.cuda.stream(self.streams[2]):
             for width in dict.fromkeys((limits.first_window, limits.window)):
-                for lanes in batching.widths(slots):
+                rows = slots
+                if waveform_batch_budget is not None:
+                    rows = min(rows, waveform_batch_budget // width)
+                for lanes in batching.widths(rows):
                     wave = Waveform(
                         model.token2wav, self.talker.codes, voice, width, seed, lanes
                     )
@@ -113,8 +118,13 @@ class Batcher(batching.Batcher):
         window=96,
         diffusion="step",
         replay_streams=3,
+        waveform_batch_budget=None,
     ):
         validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion)
+        if waveform_batch_budget is not None and (
+            not isinstance(waveform_batch_budget, int) or waveform_batch_budget < window
+        ):
+            raise ValueError("waveform_batch_budget must fit at least one full window")
         self.device = model.thinker.device
         self.capacity = capacity
         self.config = model.thinker.config
@@ -123,7 +133,16 @@ class Batcher(batching.Batcher):
 
         def capture(slots):
             with torch.cuda.device(self.device):
-                graphs = Graphs(model, slots, capacity, limits, speaker, seed, diffusion)
+                graphs = Graphs(
+                    model,
+                    slots,
+                    capacity,
+                    limits,
+                    speaker,
+                    seed,
+                    diffusion,
+                    waveform_batch_budget,
+                )
             return graphs, limits
 
         super().__init__(

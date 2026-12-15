@@ -97,15 +97,26 @@ def continuous(model, red, blue, heard, diffusion):
     # Cover both window widths for the step path. A single width keeps
     # the unrolled whole-window graph small enough for the checkpoint test.
     streams = {"step": 3, "window": 1, "conditional": 2}[diffusion]
+    if diffusion == "step":
+        for invalid in (95, 192.5):
+            try:
+                with model.batcher(4, waveform_batch_budget=invalid):
+                    raise AssertionError("invalid waveform budget accepted")
+            except ValueError as exc:
+                assert "waveform_batch_budget" in str(exc)
     with model.batcher(
         4,
         replay_streams=streams,
         capacity=384,
         window=96 if diffusion == "step" else 48,
+        waveform_batch_budget=192 if diffusion == "step" else None,
         diffusion=diffusion,
         trace=observe,
     ) as service:
         assert len({g.stream for g in service._service.backend.graphs}) == streams
+        if diffusion == "step":
+            waves = {(g.key, g.lanes) for g in service._service.backend.graphs if g.stage == 2}
+            assert waves == {(48, 1), (48, 2), (48, 4), (96, 1), (96, 2)}
         altered = red.copy()
         del altered["pixel_values"]
         try:
@@ -164,6 +175,9 @@ def continuous(model, red, blue, heard, diffusion):
         if diffusion == "step":
             blocked_input(service, red, blue)
             mixed_schedules(service, red, blue)
+            assert all(
+                key * lanes <= 192 for stage, key, _, lanes in trace if stage == "waveform"
+            )
     print("Continuous batching passed", diffusion)
 
 

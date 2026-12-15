@@ -16,6 +16,8 @@ using Batch = std::vector<Route>;
 
 struct Sim {
     bool audio;
+    int max_size = 64;
+    int max_rows(int key) const { return key == 5 ? max_size : 64; }
     std::vector<Batch> launches;
     std::vector<float> pcm;
     int delay = 0, fail = -1, drains = 0;
@@ -190,6 +192,43 @@ void ordering() {
     assert(device.launches.size() == 3);
 }
 
+void limited_replay() {
+    // High slots arrived first. A refill cannot jump ahead of waiting
+    // requests even when it uses the same window size.
+    Sim device;
+    device.max_size = 2;
+    Plan<Sim, 1> plan(64, {&device});
+    plan.offer(0, 55, 5, 13);
+    plan.offer(0, 0, 7, 10);
+    plan.offer(0, 63, 5, 14);
+    plan.offer(0, 1, 5, 11);
+    plan.offer(0, 2, 5, 12);
+    plan.dispatch();
+    assert(plan.retire() == (bit(55) | bit(63)));
+    assert(plan.take(0, 63)->token == 14);
+    assert(plan.take(0, 55)->token == 13);
+    plan.offer(0, 55, 5, 15);
+    plan.dispatch();
+    assert(plan.retire() == bit(0));
+    assert(plan.take(0, 0)->token == 10);
+    plan.dispatch();
+    assert(plan.retire() == (bit(1) | bit(2)));
+    assert(plan.take(0, 2)->token == 12);
+    assert(plan.take(0, 1)->token == 11);
+    plan.dispatch();
+    assert(plan.retire() == bit(55));
+    assert(plan.take(0, 55)->token == 15);
+    assert(device.launches.size() == 4);
+    device.max_size = 0;
+    plan.offer(0, 5, 5, 16);
+    try {
+        plan.dispatch();
+        assert(false);
+    } catch (const std::invalid_argument&) {
+        assert(device.launches.size() == 4);
+    }
+}
+
 void independent() {
     Sim a, b, c;
     Plan<Sim, 3> plan(64, {&a, &b, &c});
@@ -273,6 +312,7 @@ void listeners() {
 
 int main() {
     ordering();
+    limited_replay();
     independent();
     listeners();
     // A cancellation that races the last completion belongs to the

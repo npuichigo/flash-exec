@@ -95,6 +95,11 @@ python benchmarks/speech/loopback.py tts --snapshot "$tts" --backend cuda --max-
 python benchmarks/speech/loopback.py omni --snapshot "$omni" --max-batch 4
 ```
 
+For Omni, add `--waveform-batch-budget 384` to limit each waveform replay
+to 384 speech codes, including context and padded lanes. This can
+[bound the audio work](../../docs/omni.md#continuous-batching) independently
+of the number of requests decoding tokens.
+
 Run the matching client from another terminal. For TTS on vLLM-Omni,
 add `--vllm`. Use a different output directory for each configuration.
 

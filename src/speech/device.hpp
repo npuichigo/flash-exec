@@ -3,6 +3,7 @@
 #include "delivery.hpp"
 #include "serve.hpp"
 #include "../cuda/completion.hpp"
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 
@@ -100,6 +101,13 @@ class Replays {
     void cancel(int slot) noexcept {
         cancelled_ |= bit(slot);
         if (active_ && stopped()) signal(1);
+    }
+
+    int max_rows(int key) const noexcept {
+        int limit = 0;
+        for (const auto& g : graphs_)
+            if (g.stage == stage_ && g.key == key) limit = std::max(limit, g.lanes);
+        return limit;
     }
 
     void launch(int key, std::span<const Route> rows) {
