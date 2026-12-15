@@ -1,0 +1,190 @@
+"""Benchmark adapter for one local session. Only accepts the two fixed workloads."""
+
+import argparse
+import base64
+import io
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import numpy as np
+from metrics import RATE
+
+from workloads import SYSTEM
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    timeout = 180
+
+    def do_GET(self):
+        if self.path != "/v1/models":
+            self.send_error(404)
+            return
+        data = json.dumps({"data": [{"id": self.server.checkpoint}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        if self.path != self.route:
+            self.send_error(404)
+            return
+        self.started = False
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get("Transfer-Encoding") or not 0 < length <= 1048576:
+                raise ValueError("expected a bounded request with Content-Length")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or not body.get("stream"):
+                raise ValueError("a streaming request is required")
+            stats = self.generate(body)
+            self.wfile.write(b"0\r\n\r\n")
+            print(json.dumps(stats), flush=True)
+        except (KeyError, ValueError, TypeError, RuntimeError, OSError) as exc:
+            self.close_connection = True
+            self.log_error("%s", exc)
+            if not self.started:
+                self.send_error(400, "invalid benchmark request or generation failed")
+
+    def begin(self, kind):
+        self.started = True
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Transfer-Encoding", "chunked")
+        schedule = self.headers.get("X-Flash-Exec-Schedule")
+        if self.route == "/v1/audio/speech" and schedule in ("overlap", "serial"):
+            self.send_header("X-Flash-Exec-Schedule", schedule)
+        self.end_headers()
+
+    def write_chunk(self, data):
+        self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+
+
+class Speech(Handler):
+    route = "/v1/audio/speech"
+
+    def send(self, chunk):
+        if not self.started:
+            self.begin("audio/pcm")
+        self.write_chunk((np.clip(chunk, -1, 1) * 32767).astype("<i2").tobytes())
+
+    def generate(self, body):
+        mode = self.headers.get("X-Flash-Exec-Schedule", "overlap")
+        if (
+            mode not in ("serial", "overlap")
+            or body["task_type"] != "CustomVoice"
+            or body["response_format"] != "pcm"
+            or body["max_new_tokens"] != 256
+        ):
+            raise ValueError("expected the streaming CustomVoice workload")
+        timing = self.server.session.run(
+            body["input"],
+            self.send,
+            voice=body["voice"],
+            language=body["language"],
+            seed=body["seed"],
+            overlap=mode == "overlap",
+        )
+        return {"schedule": mode, **timing}
+
+
+def media(url, mime):
+    prefix = f"data:{mime};base64,"
+    if not url.startswith(prefix):
+        raise ValueError("expected an inline data URL")
+    return io.BytesIO(base64.b64decode(url[len(prefix) :], validate=True))
+
+
+def prepare(model, body):
+    import soundfile as sf
+    from PIL import Image
+
+    system, user = body["messages"]
+    if system["content"][0]["text"] != SYSTEM or body["modalities"] != ["text", "audio"]:
+        raise ValueError("expected the Omni benchmark workload")
+    args = {}
+    for item in user["content"]:
+        kind = item["type"]
+        if kind == "text":
+            args["text"] = item["text"]
+        elif kind == "image_url":
+            with Image.open(media(item[kind]["url"], "image/png"), formats=["PNG"]) as image:
+                if image.size != (224, 224):
+                    raise ValueError("expected a 224 px square")
+                args["image"] = image.convert("RGB")
+        elif kind == "audio_url":
+            with sf.SoundFile(media(item[kind]["url"], "audio/wav")) as wav:
+                if wav.samplerate != 16000 or wav.channels != 1 or len(wav) > 16000 * 30:
+                    raise ValueError("expected a short 16 kHz mono question")
+                args["audio"] = wav.read(dtype="float32")
+        else:
+            raise ValueError("unexpected message content")
+    return model.prompt(**args)
+
+
+class Omni(Handler):
+    route = "/v1/chat/completions"
+
+    def dispatch(self, modality, content):
+        obj = {"modality": modality, "choices": [{"delta": {"content": content}}]}
+        self.write_chunk(b"data: " + json.dumps(obj).encode() + b"\n\n")
+
+    def send(self, pcm):
+        import soundfile as sf
+
+        buf = io.BytesIO()
+        sf.write(buf, pcm, RATE, format="WAV", subtype="PCM_16")
+        self.dispatch("audio", base64.b64encode(buf.getvalue()).decode())
+
+    def generate(self, body):
+        model = self.server.model
+        session = self.server.session
+        session.prepare(prepare(model, body))
+        self.begin("text/event-stream")
+        timing = session.run(
+            lambda token: self.dispatch("text", model.decode([token])), self.send
+        )
+        self.write_chunk(b"data: [DONE]\n\n")
+        return timing
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="model", required=True)
+    t = sub.add_parser("tts")
+    o = sub.add_parser("omni")
+    t.add_argument("--backend", choices=["cuda", "torch"], required=True)
+    for command, port in ((t, 19634), (o, 19635)):
+        command.add_argument("--snapshot", type=Path, required=True)
+        command.add_argument("--port", type=int, default=port)
+    args = parser.parse_args()
+
+    with HTTPServer(
+        ("127.0.0.1", args.port), Speech if args.model == "tts" else Omni
+    ) as server:
+        if args.model == "tts":
+            from qwen3_tts import CHECKPOINT, Model
+
+            server.model = Model(args.snapshot, backend=args.backend)
+            server.session = server.model.capture(capacity=96, limit=256, first=1, chunk=4)
+        else:
+            from qwen25_omni import CHECKPOINT, Model
+
+            server.model = Model(args.snapshot)
+            server.session = server.model.capture(
+                server.model.prompt("Hello"), capacity=256, first_window=48, window=96
+            )
+        server.checkpoint = CHECKPOINT
+        print(f"Ready on loopback port {args.port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
