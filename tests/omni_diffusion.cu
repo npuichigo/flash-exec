@@ -1,7 +1,8 @@
-// Exercise the operations between DiT projections without a checkpoint,
-// cuBLAS or a PyTorch process. The reference uses dense CPU attention.
+// Exercise Token2Wav operations against CPU references without a
+// checkpoint, cuBLAS or a PyTorch process.
 #include "../src/models/qwen25_omni/attention.cu"
 #include "../src/models/qwen25_omni/projection.cu"
+#include "../src/models/qwen25_omni/vocoder.cu"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -135,6 +136,39 @@ void activation() {
         compare(unpack(packed.get(), i, 2048), expected, "GELU");
     }
 }
+// The CPU materializes the replicated input and the full stride-two
+// transposed convolution, then crops and downsamples the result.
+void vocoder(int length) {
+    constexpr int batch = 2, channels = 3;
+    auto x = inputs(batch * channels * length), up = inputs(12), down = inputs(12);
+    auto params = buffer<float2>(channels);
+    auto y = buffer<float>(batch * channels * length);
+    for (int j = 0; j < channels; ++j)
+        params[j] = {1.5f + j, 0.5f + j};
+    check(flash_omni_snake(x.get(), y.get(), params.get(), up.get(), down.get(), batch, channels,
+                           length, nullptr));
+    check(cudaDeviceSynchronize());
+
+    for (int row = 0; row < batch * channels; ++row) {
+        std::vector<double> filtered(2 * length + 30);
+        for (int j = 0; j < length + 10; ++j) {
+            double value = x[row * length + std::clamp(j - 5, 0, length - 1)];
+            for (int k = 0; k < 12; ++k)
+                filtered[j * 2 + k] += 2 * up[k] * value;
+        }
+        auto [frequency, gain] = params[row % channels];
+        for (auto& value : filtered) {
+            double wave = std::sin(frequency * value);
+            value += gain * wave * wave;
+        }
+        for (int j = 0; j < length; ++j) {
+            double expected = 0;
+            for (int k = 0; k < 12; ++k)
+                expected += down[k] * filtered[15 + std::clamp(j * 2 - 5 + k, 0, length * 2 - 1)];
+            compare(y[row * length + j], expected, "vocoder activation");
+        }
+    }
+}
 } // namespace
 
 int main() {
@@ -142,6 +176,8 @@ int main() {
         modulation(false);
         modulation(true);
         activation();
+        for (int length : {1, 255, 256, 257, 530})
+            vocoder(length);
         for (int frames : {16, 24, 50})
             for (int neighbor : {-1, 0, 1})
                 attention(frames, neighbor);

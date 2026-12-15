@@ -103,6 +103,12 @@ Add `--wider-windows 192 288` to let the renderer process a longer
 prefix when the Talker has already produced it. The first delivery
 still uses the 48-code graph.
 
+With a CUDA 12.8 build, `--dit-projection split-bf16` selects the
+[optimized diffusion blocks](../../docs/omni.md). Add
+`--vocoder-activation cuda` to fuse resampling and SnakeBeta in the
+vocoder. Each option works independently. Keep both flags fixed when
+comparing batching or stream placement.
+
 To count the work in those graphs, add `--waveform-log replays.csv`
 and stop the server with Ctrl+C after the sweep. The new file records
 one row per waveform replay, including warmups. Multiply `width` by

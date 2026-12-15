@@ -14,6 +14,7 @@ from transformers import TextStreamer
 from . import Model
 from .projection import PROJECTIONS
 from .runtime import DIFFUSION, SCHEDULES
+from .vocoder import ACTIVATIONS
 
 
 def read_audio(path):
@@ -35,6 +36,7 @@ def main():
     parser.add_argument("--schedule", choices=SCHEDULES, default="overlap")
     parser.add_argument("--diffusion", choices=DIFFUSION, default="step")
     parser.add_argument("--dit-projection", choices=PROJECTIONS, default="fp32")
+    parser.add_argument("--vocoder-activation", choices=ACTIVATIONS, default="torch")
     parser.add_argument(
         "--first-window", type=int, default=48, help="speech codes in the first window"
     )
@@ -56,7 +58,11 @@ def main():
     audio = read_audio(args.audio) if args.audio else None
 
     start = perf_counter()
-    model = Model(args.model, dit_projection=args.dit_projection)
+    model = Model(
+        args.model,
+        dit_projection=args.dit_projection,
+        vocoder_activation=args.vocoder_activation,
+    )
     loaded = perf_counter()
     inputs = model.prompt(args.text, image=image, audio=audio)
     session = model.capture(
