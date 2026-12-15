@@ -68,6 +68,30 @@ void check(int length, Options options, bool overlap, int delay) {
     assert(!talker.drains && !codec.drains);
 }
 
+void stalled_listener() {
+    Talker talker{10};
+    Codec codec{talker, 1, {}};
+    flash::Milestones writable;
+    int frames = 0;
+    bool released = false;
+    auto accept = [&](std::span<float> pcm) {
+        frames += static_cast<int>(pcm.size() / samples_per_frame);
+        return writable.after(1);
+    };
+    Pipeline pipeline({32, 1, 4}, talker, codec, accept);
+    pipeline.run(true, [&]() noexcept {
+        if (!released && talker.retired == talker.length + 1) {
+            // First delivery is still suspended. Only the codec depends
+            // on it, so the Talker has been able to reach EOS.
+            assert(frames == 1 && codec.end == 1);
+            writable.publish(1);
+            released = true;
+        }
+        writable.poll();
+    });
+    assert(released && frames == talker.length);
+}
+
 void error(std::string_view expected) {
     Talker talker{40};
     Codec codec{talker, 2, {}};
@@ -102,6 +126,7 @@ void error(std::string_view expected) {
 } // namespace
 
 int main() {
+    stalled_listener();
     for (bool overlap : {false, true})
         for (int delay : {1, 7})
             for (int length : {1, 2, 4, 5, 8, 16, 75, 191, 256})

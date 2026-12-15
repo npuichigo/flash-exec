@@ -85,6 +85,7 @@ class Batcher(batching.Batcher):
         first=1,
         chunk=4,
         sample=True,
+        replay_streams=2,
     ):
         _validate(capacity, limit, first, chunk)
         self._prompt = model.prompt
@@ -98,7 +99,14 @@ class Batcher(batching.Batcher):
             return backend, BatchOptions(Options(limit, first, chunk), backend.history)
 
         super().__init__(
-            max_batch, max_pending, trace, capture, limit, ("talker", "codec"), Times
+            max_batch,
+            max_pending,
+            trace,
+            capture,
+            limit,
+            ("talker", "codec"),
+            Times,
+            replay_streams,
         )
 
     def submit(
@@ -122,27 +130,41 @@ class Session:
         self._options = Options(limit, first, chunk)
         self._graphs = model.backend.capture(capacity, limit, first, chunk, sample)
 
-    def run(self, text, on_audio, *, voice="Ryan", language="English", seed=42, overlap=True):
+    def run(
+        self,
+        text,
+        on_audio,
+        *,
+        voice="Ryan",
+        language="English",
+        seed=42,
+        overlap=True,
+        replay_streams=2,
+    ):
         """Call on_audio with owned mono 24 kHz float32 chunks. Return timings in ms.
 
         Raising in on_audio cancels generation. The call drains outstanding
         GPU work before returning or propagating an exception.
+        Set replay_streams=1 to interleave both branches on one stream.
         """
         if not callable(on_audio):
             raise TypeError("an audio callback is required")
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("session already in use")
         try:
+            talker, waves = batching.bind_replays(
+                replay_streams, self._graphs.talker, self._graphs.waves
+            )
             words, codes, draws = _inputs(
                 self._prompt, text, voice, language, seed, self._capacity, self._options.limit
             )
             with self._graphs.activate():
                 self._graphs.prepare(words, codes, draws)
-                return self._generate(on_audio, overlap)
+                return self._generate(on_audio, overlap, talker, waves)
         finally:
             self._lock.release()
 
-    def _generate(self, on_audio, overlap):
+    def _generate(self, on_audio, overlap, talker, waves):
         failure = None
 
         @_Audio
@@ -157,10 +179,9 @@ class Session:
 
         error = ct.create_string_buffer(1024)
         times = Times()
-        waves = self._graphs.waves
         result = self._run(
             self._options,
-            self._graphs.talker,
+            talker,
             waves,
             len(waves),
             emit,

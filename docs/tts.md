@@ -138,6 +138,8 @@ reach B's position.
 Try [staggered clients](../benchmarks/speech/README.md#continuous-arrivals)
 to see how latency changes as the number of clients exceeds the slot count.
 
+* `replay_streams` chooses [where the branches run](#when-work-starts-and-where-it-runs)
+  for the lifetime of this batcher.
 * `max_batch` sets the number of live slots, from 1 to 64. Start small.
   KV caches and codec history grow with the slot count. Native CUDA
   captures each width and requires `max_batch * capacity <= 65535`.
@@ -194,6 +196,51 @@ one-dimensional NumPy float32 array. Keep it short. A slow consumer
 delays the next completion. Raising an exception requests cancellation
 of the sibling sender. Already submitted work drains before the exception
 reaches the caller. One session serves one request at a time.
+
+## When work starts and where it runs
+
+The [sender graph](../src/models/qwen3_tts/pipeline.hpp) joins the
+Talker and the codec at the end of the utterance. During generation
+the dependency runs one way. After completing a frame the Talker
+publishes a count and can immediately request the next frame.
+
+```cpp
+// In speak(), after the first complete frame
+ready_.publish(i);
+
+// In play(), waiting for the next chunk or a short final chunk
+const int count = co_await ready_.after_or_end(target);
+```
+
+The codec can suspend on its own CUDA completion and then on audio
+delivery. Neither wait is in the Talker loop. The request reserves
+space for the entire code budget. A smaller circular buffer would
+also need to stop the writer before it overwrote unread codes.
+The [host test](../tests/tts.cpp) holds the first delivery until
+the Talker finishes, then checks that the codec drains the tail.
+
+```python
+from qwen3_tts import Model
+
+text = "The meeting starts at nine. Please bring two notebooks and a pencil."
+model = Model(backend="cuda")
+speech = model.capture()
+for overlap in (False, True):
+    for streams in (1, 2):
+        pieces = []
+        times = speech.run(text, pieces.append, overlap=overlap, replay_streams=streams)
+        print(overlap, streams, times["first_audio"], times["done"])
+```
+
+With `overlap=False`, a `let_value` continuation starts the codec
+after the Talker finishes. With `overlap=True` (default), `when_all`
+starts both branches. On one stream, the GPU executes their launches
+in order, interleaving codec work with later Talker steps. On two
+streams (default), eligible launches can also execute concurrently.
+Both settings use the same captured graphs and model weights.
+The [stream binding](../src/speech/batching.py) changes only the launch
+descriptors. The callback still runs on the submitting thread for
+`run` and on a CPU worker for `batcher`.
 
 ## What runs where
 

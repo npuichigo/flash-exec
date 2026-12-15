@@ -112,6 +112,7 @@ class Batcher(batching.Batcher):
         first_window=48,
         window=96,
         diffusion="step",
+        replay_streams=3,
     ):
         validate_limits(capacity, text_limit, code_limit, first_window, window, diffusion)
         self.device = model.thinker.device
@@ -133,6 +134,7 @@ class Batcher(batching.Batcher):
             code_limit,
             ("thinker", "talker", "waveform"),
             _Timings,
+            replay_streams,
         )
 
     def submit(self, inputs, on_text, on_audio, *, speech_budget=None):

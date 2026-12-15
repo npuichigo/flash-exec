@@ -26,16 +26,17 @@ constexpr Mask bit(int slot) noexcept {
     return Mask{1} << slot;
 }
 
-// A request can be ready on several streams at once. Each coroutine
+// A request can be ready at several stages at once. Each coroutine
 // records its next operation directly in its slot. The tick selects
 // compatible rows, and only a mask survives each launch. There is no
-// handoff, copy of request state or queue of steps between streams.
+// handoff, copy of request state or queue of steps between stages.
+// The drivers can replay multiple stages on the same CUDA stream.
 template <class Driver, size_t N> class Plan {
     struct Work {
         int key, begin, end;
         std::uint64_t order;
     };
-    struct Stream {
+    struct Stage {
         Mask ready = 0; // slot has offered a step
         Mask rows = 0;  // immutable mapping for this replay
         Mask busy = 0;  // result not yet consumed
@@ -43,7 +44,7 @@ template <class Driver, size_t N> class Plan {
     };
     std::vector<std::array<Work, N>> slots_;
     std::array<Driver*, N> drivers_;
-    std::array<Stream, N> streams_{};
+    std::array<Stage, N> stages_{};
     std::array<Route, 64> batch_;
     std::uint64_t order_ = 0;
     std::exception_ptr failure_;
@@ -58,16 +59,16 @@ template <class Driver, size_t N> class Plan {
     void offer(size_t lane, int slot, int key, int begin, int end = 0) {
         if (failure_) std::rethrow_exception(failure_);
         auto& cell = slots_.at(slot).at(lane);
-        auto& stream = streams_[lane];
-        if ((stream.ready | stream.busy) & bit(slot))
+        auto& stage = stages_[lane];
+        if ((stage.ready | stage.busy) & bit(slot))
             throw std::logic_error("speech step already pending");
         cell = {key, begin, end, order_++};
-        stream.ready |= bit(slot);
+        stage.ready |= bit(slot);
     }
 
     void dispatch() {
         for (size_t lane = 0; lane < N; ++lane) {
-            auto& s = streams_[lane];
+            auto& s = stages_[lane];
             if (!s.ready || s.busy) continue;
             // The oldest offer selects the shape. A busy decode loop
             // cannot starve a prefill or a different window size.
@@ -95,7 +96,7 @@ template <class Driver, size_t N> class Plan {
     Mask retire() {
         Mask changed = 0;
         for (size_t i = 0; i < N; ++i) {
-            auto& s = streams_[i];
+            auto& s = stages_[i];
             if (!s.busy || s.done || !drivers_[i]->ready()) continue;
             s.done = true;
             changed |= s.busy;
@@ -106,7 +107,7 @@ template <class Driver, size_t N> class Plan {
     std::optional<Result> take(size_t lane, int slot) {
         if (failure_) std::rethrow_exception(failure_);
         if (size_t(slot) >= slots_.size()) throw std::out_of_range("invalid speech slot");
-        auto& s = streams_.at(lane);
+        auto& s = stages_.at(lane);
         if (!s.done || !(s.busy & bit(slot))) return {};
         // Rows were packed in increasing slot order. Count lower set
         // bits to find the output without storing a second result table.

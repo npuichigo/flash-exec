@@ -17,7 +17,7 @@ def expect(error, fragment, fn):
         raise AssertionError(f"expected {error.__name__}")
 
 
-def continuous(model):
+def continuous(model, streams):
     # Park the first codec launch on the trace hook to group the next
     # arrivals deterministically. Actual audio callbacks run off the tick.
     audible, resume = Event(), Event()
@@ -34,7 +34,8 @@ def continuous(model):
 
     text = "The capital of France is Paris."
     long_text = "On Saturday morning we took the train to the coast. The sky was clear."
-    with model.batcher(3, trace=observe, max_pending=2) as service:
+    with model.batcher(3, trace=observe, max_pending=2, replay_streams=streams) as service:
+        assert len({g.stream for g in service._service.backend.graphs}) == streams
         a = service.submit(long_text, first.append)
         assert audible.wait(30)
         try:
@@ -98,9 +99,9 @@ def main():
     text = "The capital of France is Paris."
     session = model.capture(capacity=64, limit=128)
 
-    def play(overlap):
+    def play(overlap, streams=2):
         pieces = []
-        times = session.run(text, pieces.append, overlap=overlap)
+        times = session.run(text, pieces.append, overlap=overlap, replay_streams=streams)
         assert len(pieces) == times["chunks"] > 1
         assert len(pieces[0]) == 1920
         assert all(len(x) == 4 * 1920 for x in pieces[1:-1])
@@ -114,6 +115,13 @@ def main():
         return y
 
     first = play(True)
+    shared = play(True, streams=1)
+    assert len(shared) == len(first) and np.corrcoef(shared, first)[0, 1] > 0.99
+    for invalid in (0, 3, 1.5, True):
+        expect(ValueError, "replay_streams", lambda n=invalid: play(True, streams=n))
+        expect(
+            ValueError, "replay_streams", lambda n=invalid: model.batcher(2, replay_streams=n)
+        )
     expect(ValueError, "capacity", lambda: session.run("hello " * 120, print))
     expect(ValueError, "voice", lambda: session.run(text, print, voice="missing"))
     expect(ValueError, "language", lambda: session.run(text, print, language="missing"))
@@ -156,7 +164,8 @@ def main():
             assert len(x) == len(y)
             assert np.corrcoef(x, y)[0, 1] > 0.98
         assert "torch" not in sys.modules
-    continuous(model)
+    continuous(model, streams=1)
+    continuous(model, streams=2)
     if native:
         assert "torch" not in sys.modules
     print("Qwen3-TTS streaming, batching, cancellation, limits and reuse passed")
