@@ -234,6 +234,15 @@ Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
   region and scratch layout. `FLASH_COPY_STREAM=0` queues asynchronous
   readback on the compute stream. For FA3 and XQA, see the
   [provider builds](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/attention).
+* With two frames, Qwen3 on CUDA normally chooses the next batch as soon as a
+  frame is free. Set `FLASH_LOOKAHEAD_LAYERS=6` or pass
+  `Options{.lookahead_layers = 6}` to choose it when attention starts
+  in the sixth layer from the end. Requests that arrive during earlier
+  layers can join that batch. The worker keeps polling readback and
+  processing cancellations. A completed step always allows fresh work.
+  Smaller values leave less time for host work before the GPU needs
+  the next batch, especially when the worker sleeps between polls.
+  Zero restores immediate planning. Depth one has no overlap.
 * The [progress study](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/progress)
   compares CPU time and token latency at 0 and 50 microseconds. GPU
   completion is observed on the next poll. New submissions, pending
@@ -248,3 +257,9 @@ scores along with speed. On H100 the default BF16 path still produces a
 Compute Sanitizer `initcheck` warning after cuBLAS. The
 [standalone reproducer](https://github.com/npuichigo/flash-exec/tree/main/results/async-20261214/diagnostics)
 also triggers it with all output values correct. The cause remains open.
+
+Record the Compute Sanitizer version for Hopper synchronization checks.
+With the same CUDA 12.8 binaries, `synccheck` 2025.1 reported a missing
+wait in FlashInfer prefill, including in the standalone attention test.
+Version 2026.4 reported zero errors for that test and for Qwen3 streaming
+with both immediate planning and a six-layer lookahead.

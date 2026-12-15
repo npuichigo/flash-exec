@@ -369,9 +369,10 @@ struct Engine::Worker {
                     prompt.rows.clear();
                     prompt.select.clear();
                 }
-                // Fill the window before checking the oldest token on the CPU.
+                // A device can expose a point inside the running step at
+                // which to plan its successor, ahead of token readback.
                 const bool full = decode.full();
-                if (!full) {
+                if (!full && (decode.empty() || runner.ready_for_lookahead())) {
                     if (!admit(decode.empty())) break;
                     if (submit_batch(decode)) continue;
                 }

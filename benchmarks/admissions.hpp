@@ -66,6 +66,7 @@ struct Admissions final : flash::Runner {
         }
     }
     bool pack_prompts() const noexcept override { return model.pack_prompts(); }
+    bool ready_for_lookahead() override { return model.ready_for_lookahead(); }
     Runner* prompt_runner() noexcept override {
         prefill.runner = model.prompt_runner();
         return prefill.runner ? &prefill : nullptr;

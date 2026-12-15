@@ -408,6 +408,64 @@ void cancel_while_grouped() {
     assert(!m.launches);
 }
 
+void plan_during_decode() {
+    struct Deferred : Mock {
+        bool ready = false;
+        bool fault = false;
+        int checks = 0;
+        bool ready_for_lookahead() override {
+            ++checks;
+            if (fault) throw std::runtime_error("progress failed");
+            return ready;
+        }
+    };
+    {
+        Deferred m;
+        m.hold = true;
+        Engine e(m, {2, 16, 4}, 100);
+        Task a(e, {{1}, 2}), b(e, {{7, 8}, 1});
+        a.start();
+        await_launches(m, 1);
+        // Cancellation and control senders must progress while neither
+        // the planning marker nor the first readback has arrived.
+        std::stop_source stop;
+        Task cancelled(e, {{3}, 1, -1, stop.get_token()});
+        cancelled.start();
+        stop.request_stop();
+        assert(cancelled.get().empty());
+        b.start();
+        auto signal = ex::schedule(e.get_scheduler()) | ex::then([&] {
+                          assert(m.checks > 0 && m.launches == 1);
+                          m.ready = true;
+                      });
+        assert(ex::sync_wait(std::move(signal)));
+        await_launches(m, 2);
+        assert(m.retired == 0 && m.trace[1].size() == 3);
+        assert(m.trace[1][0].token == Row::previous && m.trace[1][1].token == 7);
+        m.hold = false;
+        assert(a.get() == Tokens({2, 3}) && b.get() == Tokens{9});
+    }
+    for (int depth : {1, 2}) {
+        // A completed frame always opens the window, even if the
+        // planning hint stays false. Depth one needs no hint.
+        Deferred m;
+        Engine e(m, {1, 16, 4, depth}, 100);
+        Task t(e, {{3}, 2});
+        t.start();
+        assert(t.get() == Tokens({4, 5}));
+        assert((m.checks > 0) == (depth == 2));
+    }
+    {
+        Deferred m;
+        m.fault = true;
+        Engine e(m, {1, 16, 4}, 100);
+        Task t(e, {{3}, 2});
+        t.start();
+        t.fails();
+        assert(m.drained && m.launches == 1);
+    }
+}
+
 void pipelined() {
     for (int mode : {0, 1, 2, 3}) {
         Mock m;
@@ -684,6 +742,7 @@ int main() {
     parked_shutdown();
     cancel_while_grouped();
     errors();
+    plan_during_decode();
     pipelined();
     shutdown_in_flight();
     page_backpressure();

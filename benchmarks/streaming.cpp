@@ -57,6 +57,7 @@ struct Meter final : Runner {
     }
     bool reserve(int i, int n) override { return gpu.reserve(i, n); }
     bool pack_prompts() const noexcept override { return gpu.pack_prompts(); }
+    bool ready_for_lookahead() override { return gpu.ready_for_lookahead(); }
     void launch(int id, Batch input) override {
         gpu.launch(id, input);
         samples += int(input.select.size());

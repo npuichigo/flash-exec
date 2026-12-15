@@ -18,6 +18,9 @@ struct Options {
     bool high_priority = false;
     bool trace = false;
     bool copy_stream = true; // false queues asynchronous readback on the compute stream
+    // Zero plans the next batch immediately. A positive value waits until
+    // this many layers remain in the running step. Requires depth two to overlap.
+    int lookahead_layers = 0;
 
     // Hopper. An empty budget uses available memory, zero reserves the entire
     // slot table. Positive budgets are in tokens rounded down to whole pages.
