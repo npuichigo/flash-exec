@@ -152,7 +152,10 @@ two 12-tap filters and FP32 arithmetic. Accumulation order can change
 the samples. The default `torch` keeps the original PyTorch activations.
 
 To combine both optimizations while serving up to 16 requests, use
-the same [batcher](#continuous-batching) as the default model.
+the same [batcher](#continuous-batching) as the default model. The
+[concurrent waveform study](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/waveform.md)
+measures their effects on first audio, uninterrupted playback and
+throughput at three loads.
 
 ```python
 from qwen25_omni import Model

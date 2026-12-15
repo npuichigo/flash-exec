@@ -1,24 +1,24 @@
 # How much speech should one diffusion replay render?
 
-At 16 clients, Qwen2.5-Omni-3B produced **3.57 audio seconds per second**
-with fixed windows. Limiting how much fits in a waveform batch and
-combining codes already waiting for a renderer raised that to **4.84**.
-Changing the projection arithmetic as well brought it to **7.79**.
-The same requests on vLLM-Omni reached **5.49**.
+At 16 clients, Qwen2.5-Omni-3B went from **3.57 to 11.95 audio
+seconds per second** on one H100. Two changes to batching avoided
+padding and repeated work. Most of the gain came from running the
+diffusion model and vocoder faster. The same prompts on vLLM-Omni
+reached **5.49**.
 
 [All passes](waveform/README.md) · [Waveform work](waveform/README.md#where-the-work-went) · [Reproduce](#reproduce)
 
 ## What reached the listener?
 
-Each entry gives **Flash Exec with all three changes / vLLM-Omni**.
+Each entry gives **Flash Exec with both CUDA options / vLLM-Omni**.
 Delays are in seconds. The first audio can arrive well before a player
 can start without ever running out of samples.
 
 | Clients | Requests/s | Audio s/s | First PCM | Gap-free p50 | Gap-free p95 | Full response |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 4 | 0.934 / 0.811 | 5.19 / 4.74 | 1.15 / 4.79 | 1.24 / 4.79 | 1.51 / 6.20 | 4.16 / 4.79 |
-| 8 | 1.180 / 0.850 | 6.74 / 5.04 | 1.92 / 8.68 | 2.86 / 8.68 | 3.91 / 10.99 | 6.24 / 8.68 |
-| 16 | 1.413 / 0.920 | 7.79 / 5.49 | 2.11 / 13.81 | 6.21 / 13.81 | 8.24 / 19.01 | 9.23 / 13.81 |
+| 4 | 1.367 / 0.811 | 7.59 / 4.74 | 0.75 / 4.79 | 0.75 / 4.79 | 0.87 / 6.20 | 2.77 / 4.79 |
+| 8 | 1.740 / 0.850 | 9.97 / 5.04 | 1.06 / 8.68 | 1.20 / 8.68 | 1.35 / 10.99 | 4.37 / 8.68 |
+| 16 | 2.188 / 0.920 | 11.95 / 5.49 | 1.57 / 13.81 | 2.05 / 13.81 | 2.49 / 19.01 | 5.56 / 13.81 |
 
 Each point is the median of **three passes**. Each pass has 24 requests
 at each load. One client starts every 30 ms. When a client finishes a
@@ -30,18 +30,18 @@ warmup and offline transcription are outside the measurements.
 [Gap-free start](../../benchmarks/speech/metrics.py) uses the recorded
 arrival of every audio chunk. First PCM and full response are request
 medians. The p95 is the 23rd ordered value out of 24 in each pass.
-At 16 clients the three Flash Exec p95s ranged from 7.97 to 8.35 s,
+At 16 clients the three Flash Exec p95s ranged from 2.42 to 2.52 s,
 and vLLM-Omni from 18.14 to 19.18 s. Larger studies would be needed
 to estimate tail latency for a given deployment.
 
 **Different work per reply matters.** The tested vLLM-Omni server
 delivered the full utterance in one audio event. Flash Exec streamed
 windows. At 16 clients the median of the per-pass mean audio lengths
-was 5.51 s for Flash Exec and 5.92 s for vLLM-Omni. The numbers compare
+was 5.36 s for Flash Exec and 5.92 s for vLLM-Omni. The numbers compare
 complete servers, including sampling, kernels and delivery. Neither
 server sustained 16 real-time audio streams.
 
-## Which change helped?
+## How much work does batching save?
 
 All four Flash Exec configurations run the [same sender graph](../../src/models/qwen25_omni/pipeline.hpp)
 with 16 live slots. The Thinker, Talker and waveform renderer can batch
@@ -72,16 +72,43 @@ different rows. Each row of the table adds one change to the row above.
   This explains why the last row can do more work and still finish sooner.
 
 The first three policies keep the default FP32 projection path.
-**Only the last policy exceeded the tested vLLM-Omni throughput** at
-all three loads. This study measures scheduling and kernel choices.
-For a control changing the sender dependency with the kernels fixed,
-see the [TTS schedule experiment](load.md#change-the-dependency).
+Only the last policy in this series exceeded the tested vLLM-Omni
+throughput at all three loads.
+
+## How much do the kernels help?
+
+We repeated the last configuration alongside two new builds. All three
+use the same split BF16 arithmetic, slot count, waveform budget and
+sender dependencies. Each cell gives **audio s/s** and **p95 gap-free
+start in seconds**.
+
+| Flash Exec | 4 clients | 8 clients | 16 clients |
+| --- | ---: | ---: | ---: |
+| Repeat split BF16 | 5.18 / 1.63 | 6.76 / 4.07 | 7.87 / 7.80 |
+| Fuse diffusion blocks | 7.13 / 0.92 | 9.03 / 1.62 | 10.44 / 3.08 |
+| Also fuse vocoder activation | 7.59 / 0.87 | 9.97 / 1.35 | 11.95 / 2.49 |
+
+1. **Use the local structure of diffusion.** [Attention](../../src/models/qwen25_omni/attention.cu)
+   only visits visible 24-frame regions. The surrounding
+   [projections](../../src/models/qwen25_omni/projection.py) share
+   the input for Q, K and V and combine normalization and modulation
+   with preparation of the next matrix multiply.
+2. **Keep intermediate samples on the GPU chip.** The
+   [vocoder kernel](../../src/models/qwen25_omni/vocoder.cu) upsamples,
+   applies SnakeBeta and downsamples using shared memory. Only the final
+   output of that sequence goes back to device memory.
+
+At 16 clients the median number of replays **rose from 37 to 65**.
+The faster renderer picked up work sooner, so fewer codes accumulated
+in each window. The measurements include this change to the batches.
+The [TTS schedule experiment](load.md#change-the-dependency) instead
+holds the kernels fixed and changes the sender dependency.
 
 ## What did we check?
 
 The same three prompts recur eight times per level. One asks for the
 capital of France. The other two use the same recorded question with
-red and blue images. All **1,080** measured responses contained the
+red and blue images. All **1,728** measured responses contained the
 expected word in both text and an independent Whisper transcript.
 The test checks whether the answer survived delivery. It cannot
 establish audio quality, speaker similarity or general model accuracy.
@@ -101,11 +128,19 @@ the [spoken question](../omni-20261215/reproduce.md#run-on-a-gpu) and
 the [concurrent server setup](load.md#reproduce). The FP32 runs used
 the waveform policy in [6a931ba](https://github.com/npuichigo/flash-exec/commit/6a931ba).
 The split projections used [c9cc996](https://github.com/npuichigo/flash-exec/commit/c9cc996).
+The follow-up compared that implementation with
+[10d8d22](https://github.com/npuichigo/flash-exec/commit/10d8d22)
+and [85ee1af](https://github.com/npuichigo/flash-exec/commit/85ee1af).
 The tested SGLang-Omni revision lacked this Qwen2.5-Omni checkpoint.
 
 Use a fresh Flash Exec server and a new trace file for each pass.
 The three FP32 passes per policy rotated their run order. The split
-runs followed in a separate series. The vLLM-Omni 0.34.0 passes reused
+runs followed in a separate series. For the three kernel builds we
+ran prior, attention and vocoder in that order, then moved the first
+build to the end after each pass. The comparison above reuses the
+original vLLM-Omni results on the same card.
+
+The vLLM-Omni 0.34.0 passes reused
 one warm server with the [16/16/1 configuration](load.md#reproduce)
 and `async_chunk` disabled. Its waveform stage retained one sequence.
 Allowing 16 there failed the earlier spoken-answer check. Each server
@@ -115,18 +150,21 @@ warms up at every client count before the measured requests.
 bench=benchmarks/speech
 runs="$PWD/build/omni-windows"
 mkdir -p "$runs"
-policy=split
+policy=vocoder
 pass=1
 name="$runs/$policy-$pass"
 options=()
 if [[ $policy != default ]]; then
   options+=(--waveform-batch-budget 384)
 fi
-if [[ $policy == adaptive || $policy == split ]]; then
+if [[ $policy != default && $policy != budget ]]; then
   options+=(--wider-windows 144 192 240 288 336)
 fi
-if [[ $policy == split ]]; then
+if [[ $policy =~ ^(split|prior|attention|vocoder)$ ]]; then
   options+=(--dit-projection split-bf16)
+fi
+if [[ $policy == vocoder ]]; then
+  options+=(--vocoder-activation cuda)
 fi
 python -u "$bench/loopback.py" omni --port 19635 --snapshot "$omni" \
   --max-batch 16 --waveform-log "$name.csv" "${options[@]}" >"$name.server" 2>&1

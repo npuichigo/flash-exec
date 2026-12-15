@@ -8,7 +8,7 @@ studies cover native scheduling and delivery of audio over HTTP.
 | Question | Workload | What to compare |
 | --- | --- | --- |
 | [When can 64 listeners start playback?](speech-20261215/batches.md) | Qwen3-TTS with 8–64 clients on three servers | 8,640 attempts, audio throughput, playback delays, errors and transcripts |
-| [How much speech should a diffusion replay render?](speech-20261215/waveform.md) | Qwen2.5-Omni with 4, 8 and 16 clients | Padding, wider windows, projection arithmetic and vLLM-Omni |
+| [How much speech should a diffusion replay render?](speech-20261215/waveform.md) | Qwen2.5-Omni with 4, 8 and 16 clients | 1,728 replies, adaptive windows, diffusion and vocoder kernels, vLLM-Omni |
 | [How does speech scale with concurrent clients?](speech-20261215/load.md) | TTS with 1–32 clients and Omni with 1–16 | Completed requests, real batch sizes, throughput, first PCM and uninterrupted playback |
 | [How soon does speech arrive for one client?](speech-20261215/README.md) | Qwen3-TTS and Qwen2.5-Omni | Serial versus overlapped delivery, native CUDA versus PyTorch, vLLM-Omni and SGLang-Omni |
 | [Can one graph stop early?](omni-graphs-20261215/README.md) | Nine diffusion steps and a speech budget | Compute after cancellation, CPU time and delivery in three CUDA Graph layouts |
