@@ -114,11 +114,16 @@ def continuous(model, red, blue, heard, diffusion):
         a = service.submit(red, ids[0].append, chunks[0].append)
         assert started.wait(30)
         try:
-            stop = service.submit(blue, lambda _: None, cancelled.append)
-            b = service.submit(heard, ids[1].append, chunks[1].append)
-            short = service.submit(red, lambda _: None, limited.append, speech_budget=50)
-            broken = service.submit(blue, disconnect, print)
-            c = service.submit(blue, ids[2].append, chunks[2].append)
+            # Ensure one mixed-media admission before releasing the
+            # trace hook, even if the encoder is cold or the CPU is busy.
+            ready = service._service.changed
+            with ready:
+                stop = service.submit(blue, lambda _: None, cancelled.append)
+                b = service.submit(heard, ids[1].append, chunks[1].append)
+                short = service.submit(red, lambda _: None, limited.append, speech_budget=50)
+                broken = service.submit(blue, disconnect, print)
+                c = service.submit(blue, ids[2].append, chunks[2].append)
+                assert ready.wait_for(lambda: short._published, timeout=12)
         finally:
             release.set()
         failed(stop, CancelledError, "")
@@ -153,7 +158,41 @@ def continuous(model, red, blue, heard, diffusion):
             assert wave.index.item() == wave.steps
         else:
             assert 1 <= wave.index.item() < wave.steps
+        if diffusion == "step":
+            blocked_input(service, red, blue)
     print("Continuous batching passed", diffusion)
+
+
+def blocked_input(service, red, blue):
+    """Live replay and completion must not depend on the next prompt's preparation."""
+    backend = service._service.backend
+    prepare = backend.prepare_many
+    started, blocked, release = Event(), Event(), Event()
+    lost = []
+
+    def hold(group):
+        if group[0][0] == 1:
+            blocked.set()
+            assert release.wait(30)
+        prepare(group)
+
+    backend.prepare_many = hold
+    try:
+        first = service.submit(red, lambda _: started.set(), lambda _: None)
+        assert started.wait(15)
+        second = service.submit(blue, lost.append, lost.append)
+        assert blocked.wait(15)
+        assert second.cancel() and not second.done()
+        assert first.result(15)["chunks"] > 0
+    finally:
+        release.set()
+        backend.prepare_many = prepare
+    try:
+        second.result(15)
+    except CancelledError:
+        assert not lost
+    else:
+        raise AssertionError("a cancellation during media preparation was lost")
 
 
 def main():

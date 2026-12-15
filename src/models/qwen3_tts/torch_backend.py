@@ -106,11 +106,24 @@ class Graphs:
 class BatchGraphs(Graphs):
     history = 72
 
+    @torch.inference_mode()
+    def prepare(self, words, codes, draws, *, slot):
+        with torch.cuda.stream(self.inputs):
+            self.stage.prepare(words, codes, draws, slot)
+        self.inputs.synchronize()
+
+    @torch.inference_mode()
+    def prepare_many(self, group):
+        with torch.cuda.stream(self.inputs):
+            self.stage.prepare_many(group)
+        self.inputs.synchronize()
+
     def __init__(self, model, slots, capacity, limit, first, chunk, sample):
         self.model = model
         self.speech = torch.cuda.Stream()
         self.audio = torch.cuda.Stream()
         self.captures = []
+        self.inputs = torch.cuda.Stream()
         with torch.cuda.stream(self.speech):
             self.stage = Talker(model.module.talker, capacity, limit, sample, slots * 2)
             for n in widths(slots):

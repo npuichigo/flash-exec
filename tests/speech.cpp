@@ -95,20 +95,28 @@ struct Simulation {
     int tick = 0, next = 0, current[2]{-1, -1}, complete = 0;
     bool refill = false;
 
-    bool changed() { return tick == 3 || tick == 32; }
+    Changes take() {
+        Changes input;
+        int id = next;
+        for (int i : {0, 1}) {
+            if (current[i] == 3 && tick == 32) input.cancel |= bit(i);
+            if (current[i] < 0 && id < 5 && (!id || tick >= 3)) {
+                input.admit |= bit(i);
+                input.budgets[i] = id++;
+            }
+        }
+        input.closed = id == 5;
+        return input;
+    }
     Mask resume() { return 0; }
     void dispatch() {}
     void wait(bool idle) {
         assert(!idle && tick < 500);
         ++tick;
     }
-    bool cancelled(int slot) { return current[slot] == 3 && tick >= 32; }
-    bool closed() { return next == 5; }
-
-    std::unique_ptr<Active<Request>> admit(int slot) {
-        if (closed() || (next && tick < 3)) return {};
+    std::unique_ptr<Active<Request>> admit(int slot, int id) {
+        assert(id == next++);
         int lengths[] = {91, 4, 25, 51, 11};
-        int id = next++;
         assert(current[slot] == -1);
         current[slot] = id;
         if (id == 4) refill = slot == 1 && current[0] == 0;
@@ -264,6 +272,13 @@ int main() {
     ordering();
     independent();
     listeners();
+    // A cancellation that races the last completion belongs to the
+    // outgoing occupant. A later publication resets that bit.
+    Changes input;
+    int budgets[2]{7, 8};
+    input.publish(0, bit(1), nullptr, false);
+    input.publish(bit(0) | bit(1), bit(0), budgets, true);
+    assert(input.closed && input.cancel == bit(0) && input.budgets[1] == 8);
     simulate(false);
     simulate(true);
     std::cout << "Speech batching, staggered admission, refill and cancellation passed\n";

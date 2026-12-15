@@ -11,20 +11,20 @@ namespace flash::speech {
 struct Inbox {
     cuda::Progress events;
     Returns returns{events.mutex, events.changed};
-    bool notified = false;
+    Changes input;
 
-    void notify() noexcept {
+    void publish(Mask ready, Mask stop, const int* budgets, bool close) noexcept {
         std::lock_guard lock(events.mutex);
-        notified = true;
+        input.publish(ready, stop, budgets, close);
         events.changed.notify_one();
     }
-    bool changed() noexcept {
+    Changes take() noexcept {
         std::lock_guard lock(events.mutex);
-        return std::exchange(notified, false);
+        return std::exchange(input, {});
     }
     void wait(bool idle) noexcept {
         std::unique_lock lock(events.mutex);
-        auto wake = [&] { return notified || events.ready || returns.ready; };
+        auto wake = [&] { return input || events.ready || returns.ready; };
         if (idle || !events.pending) {
             events.changed.wait(lock, wake);
         } else {
@@ -43,8 +43,9 @@ extern "C" Inbox* speech_create() noexcept {
         return nullptr;
     }
 }
-extern "C" void speech_notify(Inbox* inbox) noexcept {
-    inbox->notify();
+extern "C" void speech_publish(Inbox* inbox, Mask ready, Mask stop, const int* budgets,
+                               int close) noexcept {
+    inbox->publish(ready, stop, budgets, close != 0);
 }
 extern "C" void speech_destroy(Inbox* inbox) noexcept {
     delete inbox;
@@ -59,12 +60,9 @@ struct Stats {
     }
 };
 
-// Delivery runs on a worker. Other calls use the tick. A positive admission
-// returns the request budget, zero means temporarily empty and -1 closes
-// intake after all accepted work has drained.
+// Only delivery runs on the CPU workers. The tick calls finish and
+// the optional diagnostic trace. It never calls back to request input.
 struct Client {
-    int (*admit)(int);
-    int (*cancelled)(int);
     int (*deliver)(int, int, const float*, int);
     void (*finish)(int, const void*, const Stats*, const char*);
     void (*trace)(int, int, const Route*, int, int);
@@ -170,17 +168,10 @@ template <size_t N> struct Endpoint {
 template <class Model> struct Service {
     Model& model;
     const Client& client;
-    bool closing = false;
     using Job = Active<typename Model::Request>;
 
     void dispatch() noexcept { model.delivery.dispatch(); }
-    bool closed() const { return closing; }
-    bool cancelled(int slot) const { return client.cancelled(slot) != 0; }
-    std::unique_ptr<Job> admit(int slot) {
-        if (closing) return {};
-        int budget = client.admit(slot);
-        if (budget < 0) closing = true;
-        if (budget <= 0) return {};
+    std::unique_ptr<Job> admit(int slot, int budget) {
         return std::make_unique<Job>(model, client, slot, budget);
     }
     void finish(int slot, Job& job) noexcept {
@@ -202,7 +193,7 @@ int run(Inbox* inbox, int slots, const Graph* graphs, int count, const Client* c
         const typename Model::Options* options, char* error, size_t bytes) noexcept {
     try {
         if (!inbox || slots < 1 || slots > 64 || !graphs || count < 1 || count > 4096 || !client ||
-            !client->admit || !client->cancelled || !client->deliver || !client->finish || !options)
+            !client->deliver || !client->finish || !options)
             throw std::invalid_argument("invalid speech service");
         options->validate();
         std::span<const Graph> table(graphs, size_t(count));

@@ -130,6 +130,27 @@ class Talker:
         x[3:] += self.emb(self.index.new_tensor(code))
         self.inputs[slot, pos:].copy_(x)
 
+    def prepare_many(self, group):
+        # The three text control tokens have no corresponding codec
+        # embedding. Project all available prompts in one matrix multiply.
+        ids, prompts = zip(*group)
+        words, codes, draws = zip(*prompts)
+        slots = self.index.new_tensor(ids)
+        left = [self.capacity - len(w) for w in words]
+        skip = self.index.new_tensor(left)
+        text = self.index.new_tensor([[0] * n + w for n, w in zip(left, words)])
+        speech = self.index.new_tensor([[0] * (n + 3) + c for n, c in zip(left, codes)])
+        column = self.main.steps[: self.capacity]
+        x = self.proj(self.text(text))
+        code = self.emb(speech)
+        x += code.masked_fill((column < skip[:, None] + 3)[..., None], 0)
+        x.masked_fill_((column < skip[:, None])[..., None], 0)
+        self.skip.index_copy_(0, slots, skip)
+        self.inputs.index_copy_(0, slots, x)
+        if self.sample:
+            random = torch.stack([torch.from_numpy(d) for d in draws]).to(self.index.device)
+            self.draws.index_copy_(0, slots, random)
+
     def choose(self, scores, draw):
         if not self.sample:
             return scores.argmax(-1)
