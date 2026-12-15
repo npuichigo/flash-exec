@@ -13,6 +13,7 @@ HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
 PAIRED = "paired-20261215"
 RECURRENT = "recurrent-20261215"
+ADMISSION = "admission-20261215"
 PLANNING = "planning-20261215"
 FRAMES = "frames-20261215"
 SLICES = "slices-20261215"
@@ -327,11 +328,34 @@ def planning():
         raise ValueError("unmatched planning passes")
 
 
+def admission():
+    grades = outcomes(ADMISSION)
+    for r in rows(ADMISSION):
+        suite = r["suite"]
+        row = dict(engine="flash", label=r["label"], source=ADMISSION)
+        if suite == "scale-64":
+            yield dict(**row, **hybrid_scores(r, grades, suite), mode="hybrid",
+                       panel="Prompt grouping")
+            continue
+        if suite.startswith("burst"):
+            for phase, rate in (("light", 40), ("busy", 160)):
+                clocks = {k: float(r[f"{phase}_{k}_p95_ms"])
+                          for k in ("first", "dispatch", "after", "completion")}
+                yield dict(**row, mode="admission", passes=int(r["passes"]),
+                           load=f"{r['load']} · {rate}/s",
+                           first=clocks["first"], queue=clocks["dispatch"],
+                           after=clocks["after"], last=clocks["completion"])
+        yield dict(**row, **hybrid_scores(r, grades, suite), mode="admission", load=r["load"],
+                   queue=float(r["dispatch_p95_ms"]), after=float(r["after_dispatch_p95_ms"]),
+                   last=float(r["completion_p95_ms"]))
+
+
 def observations():
     yield from overhead()
     yield from planning()
     yield from frames()
     yield from hybrid()
+    yield from admission()
     yield from host()
     yield from serving()
     yield from lookahead()

@@ -168,6 +168,9 @@ const studies = {
   hybrid: ["Qwen3.5", ["panel","clients"], ["good","tokens","first","gap"],
     "Qwen3.5-0.8B on all 1,319 GSM8K questions. Each client takes a new prompt as soon as its previous reply finishes. Both process orders use the same 512-token cap.",
     "Compare configurations within a panel at one load. The schedule and autoregressive controls ran on separate H100s."],
+  admission: ["Prompt grouping", ["load"], ["first","queue","after","last"],
+    "Qwen3.5-0.8B with 64 clients. Immediate starts fresh prompts at the first opportunity. Delay 4 groups them for up to four decode launches. At 32+ applies that delay only while at least 32 requests are decoding.",
+    "Each burst trace alternates 40 and 160 requests/s twice. Select a phase or the whole trace. Times are medians of six p95s. Only full runs have scores for all 1,319 questions."],
   hybridload: ["Qwen3.5 arrivals", ["panel","rate"], ["first","queue","after","last","good","tokens"],
     "Qwen3.5-0.8B with 64 client permits and 1,319 scheduled requests. At 25 and 55 requests/s compare engines. The two higher rates isolate Flash Exec kernel and scheduling changes.",
     "Times start at the scheduled arrival. Dispatch includes waiting for a client permit. Each delay of four steps allows prompts to accumulate while decode continues."],
@@ -251,6 +254,7 @@ function picker(parent, title, options, value, onchange) {
 }
 function choose(mode) {
   active.mode = mode
+  if (mode === "admission") active.load = "Burst A · 160/s"
   if (mode === "frames") active.wait = "50 µs"
   if (mode === "slices") {
     active.clients = 8
@@ -368,6 +372,7 @@ function refresh(changed) {
   } else if (active.mode === "hybrid") {
     const note = {
       "Engines":"K is the number of draft tokens. Flash Exec uses compact recurrent updates, paired attention and immediate admission. Compare strict scores and individual questions below.",
+      "Prompt grouping":"64 continuously refilled clients. Delay 4 groups new prompts for up to four decode steps. At 32+ applies that delay only while at least 32 requests are decoding.",
       "Recurrent update":"Matrix write and compact updates use the same paired attention. Compare at the same delay. The compact kernel saves accepted vectors and folds them into the matrix later.",
       "Readback timing":"All three delay prompts by up to four decode steps. Early readback can overlap the next draft. Launch ahead also skips the check for a stop before submitting more work.",
       "Peer settings":"Separate 64-client repeat. vLLM uses K=4, SGLang K=5, Flash Exec K=1. The extra variants change the JIT toolkit, graph coverage or mixed chunk scheduling.",
@@ -390,7 +395,7 @@ function refresh(changed) {
   selected.sort((a,b) => {
     const order = ["flash","vllm","sglang","nano","mini","plain","0","h48","h56"]
     const rank = order.indexOf(a.engine) - order.indexOf(b.engine)
-    if (["activity","hybrid","hybridload","planning"].includes(active.mode)) return rank
+    if (["activity","hybrid","hybridload","planning","admission"].includes(active.mode)) return rank
     if (active.mode === "lookahead") return a.us - b.us || a.depth - b.depth
     return rank || a.label.localeCompare(b.label,"en",{numeric:true})
   })
@@ -450,7 +455,7 @@ function draw(measures, preserveChoices=false) {
   const lines = [data.passes+" measured passes per row."]
   if (score) lines.push("Scores give the range of strict hits. Rates use total hits or tokens divided by total time.")
   if (measures.includes("first")) {
-    const statistic = ["frames","hybrid","hybridload"].includes(active.mode) ? "median" : "mean"
+    const statistic = ["frames","hybrid","hybridload","admission"].includes(active.mode) ? "median" : "mean"
     lines.push("Each p95 is the "+statistic+" of the per-pass 95th percentiles.")
   }
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")

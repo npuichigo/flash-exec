@@ -17,6 +17,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [How long should a prompt wait?](admission-20261215/README.md) | Qwen3.5-0.8B with continuous requests, fixed rates and alternating bursts | First-token, dispatch and completion p95 with immediate, delayed and load-dependent admission |
 | [Which thread spends the CPU time?](frames-20261215/threads/README.md) | Qwen3-0.6B with 64 clients, 192 passes | Worker, streaming client and process CPU clocks with 2 and 12 allowed cores |
 | [What does the sender window cost?](frames-20261215/README.md) | Qwen3-0.6B with 64 clients, 576 passes | Two frame windows, sender operations, poll intervals, copy streams and graph replay |
 | [When does splitting a page help?](slices-20261215/README.md) | Qwen3-0.6B and 1.7B at 1–64 clients | Two decode paths, vLLM and SGLang across five shapes, plus natural stops |
@@ -78,6 +79,9 @@ to hear the effect of changing the first audio window.
   refills. Select timed arrivals to separate dispatch from service.
   The wait selector changes only the Flash Exec worker. Both peers
   retain their original measurements.
+- **Prompt grouping** opens at `flash-exec-h100.html#admission`. Select
+  either burst trace or its light and busy phases to separate queueing
+  from the time between dispatch and the first token.
 - **Qwen3.5** compares Flash Exec with vLLM and SGLang at three loads.
   Open `flash-exec-h100.html#hybrid` to start here. **Recurrent update**
   holds attention fixed. **Readback timing** changes when IDs are copied
