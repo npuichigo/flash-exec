@@ -5,8 +5,9 @@ the numbers. Each uses a single H100 80 GB. The text serving tests
 time local clients with tokenized inputs and exclude HTTP. The speech
 studies cover native scheduling and delivery of audio over HTTP.
 
-**Hopper prefill correction.** The [planning](planning-20261215/README.md)
-and [split-page](slices-20261215/README.md) studies use FlashInfer 0.7.7.
+**Hopper prefill correction.** The [planning](planning-20261215/README.md),
+[frame controls](frames-20261215/README.md) and [split-page](slices-20261215/README.md)
+studies use FlashInfer 0.7.7.
 Earlier Qwen3 studies used 0.7.4.
 Those headers can produce incorrect prefill results. We retain the
 historical data for inspection. Check the study's build revision
@@ -16,6 +17,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [What does the sender window cost?](frames-20261215/README.md) | Qwen3-0.6B with 64 clients, 576 passes | Two frame windows, sender operations, poll intervals, copy streams and graph replay |
 | [When does splitting a page help?](slices-20261215/README.md) | Qwen3-0.6B and 1.7B at 1–64 clients | Two decode paths, vLLM and SGLang across five shapes, plus natural stops |
 | [When should we plan the next batch?](planning-20261215/README.md) | Three Qwen3 sizes with continuous and timed requests | 427,356 first-token times, frame depth, planning time, worker waits and peer engines |
 | [When can 64 listeners start playback?](speech-20261215/batches.md) | Qwen3-TTS with 8–64 clients on three servers | 8,640 attempts, audio throughput, playback delays, errors and transcripts |
@@ -59,6 +61,10 @@ to hear the effect of changing the first audio window.
 
 **Inference on one GPU** opens on the Qwen3 planning study.
 
+- **Frame controls** opens at `flash-exec-h100.html#frames`. Compare the
+  sender window with a hand-written FIFO, then change the frame depth,
+  planning point, copy stream, operator implementation or graph replay.
+  The time bars split GPU activity from the rest of the elapsed time.
 - **Split pages** opens at `flash-exec-h100.html#slices`. Compare
   throughput, first token, token gaps and completion at five fixed
   lengths. The viewer starts at eight clients and 384 × 128 tokens.

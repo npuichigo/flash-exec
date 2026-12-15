@@ -159,6 +159,9 @@ const studies = {
   planning: ["First token", ["model","load","wait"], ["point","last","gap","good","tokens","cpu","cores"],
     "One frame waits for readback. With two frames, Flash Exec can plan immediately or with six layers left. The wait after a missed check changes only Flash Exec. The same peer results appear at each wait.",
     "Each bar uses the median of six per-pass percentiles."],
+  frames: ["Frame controls", ["panel","wait","device"], ["wall","cpu","good","tokens","first","gap","last"],
+    "Qwen3-0.6B with 64 continuous clients. Sender and FIFO refer to the two frame windows. The same CUDA binary runs in both cases. Compare matching rows to isolate the cost of the window.",
+    "Workers check for readback before waiting. CPU time includes the local client. Each card ran four matched blocks of three passes."],
   slices: ["Split pages", ["model","clients","shape"], ["tokens","first","gap","last"],
     "Two requests per client. Shape gives input × output tokens. Each engine streams IDs and continues through EOS. Both Flash Exec builds use FlashInfer 0.7.7 and the same scheduler.",
     "Split policy divides eligible decode work into 128-token tiles. Try 384 × 128 at eight clients, then change clients to 64. Each order ran three passes."],
@@ -248,6 +251,7 @@ function picker(parent, title, options, value, onchange) {
 }
 function choose(mode) {
   active.mode = mode
+  if (mode === "frames") active.wait = "50 µs"
   if (mode === "slices") {
     active.clients = 8
     active.shape = "384 × 128"
@@ -336,6 +340,16 @@ function refresh(changed) {
     $("intro").textContent = "Keep 128 clients and 128 engine slots. Only the number of request slots in SGLang’s prefill graphs changes. Each setting ran twice in reverse order at 220 requests/s."
   } else if (active.mode === "lookahead" && active.panel === "CUDA callback") {
     $("intro").textContent = "A CUDA host function wakes the worker after readback. The 10 ms timeout is a fallback. The active and timed rows use the same benchmark build with the callback disabled."
+  } else if (active.mode === "frames") {
+    const note = {
+      "Frame depth":"One frame waits for IDs before planning. Two frames allow one more batch in flight.",
+      "Planning point":"Plan immediately or when six layers remain. Both schedules use two frames.",
+      "Readback stream":"Copy token IDs on a dedicated stream or the compute stream.",
+      "Operators":"Use senders or direct calls for individual GPU operations. CUDA Graph replay stays on.",
+      "Operators · eager":"Compare the same operator choices without graph replay.",
+      "Graph replay":"Both use sender operations. Eager submits each operation every time."
+    }
+    $("caption").textContent = note[active.panel]+" "+caption
   } else if (active.mode === "host") {
     const note = {"Every token":"Overlap enabled on all three engines, 16 physical CPU cores allowed.",
       "Two CPU cores":"Same workload and overlap settings, with the full process tree pinned to two physical cores.",
@@ -432,7 +446,7 @@ function draw(measures, preserveChoices=false) {
   const lines = [data.passes+" measured passes per row."]
   if (score) lines.push("Scores give the range of strict hits. Rates use total hits or tokens divided by total time.")
   if (measures.includes("first")) {
-    const statistic = ["hybrid","hybridload"].includes(active.mode) ? "median" : "mean"
+    const statistic = ["frames","hybrid","hybridload"].includes(active.mode) ? "median" : "mean"
     lines.push("Each p95 is the "+statistic+" of the per-pass 95th percentiles.")
   }
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
