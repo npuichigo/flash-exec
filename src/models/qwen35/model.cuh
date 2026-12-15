@@ -19,6 +19,7 @@ static constexpr int gd_width = 4 * values + 2 * groups,
                      full_width = 2 * heads * dim + 2 * kvheads * dim;
 static constexpr int gd_layers = 18, full_layers = 6;
 static constexpr int verify_width = 2;
+static constexpr int max_slots = 1024;
 constexpr float eps = 1e-6f;
 
 struct Layer {
@@ -93,10 +94,17 @@ struct Segment {
     int position;
     int selected; // output index or -1 for an intermediate prompt chunk
 };
+// A replay can land in either readback frame. Upload the destination
+// together with the live indices before launching the graph.
+struct Selection {
+    int* output;
+    int count;
+    int indices[max_slots]; // Prompt row indices or decode slot IDs.
+};
 struct Meta {
     Segment* segments;
     Row* rows;
-    int* select;
+    Selection* selection;
     Cursor* state;
 };
 struct Best {
