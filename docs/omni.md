@@ -349,6 +349,38 @@ The first ready row selects the graph. The worker launches immediately
 with compatible rows and rounds the width up to a captured bucket.
 Padding uses private scratch rows.
 
+**Decode directly from a slot.** The default `decode_attention="sdpa"`
+uses the checkpoint's attention implementation for both prompt and
+decode. To keep the prompt path and use the [CUDA decoder](../src/models/qwen25_omni/decode.py)
+for subsequent steps, use the [CUDA 12.8 build](#check-the-integration)
+and pass the option to the batcher.
+
+```python
+tokens = [[] for _ in prompts]
+audio = [[] for _ in prompts]
+with model.batcher(max_batch=16, decode_attention="cuda") as service:
+    jobs = [
+        service.submit(prompt, ids.append, chunks.append)
+        for prompt, ids, chunks in zip(prompts, tokens, audio)
+    ]
+    timings = [job.result() for job in jobs]
+```
+
+The [kernel](../src/models/qwen25_omni/decode.cu) reads the
+selected slot from its first real prompt position through the current
+token. It skips left padding and unused capacity, avoids gathering full
+KV histories into a temporary batch and rotates the new query and key
+using the prompt's media positions. One query head per group appends
+to the cache. The others read the new key and value directly from the
+projections. A second kernel combines each residual addition with the
+next RMS normalization.
+
+The two decoders keep their original BF16 weights and PyTorch projections
+and MLPs. Attention and RMS reductions use FP32. A change in reduction
+order can change sampled codes and the length of a spoken reply. The
+option works independently of the diffusion and vocoder optimizations.
+It applies only to continuous batching on the supported 3B checkpoint.
+
 **Keep more requests live than fit in one waveform replay.** With
 `model.batcher(max_batch=16, waveform_batch_budget=384)`, up to 16
 requests can decode tokens while Token2Wav renders up to eight 48-code
@@ -478,7 +510,7 @@ can prevent a notification.
 ```sh
 cmake -S . -B build/voice -DPython3_EXECUTABLE="$(command -v python)" \
   -DFLASH_EXEC_TEST_OMNI=/path/to/snapshot
-cmake --build build/voice --target test-omni flash_omni -j4
+cmake --build build/voice -j4
 ctest --test-dir build/voice -R '^omni' --output-on-failure
 ```
 
@@ -489,8 +521,16 @@ the spoken answer back through the audio encoder and reuses the
 session after a consumer disconnects. It staggers arrivals, cancels a
 row in a shared window, checks the neighboring audio and exercises
 slot reuse for every compiled diffusion mode.
-For the conditional test use the `build/voice-loop` directory above
+For the CUDA options use the `build/voice-loop` directory above
 in all three test commands.
+
+For just the CUDA kernels, configure that build with
+`-DFLASH_EXEC_TEST_OMNI_KERNELS=ON` and omit the checkpoint path.
+The [decode test](../tests/omni_decode.cu) checks both head sizes
+against a CPU reference with mixed positions, left padding, nonadjacent
+slots and partial history. It verifies every cache write and the
+residual and normalized outputs. The [diffusion test](../tests/omni_diffusion.cu)
+checks the waveform kernels independently of the checkpoint.
 
 Both APIs use greedy BF16 text decoding, seeded speech sampling and
 FP32 Token2Wav by default. The CUDA test checks activation reconstruction,

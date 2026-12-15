@@ -3,27 +3,17 @@
 #include "../src/models/qwen25_omni/attention.cu"
 #include "../src/models/qwen25_omni/projection.cu"
 #include "../src/models/qwen25_omni/vocoder.cu"
+#include "omni_cuda.cuh"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
-#include <memory>
 #include <numbers>
 #include <random>
 #include <stdexcept>
 #include <vector>
 
 namespace {
-void check(int error) {
-    if (error) throw std::runtime_error(cudaGetErrorString(cudaError_t(error)));
-}
-
-template <class T> auto buffer(size_t n) {
-    T* data;
-    check(cudaMallocManaged(&data, n * sizeof(T)));
-    return std::unique_ptr<T[], decltype(&cudaFree)>(data, cudaFree);
-}
-
 auto inputs(int size) {
     static std::mt19937 random(541);
     std::normal_distribution<float> normal(0.f, 0.6f);

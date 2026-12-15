@@ -43,6 +43,7 @@ class Decoder:
     def __init__(self, model, slots, length, limit):
         self.model = model
         self.length = length
+        self.decode = None
         self.cache = SlotCache(model, slots, length, limit)
         self.indices = torch.arange(length + limit, device=model.device)
         self.positions = self.indices.new_zeros((3, slots, length))
@@ -63,6 +64,8 @@ class Decoder:
             self.cache.rows = self.length + step - 1
             rows = self.cache.rows[:, None]
             positions = self.positions[:, slots, -1:] + step[None, :, None]
+            if self.decode is not None:
+                return self.decode(x, slots, self.cache.rows, self.first, positions)
         valid = (indices <= rows[:, :, None]) & (indices >= self.first[slots, None, None])
         result = self.model(
             inputs_embeds=x,

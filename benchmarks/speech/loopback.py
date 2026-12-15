@@ -188,7 +188,12 @@ class Omni(Handler):
                 inputs, token, self.send, schedule=mode
             ).result()
         self.write_chunk(b"data: [DONE]\n\n")
-        return {"schedule": mode, "replay_streams": self.server.replay_streams, **timing}
+        return {
+            "schedule": mode,
+            "replay_streams": self.server.replay_streams,
+            "decode_attention": self.server.decode_attention,
+            **timing,
+        }
 
 
 def waveform_trace(file):
@@ -225,6 +230,7 @@ def main():
         type=Path,
         help="write width, active rows and total lanes to a new CSV file",
     )
+    o.add_argument("--decode-attention", choices=["sdpa", "cuda"], default="sdpa")
     o.add_argument("--dit-projection", choices=["fp32", "split-bf16"], default="fp32")
     o.add_argument("--vocoder-activation", choices=["torch", "cuda"], default="torch")
     t.add_argument("--backend", choices=["cuda", "torch"], required=True)
@@ -256,6 +262,8 @@ def main():
     if args.max_batch is not None and not 1 <= args.max_batch <= 64:
         parser.error("--max-batch must be between 1 and 64")
     if args.model == "omni":
+        if args.decode_attention == "cuda" and not args.max_batch:
+            parser.error("--decode-attention cuda requires --max-batch")
         if not args.max_batch and (
             args.waveform_batch_budget is not None or args.wider_windows or args.waveform_log
         ):
@@ -289,8 +297,10 @@ def main():
                 dit_projection=args.dit_projection,
                 vocoder_activation=args.vocoder_activation,
             )
+            server.decode_attention = args.decode_attention
             options = {"capacity": 256, "first_window": 48, "window": 96}
             if args.max_batch:
+                options["decode_attention"] = args.decode_attention
                 options["waveform_batch_budget"] = args.waveform_batch_budget
                 options["wider_windows"] = args.wider_windows
                 if args.waveform_log:
