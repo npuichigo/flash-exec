@@ -59,7 +59,7 @@ section {margin-top: 1.75rem}
 table {border-collapse: collapse; width: 100%; text-align: right; white-space: nowrap; font-size: .91rem}
 th, td {padding: .52rem .78rem; border-bottom: 1px solid var(--line)}
 th {white-space: normal; vertical-align: bottom; text-wrap: balance}
-td:first-child {white-space: normal}
+td:first-child {white-space: normal; text-wrap: balance}
 tr > :first-child {text-align: left; padding-left: .25rem; background: var(--ink); position: sticky; left: 0}
 td.active, th.active {color: var(--mint); font-weight: 650}
 tr:hover td {background: var(--panel)}
@@ -72,6 +72,9 @@ tr:hover td {background: var(--panel)}
 .score b {color: var(--text); font-size: 1.3rem}
 footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem}
 [hidden] {display: none}
+@media (min-width: 821px) and (max-width: 980px) {
+  th, td {padding-inline: .42rem}
+}
 @media (max-width: 820px) {
   main {padding: 21px 16px}
   .measure {grid-template-columns: 1fr auto; gap: .3rem; padding: .4rem 0}
@@ -103,7 +106,7 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
         <path d="M31 31H64L15 85L25 52H11Z" fill="#ffbc7a"/>
       </svg>Flash Exec
     </div>
-    <span class="kicker">H100 80 GB · BF16 · 14 Dec 2026</span>
+    <span class="kicker">H100 80 GB · BF16 · 14–15 Dec 2026</span>
   </header>
   <h1>Inference on one GPU</h1>
   <nav aria-label="Workload" id="tabs"></nav>
@@ -112,7 +115,7 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
   <div class="card" aria-live="polite">
     <div class="chart-head"><h2 id="heading"></h2><span class="direction" id="direction"></span></div>
     <div id="plot"></div>
-    <p id="key" hidden>Solid shows time with GPU activity. Stripes show the rest of the elapsed time.</p>
+    <p id="key" hidden></p>
     <p id="caption"></p>
   </div>
   <section>
@@ -146,6 +149,9 @@ const studies = {
   tuned: ["GSM8K", ["model","panel"], ["good","tokens","first","last"],
     "64 clients stream token IDs. Each pass covers 1,319 questions with greedy decoding and a 512-token cap. Three engine orders ran on each of two cards in one host, one GPU per run.",
     "The pooled rate sums answers and time across runs. Select a single card to see how sensitive the result was to host conditions. The graph settings were selected for each engine and model."],
+  host: ["Host CPU", ["panel","device"], ["work","good","cores","cost","tokens","first","last","wall","busy","outside"],
+    "Qwen3-0.6B, 64 Python clients, one H100 at a time. CPU work includes the Python client process and all local workers during streaming. Each launch ran four full GSM8K passes.",
+    "CPU time can overlap GPU work. Read it separately from latency. The wait starts after a missed readback check. Active polling is the Flash Exec default."],
   activity: ["GPU time", ["model","panel"], ["wall","busy","outside","good","tokens"],
     "Elapsed time per 64 delivered output tokens includes prompt processing, decode and delivery. The panels vary graph coverage, implementation or scheduling under the same 64-client load.",
     "NVML counts time with any compute or graphics activity, even if only a few SMs are busy. Other time can include host delays, copies and dependencies."],
@@ -191,11 +197,12 @@ const metrics = {
   last:["Response p95 (ms)",2], queue:["Before dispatch p95 (ms)",2],
   after:["After dispatch p95 (ms)",2], wall:["ms / 64 tokens",3],
   busy:["GPU active (ms)",3], outside:["Other time (ms)",3],
+  work:["CPU µs / output token",2], cost:["CPU ms / correct answer",2],
   cores:["Mean CPU cores",3], batch:["Batch time (ms)",2], total:["Both done (ms)",2],
   start:["First tokens (ms)",2], gap:["Token gap p95 (ms)",2]
 }
 const fields = {model:"Model", clients:"Clients", shape:"Input × output", rate:"Requests/s",
-                metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule", panel:"Comparison"}
+                device:"H100 runs",metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule", panel:"Comparison"}
 const colors = {flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
                 plain:"#92b7ff", "0":"#cbabff", h48:"#ffbc7a", h56:"#70ffd1"}
 const active = {mode:"tuned", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
@@ -218,6 +225,7 @@ function picker(parent, title, options, value, onchange) {
 }
 function choose(mode) {
   active.mode = mode
+  active.device = "Both cards"
   active.panel = {tuned:"Both cards",activity:"Graph coverage",arrivals:"64 clients"}[mode]
   active.metric = studies[mode][2][0]
   for (const button of $("tabs").children) button.setAttribute("aria-pressed", button.dataset.mode === mode)
@@ -249,6 +257,21 @@ function refresh(changed) {
     $("intro").textContent = "Keep 128 clients and 128 engine slots. Only the number of request slots in SGLang’s prefill graphs changes. Each setting ran twice in reverse order at 220 requests/s."
   } else if (active.mode === "lookahead" && active.panel === "CUDA callback") {
     $("intro").textContent = "A CUDA host function wakes the worker after readback. The 10 ms timeout is a fallback. The active and timed rows use the same benchmark build with the callback disabled."
+  } else if (active.mode === "host") {
+    const note = {"Every token":"Overlap enabled on all three engines, 16 physical CPU cores allowed.",
+      "Two CPU cores":"Same workload and overlap settings, with the full process tree pinned to two physical cores.",
+      "Interval of 8":"16 cores and overlap enabled. Send the first token, then groups of eight and any remainder.",
+      "Scheduling":"Each engine uses its own control. Flash Exec keeps the 50 µs wait and changes frame depth. Both baselines toggle their own scheduler setting.",
+      "Sender vs FIFO":"Same 50 µs wait, kernels and operator senders. Only the frame window implementation and its depth vary.",
+      "Wait between checks":"Flash Exec only. Two frames let the CPU wait while the GPU starts its next step."}
+    const gpu = ["wall","busy","outside"]
+    const timing = gpu.includes(active.metric)
+    $("caption").textContent = note[active.panel]+" "+(timing
+      ? "Times are per 64 output tokens, including prefill. NVML counts any GPU compute or graphics activity. Other time can include transfers, dependencies and host delays."
+      : caption)
+    // Keep the selected measure alongside related quantities on narrow screens.
+    draw(timing ? [...gpu,"work","good","tokens"] : measures.filter(m => !gpu.includes(m)))
+    return
   } else if (active.mode === "activity") {
     const note = {"Graph coverage":"Full uses full CUDA Graphs. Full + mixed also enables mixed chunks and covers 64 request slots. Flash Exec uses the earlier build in this sweep.",
       "Flash Exec changes":"One frame uses parallel attention with lookahead disabled. The other Flash Exec runs use two frames. The SGLang control uses full graphs on all sizes here.",
@@ -276,7 +299,10 @@ function draw(measures) {
   $("heading").textContent = metrics[k][0]
   const max = Math.max(...selected.map(r => r[k]))
   const score = data.low !== undefined
-  $("key").hidden = k !== "wall"
+  $("key").hidden = k !== "wall" && k !== "work"
+  $("key").textContent = k === "work"
+    ? "Solid shows the parent process, including any in-process engine work. Stripes show child processes."
+    : "Solid shows time with GPU activity. Stripes show the rest of the elapsed time."
   const columns = ["Configuration",...measures.map(m => metrics[m][0])]
   if (score) columns.push("Correct / 1,319")
   const table = $("table")
@@ -291,10 +317,16 @@ function draw(measures) {
     const bar = node("div",null,"bar")
     bar.style.setProperty("--color",r.depth === 1 ? "#92b7ff" : colors[r.engine])
     bar.style.width = (max ? 100*r[k]/max : 0) + "%"
-    if (k === "wall") {
+    if (k === "work") {
+      bar.classList.add("split")
+      bar.style.setProperty("--active", 100*r.parent/r.work + "%")
+      bar.title = format(r.parent,k)+" µs in the parent + "+format(r.work-r.parent,k)+" µs in children per output token"
+      block.setAttribute("aria-label", r.label + " · " + bar.title)
+    } else if (k === "wall") {
       bar.classList.add("split")
       bar.style.setProperty("--active", 100*r.busy/r.wall + "%")
       bar.title = format(r.busy,"busy")+" ms active + "+format(r.outside,"outside")+" ms other time"
+      block.setAttribute("aria-label", r.label + " · " + bar.title)
     }
     track.append(bar)
     block.append(node("span",r.label,"name"),track,node("strong",format(r[k],k)))
@@ -310,7 +342,7 @@ function draw(measures) {
   if (measures.includes("first")) lines.push("Each p95 is the mean of the per-pass 95th percentiles.")
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
   $("detail").textContent = lines.join(" ")
-  const paths = {fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",
+  const paths = {host:"host-20261215",fixed:"fixed-20261214",offline:"offline-20261214",worker:"async-20261214/progress",
                  lookahead:"async-20261214/lookahead",joint:"async-20261214/diffusion"}
   const study = ["tuned","activity","arrivals"].includes(active.mode) ? "overhead-20261214" : paths[active.mode]
   $("source").textContent = "Source · results/" + (study || "serving-20261214") + "/summary.csv"
@@ -319,8 +351,8 @@ function draw(measures) {
     const options = selected.map((r,i) => [i,r.label])
     const second = selected.findIndex(r => r.engine !== data.engine)
     $("choices").replaceChildren()
-    const pooled = data.panel === "Both cards"
-    const passes = data.flags.map((_,i) => [i,pooled ? (i+1)+" · Card "+(i < 12 ? "A" : "B") : i+1])
+    const pooled = (data.device || data.panel) === "Both cards"
+    const passes = data.flags.map((_,i) => [i,pooled ? (i+1)+" · Card "+(i < data.passes/2 ? "A" : "B") : i+1])
     function side(name, initial) {
       const group = node("div")
       $("choices").append(group)
@@ -360,6 +392,7 @@ for (const mode of Object.keys(studies)) {
   button.onclick = () => choose(mode)
   $("tabs").append(button)
 }
-choose("tuned")
+const initial = location.hash.slice(1)
+choose(rows.some(r => r.mode === initial) ? initial : "tuned")
 </script>
 </html>

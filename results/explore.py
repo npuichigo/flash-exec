@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 OVERHEAD = "overhead-20261214"
+HOST = "host-20261215"
 SERVING = "serving-20261214"
 FIXED = "fixed-20261214"
 OFFLINE = "offline-20261214"
@@ -50,6 +51,43 @@ def outcomes(folder):
         return {(r["report"], int(r["pass"])): r["strict"] for r in csv.DictReader(f, delimiter="\t")}
 
 
+def gpu_time(row):
+    return dict(wall=float(row["wall_ms_64"]), busy=float(row["active_ms_64"]),
+                outside=float(row["outside_ms_64"]))
+
+
+def host():
+    labels = {"flash-2-50": "Flash Exec · 50 µs", "flash-2-0": "Flash Exec · active",
+              "vllm-on": "vLLM 0.34.0", "sglang-on": "SGLang 1.0.0"}
+    controls = {"flash-1-50": "Flash Exec · 1 frame", "flash-2-50": "Flash Exec · 2 frames",
+                "vllm-off": "vLLM · off", "vllm-on": "vLLM · on",
+                "sglang-off": "SGLang · off", "sglang-on": "SGLang · on"}
+    waits = {f"flash-{depth}-{us}": f"{depth} frame{'s' if depth == 2 else ''} · {name}"
+             for us, name in ((0, "active"), (50, "50 µs"), (500, "500 µs")) for depth in (1, 2)}
+    panels = [("Every token", "per-token", labels), ("Two CPU cores", "two-cores", labels),
+              ("Interval of 8", "interval-8", labels), ("Scheduling", "per-token", controls),
+              ("Wait between checks", "per-token", waits)]
+    panels.append(("Sender vs FIFO", "window", {
+        "sender-1": "Sender · 1 frame", "fifo-1": "FIFO · 1 frame",
+        "sender-2": "Sender · 2 frames", "fifo-2": "FIFO · 2 frames"}))
+    flags = outcomes(HOST)
+    data = {(r["suite"], r["card"], r["case"]): r for r in rows(HOST)}
+    for panel, suite, variants in panels:
+        for card, device in (("both", "Both cards"), ("a", "Card A"), ("b", "Card B")):
+            for case, label in variants.items():
+                r = data[suite, card, case]
+                results = [flags[f"qwen3-0.6b/{suite}/{case}.{c}{block}", i]
+                           for c in ("ab" if card == "both" else card)
+                           for block in range(1, 5) for i in range(4)]
+                if len(results) != int(r["passes"]):
+                    raise ValueError(f"incomplete host results for {suite}/{card}/{case}")
+                yield dict(mode="host", model="Qwen3-0.6B", panel=panel, device=device,
+                           engine=r["engine"], label=label, passes=len(results), flags=results,
+                           work=float(r["cpu_us_per_token"]), parent=float(r["root_us_per_token"]),
+                           cores=float(r["cpu_cores"]),
+                           cost=float(r["cpu_ms_per_correct"]), **gpu_time(r), **scores(r))
+
+
 def overhead():
     flags = outcomes(OVERHEAD)
     panels = {"pooled": "Both cards", "rotation": "Card A", "second": "Card B",
@@ -70,8 +108,7 @@ def overhead():
         data = dict(model=model(family), engine=engine, passes=len(results), flags=results, **scores(r))
         label = NAMES[engine]
         if suite in panels:
-            timing_ms = dict(wall=float(r["wall_ms_64"]), busy=float(r["active_ms_64"]),
-                             outside=float(r["outside_ms_64"]))
+            timing_ms = gpu_time(r)
             if suite in ("pooled", "rotation", "second"):
                 yield dict(**data, mode="tuned", label=label, panel=panels[suite])
             else:
@@ -145,6 +182,7 @@ def lookahead():
 
 def observations():
     yield from overhead()
+    yield from host()
     yield from serving()
     yield from lookahead()
     for r in rows(FIXED):
