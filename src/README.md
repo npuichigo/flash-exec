@@ -95,6 +95,10 @@ slots alive until outstanding work drains.
   releases an admitted slot after its final frame retires.
 * A separate prompt lane can implement `prompt_runner()`. The parent
   owns admission and the two lanes share slot state.
+* `ready_for_lookahead()` controls when the worker chooses the next
+  batch while a frame is running. The default allows immediate planning.
+  For instance, [Qwen3](models/qwen3/cuda.cu) can wait until a layer
+  inside a CUDA Graph. Only `poll()` completes the frame sender.
 * A speculative model can provide [`Verification`](../include/flash/batch.hpp)
   to publish accepted prefixes before its device state update completes.
   See [Qwen3.5](models/qwen35/cuda.cu) and the [verification join](engine/verification.hpp).

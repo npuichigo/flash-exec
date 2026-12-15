@@ -19,6 +19,15 @@ Depth one still uses that device feedback. In production C++ code use
 For the CLI, set `FLASH_DEPTH=1` or `2` and `FLASH_COPY_STREAM=0` or `1`.
 Qwen3 defaults to depth two with a dedicated copy stream.
 
+The engine can also change **when** it chooses the next batch. In the
+[continuous serving benchmark](serving.md), compare depth two with
+`FLASH_LOOKAHEAD_LAYERS=0` and `6` on Qwen3. Keep the poll interval
+fixed. Compare refill TTFT with the full distribution, output rate
+and inter-token gaps. A later planning point can include more arrivals
+but leaves a shorter interval to overlap the next launch. This policy
+belongs to the engine. A fixed pipeline that submits frames directly
+does not consult it.
+
 ## Run the benchmark
 
 Build [with CUDA or Hopper](../cmake/README.md#cuda-and-real-model-checks)

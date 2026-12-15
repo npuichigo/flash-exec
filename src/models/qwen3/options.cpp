@@ -66,6 +66,7 @@ Options Options::from_environment() {
     o.fast = flag("FLASH_FAST", o.fast);
     o.trace = flag("FLASH_TRACE", o.trace);
     o.copy_stream = flag("FLASH_COPY_STREAM", o.copy_stream);
+    o.lookahead_layers = number("FLASH_LOOKAHEAD_LAYERS").value_or(o.lookahead_layers);
     o.kv_tokens = number("FLASH_KV_TOKENS");
     o.buckets = flag("FLASH_BUCKETS", o.buckets);
     o.pack = flag("FLASH_PACK", o.pack);
@@ -83,6 +84,7 @@ Options Options::from_environment() {
 
 void Options::validate(Limits l) const {
     l.validate();
+    if (lookahead_layers < 0) throw std::invalid_argument("negative lookahead layer count");
     if (l.slots > 1024 || l.context > 40960 || l.rows > 16384)
         throw std::invalid_argument("Qwen3 supports up to 1024 slots, context 40960 and 16384 rows");
     if (sharing != 1 && sharing != 2 && sharing != 4)

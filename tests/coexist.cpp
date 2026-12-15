@@ -12,6 +12,7 @@ int main(int argc, char** argv) try {
     auto primary = qwen::load(argv[1], limits, {});
     qwen::Options other{.path = qwen::Path::raw, .graphs = false, .copy_stream = false};
 #ifdef FLASH_TEST_NVEXEC
+    other.lookahead_layers = 6;
     other.backend = qwen::Backend::nvexec;
     other.path = qwen::Path::sender;
 #endif

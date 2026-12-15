@@ -162,6 +162,7 @@ struct Cpu final : Runner {
 } // namespace
 std::unique_ptr<Runner> make_runner(const Weights& w, Limits l, Options options) {
     options.validate(l);
+    if (options.lookahead_layers) throw std::invalid_argument("layer lookahead requires CUDA");
     if (l.sampling.temperature != 0) throw std::invalid_argument("CPU supports greedy decoding only");
     return std::make_unique<Cpu>(w, l, options.path);
 }

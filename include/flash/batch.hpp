@@ -76,6 +76,10 @@ struct Runner {
     virtual bool reserve(int /*slot*/, int /*max_positions*/) { return true; }
     virtual void release(int /*slot*/) noexcept {}
     virtual bool pack_prompts() const noexcept { return false; }
+    // Advisory, only while a step is pending and the window has room.
+    // False leaves time for more arrivals. The worker still polls for
+    // completion and always plans immediately once the window empties.
+    virtual bool ready_for_lookahead() { return true; }
     // Optional independent lane. The parent admits and owns all slots.
     // The child shares weights, feedback and KV, with separate scratch.
     virtual Runner* prompt_runner() noexcept { return nullptr; }

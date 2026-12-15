@@ -426,6 +426,7 @@ struct Resources {
     }
 
     cudaStream_t stream{}, copy{};
+    cudaEvent_t lookahead{};
 #ifdef FLASH_COMPOSE
     cudaStream_t prefill{}, decode{};
     cudaEvent_t handoff{};
@@ -462,6 +463,7 @@ struct Resources {
             if (f.ready) cudaEventDestroy(f.ready);
             if (f.produced) cudaEventDestroy(f.produced);
         }
+        if (lookahead) cudaEventDestroy(lookahead);
         if (copy) cudaStreamDestroy(copy);
 #ifdef FLASH_COMPOSE
         if (handoff) cudaEventDestroy(handoff);
@@ -518,6 +520,7 @@ struct Gpu final : Runner {
     Row* rows;
     int *select, *result, *feedback;
     Trace plan;
+    int plan_layer = -1;
     bool capture;
     bool fast;
 #ifdef FLASH_COMPOSE
@@ -531,13 +534,18 @@ struct Gpu final : Runner {
     Gpu(const Weights& model, Limits limits, const Options& options, cudaStream_t borrowed = nullptr,
         Gpu* shared = nullptr, [[maybe_unused]] bool elastic = false)
         : path(options.path), s(model.shape), l(limits), capture(options.graphs), fast(options.fast) {
+        if (options.lookahead_layers > s.layers)
+            throw std::invalid_argument("lookahead exceeds the model layer count");
+        if (options.lookahead_layers && l.depth > 1 && !shared) {
+            plan_layer = s.layers - options.lookahead_layers;
+            check(cudaEventCreateWithFlags(&res.lookahead, cudaEventDisableTiming));
+        }
         res.trace = options.trace;
         if (borrowed)
             res.stream = borrowed;
         else
             res.init_stream(options);
-        if (options.copy_stream)
-            check(cudaStreamCreateWithFlags(&res.copy, cudaStreamNonBlocking));
+        if (options.copy_stream) check(cudaStreamCreateWithFlags(&res.copy, cudaStreamNonBlocking));
         plan = describe(s, path);
         if (plan.regions.back().waits.empty()) throw std::logic_error("readback has no producer");
         check(cublasCreate(&res.blas));
@@ -652,7 +660,24 @@ struct Gpu final : Runner {
         res.launch<attend<Fast>>(n * s.heads, 256, tmp, k, v, attn, rows, l.context, s.heads,
                                  s.kv_heads);
     }
+    // One marker per compute lane. Only the newest launch controls
+    // planning. Each frame keeps its own completion and readback events.
+    bool ready_for_lookahead() override {
+        if (!res.lookahead) return true;
+        auto status = cudaEventQuery(res.lookahead);
+        if (status == cudaErrorNotReady) return false;
+        check(status);
+        return true;
+    }
     void attention(int layer, const B* qw, const B* kw, int n) {
+        if (layer == plan_layer) {
+            cudaStreamCaptureStatus state{};
+            check(cudaStreamIsCapturing(res.stream, &state));
+            if (state == cudaStreamCaptureStatusActive)
+                check(cudaEventRecordWithFlags(res.lookahead, res.stream, cudaEventRecordExternal));
+            else
+                check(cudaEventRecord(res.lookahead, res.stream));
+        }
 #ifdef FLASH_HOPPER
         if (paged) {
             auto base = layer * paged->layer_stride();
