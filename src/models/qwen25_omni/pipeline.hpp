@@ -28,9 +28,8 @@ struct Denoise {
     bool begin, end;
 };
 
-// One request, one progress thread. The three drivers have independent
-// queues. Only counts cross the host boundary between stages. The model
-// keeps embeddings and speech codes in append-only device buffers.
+// Each request has three independent queues. Only counts cross the host
+// boundary between stages. Embeddings and speech codes stay on device.
 template <class Decoder, class Renderer, class Sink> class Pipeline {
     Limits limits_;
     FrameQueue<Decoder, int, int> thinker_, talker_;
@@ -138,20 +137,23 @@ template <class Decoder, class Renderer, class Sink> class Pipeline {
                ex::let_value([this] { return render(); });
     }
 
+    void poll() noexcept {
+        thinker_.poll(0);
+        talker_.poll(0);
+        renderer_.poll(0);
+        // A completed consumer may now await an already available prefix.
+        // Deliver it before sleeping for another GPU event.
+        features_.poll();
+        codes_.poll();
+    }
+
     template <class Wait = NoPoll> void run(Schedule schedule, Wait wait = {}) {
         static_assert(std::is_nothrow_invocable_v<Wait&>);
         auto drive = [this, &wait](auto work) {
             drive_until_complete(ex::starts_on(ex::inline_scheduler{}, std::move(work)),
                                  [this, &wait]() noexcept {
                                      wait();
-                                     thinker_.poll(0);
-                                     talker_.poll(0);
-                                     renderer_.poll(0);
-                                     // A completed consumer may now await an
-                                     // already available prefix. Deliver it
-                                     // before sleeping for another GPU event.
-                                     features_.poll();
-                                     codes_.poll();
+                                     poll();
                                  });
         };
         try {

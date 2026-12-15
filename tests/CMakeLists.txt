@@ -1,4 +1,4 @@
-set(host_tests arrivals continuous engine frames omni readback refill scheduler token_stream tts verification)
+set(host_tests arrivals continuous engine frames omni readback refill scheduler speech token_stream tts verification)
 if(TARGET flash_qwen)
   list(APPEND host_tests operators trace)
 endif()
