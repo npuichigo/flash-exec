@@ -6,6 +6,7 @@
 #include <cuda/atomic>
 #endif
 #ifdef FLASH_HOPPER
+#include "cuda/attention/mma.cuh"
 #include "cuda/attention/providers.cuh"
 #include "cuda/capture.cuh"
 #include <cublasLt.h>

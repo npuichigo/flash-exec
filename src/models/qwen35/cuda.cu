@@ -2,6 +2,9 @@
 #include "device.cuh"
 #include "operators.cuh"
 #include "attention.cuh"
+#ifdef FLASH_HOPPER
+#include "paired.cuh"
+#endif
 #include "delta.cuh"
 #include <algorithm>
 #include <bit>
@@ -44,6 +47,22 @@ class Gpu final : public Runner, public Verification {
     int *target_ids, *draft_ids, *draft_select;
     Best* parts;
 
+    template <int W> void full_attention(Layer w, int n, Row* rows, Cache kv) {
+        auto stream = gpu.stream;
+        gpu.gemm(n, full_width, hidden, x, w.projected, projected);
+        prepare_attention<<<n*(heads + kvheads), dim, 0, stream>>>(projected, rows, w, kv);
+#ifdef FLASH_HOPPER
+        if constexpr (W == 2) {
+            paired::launch(projected, rows, kv, n, logits, activation, stream);
+            return;
+        }
+#endif
+        if (stride <= 1024)
+            attend<1024><<<n * heads, 256, 0, stream>>>(projected, rows, kv, activation);
+        else
+            attend<8192><<<n * heads, 256, 0, stream>>>(projected, rows, kv, activation);
+    }
+
     template <int W>
     void layer(Layer w, int n, int batch, Row* rows, Recurrent* state, Cache* attention, int i) {
         auto stream = gpu.stream;
@@ -66,12 +85,7 @@ class Gpu final : public Runner, public Verification {
                     projected, meta.segments, w, meta.state, *state, activation);
             }
         } else {
-            gpu.gemm(n, full_width, hidden, x, w.projected, projected);
-            prepare_attention<<<n*(heads + kvheads), dim, 0, stream>>>(projected, rows, w, *attention);
-            if (stride <= 1024)
-                attend<1024><<<n * heads, 256, 0, stream>>>(projected, rows, *attention, activation);
-            else
-                attend<8192><<<n * heads, 256, 0, stream>>>(projected, rows, *attention, activation);
+            full_attention<W>(w, n, rows, *attention);
         }
         gpu.gemm(n, hidden, values, activation, w.out, delta);
         normalize<true><<<n, hidden / 8, 0, stream>>>(residual, delta, w.post, x);
@@ -120,7 +134,8 @@ class Gpu final : public Runner, public Verification {
         if (prompt && count < batch)
             retain_last<<<batch, hidden / 8, 0, gpu.stream>>>(meta.segments, x, carry);
         gpu.gemm(length, hidden, 2 * hidden, features, model.fusion, residual);
-        layer<1>(model.draft, length, batch, draft_rows, nullptr, &kv[full_layers], 0);
+        // A draft prefill can include extra rows. Only decode has pairs.
+        layer<prompt ? 1 : 2>(model.draft, length, batch, draft_rows, nullptr, &kv[full_layers], 0);
         if (count) {
             normalize<true>
                 <<<length, hidden / 8, 0, gpu.stream>>>(residual, delta, model.draft_norm, x);
@@ -183,7 +198,11 @@ class Gpu final : public Runner, public Verification {
         factors = gpu.allocate<Coeff>(n * groups);
         int predictions = slots * (options.mtp ? verify_width : 1);
         parts = gpu.allocate<Best>(predictions * ((vocab + 1023) / 1024));
-        logits = gpu.allocate<B>(size_t(predictions) * vocab);
+        size_t elements = vocab;
+#ifdef FLASH_HOPPER
+        if (options.mtp) elements = std::max(elements, paired::elements_per_row(stride));
+#endif
+        logits = gpu.allocate<B>(size_t(predictions) * elements);
         selected = gpu.allocate<B>(slots * hidden);
         if (options.mtp) {
             carry = gpu.allocate<B>(slots * hidden);

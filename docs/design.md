@@ -136,6 +136,27 @@ accepted it. The output gate uses the new values before the block
 exits. The [CPU reference test](../tests/gated_delta.cu) checks committed
 state and gated outputs across both decisions and slot reordering.
 
+### Reading the KV cache once for two positions
+
+For one draft token, the target checks two positions together. Each KV
+head has four query heads. The [Hopper kernel](../src/models/qwen35/paired.cuh)
+forms eight queries from those two positions and four heads. One block
+reads a 128-token tile of keys and values once for the whole group. The
+first position masks the proposed token. The second can attend to it.
+The draft layer has the same pairs during decode. Prefill and ordinary
+one-token decoding still use the [single-query path](../src/models/qwen35/attention.cuh).
+
+The [matrix operations](../src/cuda/attention/mma.cuh) take BF16 operands
+and accumulate in FP32. Each softmax weight contributes a BF16 term
+and a second term for its rounding residual. A reduction combines tile
+maxima, sums and numerators and applies the output gate. This reuses the
+logits buffer before the output projection. At the maximum context the
+buffer grows by 70 KiB per slot. The [reference test](../tests/paired_attention.cu)
+checks the causal boundary, reordered slots and padding against a CPU
+softmax, including a pair split across tiles.
+
+### Reusing CUDA Graphs
+
 **Sharing a graph across readback frames.** The worker can launch two
 target passes before retiring the first one. Each frame owns a different
 output buffer. The [selection](../src/models/qwen35/model.cuh) copied
