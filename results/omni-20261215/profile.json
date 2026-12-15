@@ -1,0 +1,161 @@
+{
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "torch": "2.9.1+cu128",
+  "transformers": "4.57.3",
+  "settings": {
+    "capacity": 256,
+    "seed": 42,
+    "first_window": 48,
+    "window": 96
+  },
+  "question_digest": "b91aa0669a27a1639e1d93450e196f2b0f44d93f72555bd43279fc60d22d9e3d",
+  "runs": [
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 78.63143889699131,
+      "request_ms": 4924.238445935771,
+      "thread_ms": 1343.6065579999995,
+      "replay": {
+        "first_text": 14.591798,
+        "text_done": 218.022398,
+        "talk_start": 218.029938,
+        "first_code": 227.812125,
+        "codes_done": 2108.60745,
+        "render_start": 2108.626214,
+        "first_audio": 2496.726729,
+        "done": 4845.242931,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          2497.2468611085787,
+          16320
+        ],
+        [
+          2980.7929610833526,
+          23040
+        ],
+        [
+          3449.5331830112264,
+          23040
+        ],
+        [
+          3912.2068950673565,
+          23040
+        ],
+        [
+          4374.8939300421625,
+          23040
+        ],
+        [
+          4845.370138064027,
+          19680
+        ]
+      ]
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 76.3575149467215,
+      "request_ms": 3919.1378160612658,
+      "thread_ms": 1485.7619040000004,
+      "replay": {
+        "first_text": 14.377793,
+        "text_done": 199.523004,
+        "talk_start": 199.536804,
+        "first_code": 209.317831,
+        "codes_done": 3020.677401,
+        "render_start": 577.096455,
+        "first_audio": 1079.654516,
+        "done": 3842.427915,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1079.953525098972,
+          16320
+        ],
+        [
+          1797.3019670462236,
+          23040
+        ],
+        [
+          2327.877174015157,
+          23040
+        ],
+        [
+          2867.919900105335,
+          23040
+        ],
+        [
+          3386.7203590925783,
+          23040
+        ],
+        [
+          3842.49512210954,
+          19680
+        ]
+      ]
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 104.27183099091053,
+      "request_ms": 3802.2043210221455,
+      "thread_ms": 1401.8337830000007,
+      "replay": {
+        "first_text": 15.130243,
+        "text_done": 233.927543,
+        "talk_start": 32.896569,
+        "first_code": 44.889746,
+        "codes_done": 2853.369538,
+        "render_start": 458.668582,
+        "first_audio": 896.465135,
+        "done": 3697.623984,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          896.8030359828845,
+          16320
+        ],
+        [
+          1579.9794649938121,
+          23040
+        ],
+        [
+          2116.8054869631305,
+          23040
+        ],
+        [
+          2673.5915299504995,
+          23040
+        ],
+        [
+          3236.623951001093,
+          23040
+        ],
+        [
+          3697.7359879529104,
+          19680
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,914 @@
+{
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "torch": "2.9.1+cu128",
+  "transformers": "4.57.3",
+  "settings": {
+    "capacity": 256,
+    "seed": 42,
+    "first_window": 24,
+    "window": 96
+  },
+  "question_digest": "b91aa0669a27a1639e1d93450e196f2b0f44d93f72555bd43279fc60d22d9e3d",
+  "runs": [
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 73.78513703588396,
+      "request_ms": 3634.702228009701,
+      "thread_ms": 52.12613900000029,
+      "replay": {
+        "first_text": 9.4504,
+        "text_done": 135.758981,
+        "talk_start": 135.772514,
+        "first_code": 141.787063,
+        "codes_done": 1372.049737,
+        "render_start": 1372.070196,
+        "first_audio": 1638.002672,
+        "done": 3560.684111,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1638.3866750402376,
+          7680
+        ],
+        [
+          2023.19780504331,
+          25920
+        ],
+        [
+          2406.865998986177,
+          23040
+        ],
+        [
+          2791.127812000923,
+          23040
+        ],
+        [
+          3175.3192540491,
+          23040
+        ],
+        [
+          3560.806707944721,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 56.53399904258549,
+      "request_ms": 2894.4602829869837,
+      "thread_ms": 51.22279599999935,
+      "replay": {
+        "first_text": 9.249528,
+        "text_done": 135.231024,
+        "talk_start": 135.241536,
+        "first_code": 141.077375,
+        "codes_done": 1873.974423,
+        "render_start": 251.694205,
+        "first_audio": 568.514021,
+        "done": 2837.766036,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          568.7472529243678,
+          7680
+        ],
+        [
+          1157.5387959601358,
+          25920
+        ],
+        [
+          1639.3053520005196,
+          23040
+        ],
+        [
+          2068.959970958531,
+          23040
+        ],
+        [
+          2453.6476539215073,
+          23040
+        ],
+        [
+          2837.681997916661,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 1,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 50.344837945885956,
+      "request_ms": 2836.123540997505,
+      "thread_ms": 51.949736999999274,
+      "replay": {
+        "first_text": 9.437062,
+        "text_done": 160.770129,
+        "talk_start": 16.139865,
+        "first_code": 25.04324,
+        "codes_done": 1822.727919,
+        "render_start": 193.247405,
+        "first_audio": 510.038832,
+        "done": 2785.582412,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          510.44142397586256,
+          7680
+        ],
+        [
+          1104.6866739634424,
+          25920
+        ],
+        [
+          1587.6921489834785,
+          23040
+        ],
+        [
+          2017.9858460323885,
+          23040
+        ],
+        [
+          2401.6898630652577,
+          23040
+        ],
+        [
+          2785.6940330239013,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 52.95625503640622,
+      "request_ms": 3601.863696007058,
+      "thread_ms": 52.34322700000149,
+      "replay": {
+        "first_text": 9.331034,
+        "text_done": 135.85982,
+        "talk_start": 135.875211,
+        "first_code": 141.726021,
+        "codes_done": 1362.445779,
+        "render_start": 1362.459293,
+        "first_audio": 1627.589554,
+        "done": 3548.701729,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1627.9927649302408,
+          7680
+        ],
+        [
+          2012.2850239276886,
+          25920
+        ],
+        [
+          2396.4014989323914,
+          23040
+        ],
+        [
+          2780.566414934583,
+          23040
+        ],
+        [
+          3164.5423979498446,
+          23040
+        ],
+        [
+          3548.8224850269035,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 53.331495029851794,
+      "request_ms": 2837.4465219676495,
+      "thread_ms": 47.288496999998486,
+      "replay": {
+        "first_text": 9.284397,
+        "text_done": 159.928976,
+        "talk_start": 15.971562,
+        "first_code": 24.936267,
+        "codes_done": 1821.077331,
+        "render_start": 192.047871,
+        "first_audio": 509.898618,
+        "done": 2774.328637,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          510.3231150424108,
+          7680
+        ],
+        [
+          1097.5518779596314,
+          25920
+        ],
+        [
+          1575.7560229394585,
+          23040
+        ],
+        [
+          2006.344732013531,
+          23040
+        ],
+        [
+          2390.6968400115147,
+          23040
+        ],
+        [
+          2774.453134043142,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 2,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 55.94769201707095,
+      "request_ms": 2894.8588200146332,
+      "thread_ms": 50.87417000000016,
+      "replay": {
+        "first_text": 9.353592,
+        "text_done": 136.340713,
+        "talk_start": 136.352549,
+        "first_code": 142.280152,
+        "codes_done": 1877.591668,
+        "render_start": 253.576513,
+        "first_audio": 572.295709,
+        "done": 2838.732171,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          572.5620100274682,
+          7680
+        ],
+        [
+          1161.0579079715535,
+          25920
+        ],
+        [
+          1641.691862954758,
+          23040
+        ],
+        [
+          2070.9258830174804,
+          23040
+        ],
+        [
+          2455.1847740076482,
+          23040
+        ],
+        [
+          2838.829635991715,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 49.39151997677982,
+      "request_ms": 2893.1121749337763,
+      "thread_ms": 64.10281800000028,
+      "replay": {
+        "first_text": 9.262472,
+        "text_done": 136.484047,
+        "talk_start": 136.500536,
+        "first_code": 142.274669,
+        "codes_done": 1905.404804,
+        "render_start": 252.435618,
+        "first_audio": 569.141908,
+        "done": 2843.563275,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          569.3826569477096,
+          7680
+        ],
+        [
+          1162.09486592561,
+          25920
+        ],
+        [
+          1640.5622300226241,
+          23040
+        ],
+        [
+          2075.497505022213,
+          23040
+        ],
+        [
+          2459.612932987511,
+          23040
+        ],
+        [
+          2843.6381130013615,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 48.95301698707044,
+      "request_ms": 3611.1443609697744,
+      "thread_ms": 55.727740000000026,
+      "replay": {
+        "first_text": 9.304203,
+        "text_done": 135.48482,
+        "talk_start": 135.495267,
+        "first_code": 141.323778,
+        "codes_done": 1366.63806,
+        "render_start": 1366.65412,
+        "first_audio": 1632.026616,
+        "done": 3562.043002,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1632.2750999825075,
+          7680
+        ],
+        [
+          2016.2768919253722,
+          25920
+        ],
+        [
+          2400.4682670347393,
+          23040
+        ],
+        [
+          2793.9383819466457,
+          23040
+        ],
+        [
+          3178.013951983303,
+          23040
+        ],
+        [
+          3562.1179660083726,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 3,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 58.290467015467584,
+      "request_ms": 2835.0560780381784,
+      "thread_ms": 46.00486099999834,
+      "replay": {
+        "first_text": 9.411365,
+        "text_done": 159.689419,
+        "talk_start": 16.308149,
+        "first_code": 25.403921,
+        "codes_done": 1816.06728,
+        "render_start": 191.753243,
+        "first_audio": 509.700062,
+        "done": 2776.605512,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          509.95121197775006,
+          7680
+        ],
+        [
+          1095.040246960707,
+          25920
+        ],
+        [
+          1576.106128981337,
+          23040
+        ],
+        [
+          2006.71986292582,
+          23040
+        ],
+        [
+          2391.8929590145126,
+          23040
+        ],
+        [
+          2776.6911439830437,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 49.902858096174896,
+      "request_ms": 2896.6131230117753,
+      "thread_ms": 54.02768300000105,
+      "replay": {
+        "first_text": 9.279427,
+        "text_done": 134.918498,
+        "talk_start": 139.811966,
+        "first_code": 145.613536,
+        "codes_done": 1882.792675,
+        "render_start": 255.698141,
+        "first_audio": 571.962366,
+        "done": 2846.556923,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          572.3192699952051,
+          7680
+        ],
+        [
+          1162.3927399050444,
+          25920
+        ],
+        [
+          1646.431004977785,
+          23040
+        ],
+        [
+          2077.465199981816,
+          23040
+        ],
+        [
+          2462.4083309900016,
+          23040
+        ],
+        [
+          2846.622320008464,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 53.67836693767458,
+      "request_ms": 2835.4357730131596,
+      "thread_ms": 49.217190000000244,
+      "replay": {
+        "first_text": 9.327207,
+        "text_done": 159.899042,
+        "talk_start": 16.048702,
+        "first_code": 24.988617,
+        "codes_done": 1814.590759,
+        "render_start": 191.824655,
+        "first_audio": 508.703583,
+        "done": 2781.554095,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          509.0186430606991,
+          7680
+        ],
+        [
+          1097.2885079681873,
+          25920
+        ],
+        [
+          1580.3485340438783,
+          23040
+        ],
+        [
+          2010.6985080055892,
+          23040
+        ],
+        [
+          2397.4187690764666,
+          23040
+        ],
+        [
+          2781.6512640565634,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 4,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 55.09368795901537,
+      "request_ms": 3627.1847209427506,
+      "thread_ms": 46.64287800000011,
+      "replay": {
+        "first_text": 9.392903,
+        "text_done": 136.724149,
+        "talk_start": 136.735916,
+        "first_code": 142.503374,
+        "codes_done": 1384.883477,
+        "render_start": 1384.892959,
+        "first_audio": 1649.891427,
+        "done": 3571.782846,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1650.3313949797302,
+          7680
+        ],
+        [
+          2034.537983010523,
+          25920
+        ],
+        [
+          2418.7989300116897,
+          23040
+        ],
+        [
+          2803.3844550373033,
+          23040
+        ],
+        [
+          3187.5923230545595,
+          23040
+        ],
+        [
+          3571.8861940549687,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 75.11822402011603,
+      "request_ms": 2857.1765050292015,
+      "thread_ms": 53.36411800000107,
+      "replay": {
+        "first_text": 9.401028,
+        "text_done": 160.044408,
+        "talk_start": 16.251648,
+        "first_code": 25.345832,
+        "codes_done": 1816.611881,
+        "render_start": 192.502208,
+        "first_audio": 509.143145,
+        "done": 2781.857017,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          509.3798160087317,
+          7680
+        ],
+        [
+          1103.740953025408,
+          25920
+        ],
+        [
+          1583.2439969526604,
+          23040
+        ],
+        [
+          2013.7416430516168,
+          23040
+        ],
+        [
+          2397.592513007112,
+          23040
+        ],
+        [
+          2781.889960053377,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 71.94175897166133,
+      "request_ms": 3619.65179303661,
+      "thread_ms": 52.12715999999773,
+      "replay": {
+        "first_text": 9.324553,
+        "text_done": 136.170073,
+        "talk_start": 136.184802,
+        "first_code": 141.975935,
+        "codes_done": 1358.042976,
+        "render_start": 1358.055419,
+        "first_audio": 1622.854853,
+        "done": 3547.53026,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1623.112341039814,
+          7680
+        ],
+        [
+          2007.2231740923598,
+          25920
+        ],
+        [
+          2391.6570560541004,
+          23040
+        ],
+        [
+          2780.2736370358616,
+          23040
+        ],
+        [
+          3163.728386047296,
+          23040
+        ],
+        [
+          3547.617025091313,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 5,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 53.73402894474566,
+      "request_ms": 2892.0580899575725,
+      "thread_ms": 52.74673499999949,
+      "replay": {
+        "first_text": 9.295333,
+        "text_done": 135.482801,
+        "talk_start": 135.497706,
+        "first_code": 141.399065,
+        "codes_done": 1873.386672,
+        "render_start": 252.690161,
+        "first_audio": 570.981765,
+        "done": 2838.161482,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          571.2365950457752,
+          7680
+        ],
+        [
+          1161.756496061571,
+          25920
+        ],
+        [
+          1643.7371959909797,
+          23040
+        ],
+        [
+          2071.3749090209603,
+          23040
+        ],
+        [
+          2454.798666993156,
+          23040
+        ],
+        [
+          2838.2402100833133,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "blue",
+      "schedule": "overlap",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 64.31372498627752,
+      "request_ms": 2842.667547054589,
+      "thread_ms": 53.94852599999922,
+      "replay": {
+        "first_text": 9.470453,
+        "text_done": 159.428961,
+        "talk_start": 16.335816,
+        "first_code": 25.602398,
+        "codes_done": 1809.941765,
+        "render_start": 191.628645,
+        "first_audio": 508.375232,
+        "done": 2778.160789,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          508.63895600195974,
+          7680
+        ],
+        [
+          1100.5281360121444,
+          25920
+        ],
+        [
+          1582.9557590186596,
+          23040
+        ],
+        [
+          2010.420273989439,
+          23040
+        ],
+        [
+          2394.200011040084,
+          23040
+        ],
+        [
+          2778.239866020158,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "blue",
+      "schedule": "text-first",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 62.219667015597224,
+      "request_ms": 2921.0140330251306,
+      "thread_ms": 63.119693000000865,
+      "replay": {
+        "first_text": 9.312817,
+        "text_done": 135.979835,
+        "talk_start": 135.99177,
+        "first_code": 141.842396,
+        "codes_done": 1884.623249,
+        "render_start": 252.750528,
+        "first_audio": 569.632268,
+        "done": 2858.495886,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          569.9158929055557,
+          7680
+        ],
+        [
+          1162.842986988835,
+          25920
+        ],
+        [
+          1643.4429889777675,
+          23040
+        ],
+        [
+          2075.533374911174,
+          23040
+        ],
+        [
+          2474.7386389644817,
+          23040
+        ],
+        [
+          2858.5756379179657,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    },
+    {
+      "round": 6,
+      "case": "blue",
+      "schedule": "serial",
+      "text": "The image is blue. If you have any other questions about it, feel free to ask.",
+      "code_digest": "d6c012decfd6ca02cde1852a29d629d14a7bf2ca8336d4cc369628238f582533",
+      "prepare_ms": 68.4809199301526,
+      "request_ms": 3615.9039109479636,
+      "thread_ms": 43.88702000000322,
+      "replay": {
+        "first_text": 9.301807,
+        "text_done": 134.924344,
+        "talk_start": 134.9336,
+        "first_code": 140.735493,
+        "codes_done": 1363.375174,
+        "render_start": 1363.38623,
+        "first_audio": 1627.608607,
+        "done": 3547.147061,
+        "text_tokens": 19,
+        "speech_codes": 267,
+        "chunks": 6
+      },
+      "deliveries": [
+        [
+          1627.9264200711623,
+          7680
+        ],
+        [
+          2011.3493830431253,
+          25920
+        ],
+        [
+          2394.97168303933,
+          23040
+        ],
+        [
+          2779.266915982589,
+          23040
+        ],
+        [
+          3163.227397017181,
+          23040
+        ],
+        [
+          3547.1745480317622,
+          25440
+        ]
+      ],
+      "transcript": "The image is blue. If you have any other questions about it, feel free to ask."
+    }
+  ]
+}

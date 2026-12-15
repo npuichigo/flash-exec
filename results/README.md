@@ -1,11 +1,13 @@
 # Flash Exec on one H100
 
 The studies answer different questions. Pick a workload before comparing
-the numbers. Each uses a single H100 80 GB and BF16 inference. Serving
-tests time local clients with tokenized inputs. They exclude HTTP.
+the numbers. Each uses a single H100 80 GB. The text serving tests
+time local clients with tokenized inputs and exclude HTTP. The speech
+study also measures delivery of audio chunks.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [When can playback begin?](omni-20261215/README.md) | Qwen2.5-Omni-3B with spoken, visual and text inputs | Time to first audio, playback gaps, text latency and cancellation |
 | [What does streaming cost on the CPU?](host-20261215/README.md) | Qwen3-0.6B, 64 clients, all three schedulers enabled | CPU µs per output token, correct answers/s and the effect of each overlap control |
 | [Where does the time go?](overhead-20261214/README.md) | Tuned CUDA Graphs, continuous clients and timed arrivals | Correct answers/s, GPU activity, queueing and first-token latency |
 | [How does serving scale?](serving-20261214/README.md) | Earlier GSM8K runs, varying load, readback and draft length | Correct answers/s, score range and p95 latency |
@@ -21,9 +23,15 @@ with JavaScript enabled. Neither generation nor viewing needs a GPU.
 
 ```sh
 python3 results/explore.py -o flash-exec-h100.html
+python3 results/omni-20261215/view.py -o speech.html
 python3 results/async-20261214/timeline/view.py -o readback.html
 python3 tools/sender_graph.py results/async-20261214/graph/*.json -o sender-graph.html
 ```
+
+**When can speech start?** shows the first warm round and its three
+sender compositions. Change the prompt, choose a schedule and seek
+through the measured chunk deliveries. [Add locally generated speech](omni-20261215/reproduce.md#hear-the-reply)
+to hear the effect of changing the first audio window.
 
 **Inference on one GPU** starts on the 24-pass GSM8K comparison.
 Select either card to see its 12 passes separately. In the pooled view,

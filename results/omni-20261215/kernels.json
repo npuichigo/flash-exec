@@ -1,0 +1,53 @@
+{
+  "serial": {
+    "kernels": {
+      "thinker": 35100,
+      "talker": 329909,
+      "token2wav": 255297
+    },
+    "active_ns": {
+      "thinker": 121900622,
+      "talker": 1083861888,
+      "token2wav": 2141783433
+    },
+    "concurrent_ns": {
+      "thinker+talker": 0,
+      "thinker+token2wav": 0,
+      "talker+token2wav": 0
+    }
+  },
+  "text-first": {
+    "kernels": {
+      "thinker": 35100,
+      "talker": 329909,
+      "token2wav": 255297
+    },
+    "active_ns": {
+      "thinker": 122018878,
+      "talker": 1342684514,
+      "token2wav": 2380900539
+    },
+    "concurrent_ns": {
+      "thinker+talker": 0,
+      "thinker+token2wav": 0,
+      "talker+token2wav": 873586622
+    }
+  },
+  "overlap": {
+    "kernels": {
+      "thinker": 35100,
+      "talker": 329909,
+      "token2wav": 255297
+    },
+    "active_ns": {
+      "thinker": 138447643,
+      "talker": 1379713112,
+      "token2wav": 2387457895
+    },
+    "concurrent_ns": {
+      "thinker+talker": 65922194,
+      "thinker+token2wav": 0,
+      "talker+token2wav": 903185175
+    }
+  }
+}

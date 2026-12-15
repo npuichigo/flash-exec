@@ -1,0 +1,194 @@
+[
+  {
+    "round": 1,
+    "first_window": 48,
+    "policy": "await",
+    "elapsed_ms": 291.95933404844254,
+    "thread_ms": 4.642510000000044,
+    "steps": 1
+  },
+  {
+    "round": 1,
+    "first_window": 48,
+    "policy": "queued",
+    "elapsed_ms": 560.0747200660408,
+    "thread_ms": 5.553730999999118,
+    "steps": 9
+  },
+  {
+    "round": 2,
+    "first_window": 48,
+    "policy": "queued",
+    "elapsed_ms": 562.1445310534909,
+    "thread_ms": 5.077928000000398,
+    "steps": 9
+  },
+  {
+    "round": 2,
+    "first_window": 48,
+    "policy": "await",
+    "elapsed_ms": 294.17231294792145,
+    "thread_ms": 5.1265520000001175,
+    "steps": 1
+  },
+  {
+    "round": 3,
+    "first_window": 48,
+    "policy": "await",
+    "elapsed_ms": 296.69372003991157,
+    "thread_ms": 5.456861999999063,
+    "steps": 1
+  },
+  {
+    "round": 3,
+    "first_window": 48,
+    "policy": "queued",
+    "elapsed_ms": 560.0752290338278,
+    "thread_ms": 5.600714999999923,
+    "steps": 9
+  },
+  {
+    "round": 4,
+    "first_window": 48,
+    "policy": "queued",
+    "elapsed_ms": 562.105032033287,
+    "thread_ms": 5.687865000000514,
+    "steps": 9
+  },
+  {
+    "round": 4,
+    "first_window": 48,
+    "policy": "await",
+    "elapsed_ms": 295.02758907619864,
+    "thread_ms": 5.071856999999014,
+    "steps": 1
+  },
+  {
+    "round": 5,
+    "first_window": 48,
+    "policy": "await",
+    "elapsed_ms": 292.8725460078567,
+    "thread_ms": 5.473836000000176,
+    "steps": 1
+  },
+  {
+    "round": 5,
+    "first_window": 48,
+    "policy": "queued",
+    "elapsed_ms": 566.7320069624111,
+    "thread_ms": 4.6401050000000055,
+    "steps": 9
+  },
+  {
+    "round": 6,
+    "first_window": 48,
+    "policy": "queued",
+    "elapsed_ms": 561.685083899647,
+    "thread_ms": 5.7793689999989795,
+    "steps": 9
+  },
+  {
+    "round": 6,
+    "first_window": 48,
+    "policy": "await",
+    "elapsed_ms": 294.0528530161828,
+    "thread_ms": 4.52670700000013,
+    "steps": 1
+  },
+  {
+    "round": 1,
+    "first_window": 24,
+    "policy": "await",
+    "elapsed_ms": 217.92931796517223,
+    "thread_ms": 7.692694999999361,
+    "steps": 1
+  },
+  {
+    "round": 1,
+    "first_window": 24,
+    "policy": "queued",
+    "elapsed_ms": 464.3518900265917,
+    "thread_ms": 224.82115000000036,
+    "steps": 9
+  },
+  {
+    "round": 2,
+    "first_window": 24,
+    "policy": "queued",
+    "elapsed_ms": 446.58108497969806,
+    "thread_ms": 227.89641800000027,
+    "steps": 9
+  },
+  {
+    "round": 2,
+    "first_window": 24,
+    "policy": "await",
+    "elapsed_ms": 213.6944249505177,
+    "thread_ms": 6.813015000002309,
+    "steps": 1
+  },
+  {
+    "round": 3,
+    "first_window": 24,
+    "policy": "await",
+    "elapsed_ms": 206.4935800153762,
+    "thread_ms": 5.015618999998139,
+    "steps": 1
+  },
+  {
+    "round": 3,
+    "first_window": 24,
+    "policy": "queued",
+    "elapsed_ms": 441.9361030450091,
+    "thread_ms": 226.82861499999873,
+    "steps": 9
+  },
+  {
+    "round": 4,
+    "first_window": 24,
+    "policy": "queued",
+    "elapsed_ms": 444.90871008019894,
+    "thread_ms": 225.27407699999813,
+    "steps": 9
+  },
+  {
+    "round": 4,
+    "first_window": 24,
+    "policy": "await",
+    "elapsed_ms": 211.96066192351282,
+    "thread_ms": 6.791933999998889,
+    "steps": 1
+  },
+  {
+    "round": 5,
+    "first_window": 24,
+    "policy": "await",
+    "elapsed_ms": 214.60106794256717,
+    "thread_ms": 6.943364999997925,
+    "steps": 1
+  },
+  {
+    "round": 5,
+    "first_window": 24,
+    "policy": "queued",
+    "elapsed_ms": 449.0868819411844,
+    "thread_ms": 225.7547879999997,
+    "steps": 9
+  },
+  {
+    "round": 6,
+    "first_window": 24,
+    "policy": "queued",
+    "elapsed_ms": 453.16470495890826,
+    "thread_ms": 221.8523449999985,
+    "steps": 9
+  },
+  {
+    "round": 6,
+    "first_window": 24,
+    "policy": "await",
+    "elapsed_ms": 232.5304700061679,
+    "thread_ms": 6.890920000000023,
+    "steps": 1
+  }
+]
