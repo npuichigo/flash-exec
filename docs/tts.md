@@ -40,9 +40,37 @@ runtime, model package, SoX executable or weight conversion step is
 required. With a local snapshot you can omit the download.
 
 Set `-DFLASH_EXEC_TEST_TTS_CUDA=/path/to/snapshot` at configure time
-to enable `ctest --test-dir build/tts-cuda -R 'tts-native|codec-phases|tts-residual|tts-predictor' --output-on-failure`.
+to enable `ctest --test-dir build/tts-cuda -R 'tts-|codec-phases' --output-on-failure`.
 The test streams multiple requests, interrupts the client and
 compares chunk sizes across a long utterance in a process without PyTorch.
+
+### Hopper projections
+
+On an H100 with CUDA 12.8 or later, point `TTS` at the local CustomVoice
+snapshot and choose the Hopper backend. A speech-only build needs no
+FlashInfer headers. The Python backend name remains `cuda`.
+
+```sh
+cmake -S . -B build/tts-hopper -DCMAKE_BUILD_TYPE=Release \
+  -DFLASH_EXEC_BUILD_QWEN=OFF -DFLASH_EXEC_BUILD_TTS=ON \
+  -DFLASH_EXEC_BACKEND=hopper -DFLASH_EXEC_TEST_TTS_CUDA="$TTS"
+cmake --build build/tts-hopper -j4
+ctest --test-dir build/tts-hopper -R 'tts-|codec-phases' --output-on-failure
+export PYTHONPATH="$PWD/build/tts-hopper"
+```
+
+For 3–64 rows in a projection, the
+[Talker](../src/models/qwen3_tts/native/talker.cuh)
+and its residual code predictor can use the same [BF16 matrix
+kernels](../src/cuda/projections.cu). A row is one token. The first
+predictor step uses two rows per live request.
+
+One kernel computes both halves of SwiGLU and multiplies them before
+writing the result. The attention output and down projections split
+their dot products across eight blocks. A second kernel sums the FP32
+partials, updates the residual and computes the next RMSNorm. This
+uses 2 MiB of reusable scratch per session. Larger prompts keep the
+cuBLAS path. Changing the reduction order can change sampled audio.
 
 ### PyTorch
 

@@ -1,6 +1,9 @@
 #pragma once
 #include "attention.cuh"
 #include "predict.cuh"
+#ifdef FLASH_TTS_HOPPER
+#include "../../../cuda/projections.cuh"
+#endif
 
 namespace flash::qwen3_tts::native {
 struct Layer {
@@ -63,6 +66,9 @@ class Talker {
     int capacity, limit, slots;
     bool sample;
     Storage pool;
+#ifdef FLASH_TTS_HOPPER
+    gpu::Decoder1024 projections{pool.alloc<float>(gpu::Decoder1024::scratch_floats)};
+#endif
     Cache main, sub;
     BF *x, *tmp, *norm, *qkv, *attn, *mlp, *hidden, *logits, *trig, *pad;
     float* accum;
@@ -247,6 +253,10 @@ class Talker {
     // leaves normalization to the head that selects the final real token.
     template <int K> void residual(const BF* input, const BF* weights, int rows, const BF* next) {
         if (rows > 2 && next) {
+#ifdef FLASH_TTS_HOPPER
+            if (gpu::Decoder1024::supports(rows))
+                return projections.residual<K>(math.stream, input, weights, x, next, norm, rows);
+#endif
             math.linear(input, weights, tmp, rows, K, 1024);
             residual_norm<<<rows, 32, 0, math.stream>>>(x, tmp, next, norm);
         } else {
@@ -272,6 +282,10 @@ class Talker {
                  values = kv.values + size_t(layer) * kv.stride;
             if (rows == 1)
                 fused_input<false><<<1024, 128, 0, stream>>>(x, block.input, block.qkv, qkv, 4096);
+#ifdef FLASH_TTS_HOPPER
+            else if (gpu::Decoder1024::supports(rows))
+                projections.qkv(stream, norm, block.qkv, qkv, rows);
+#endif
             else
                 project<1024>(math, norm, block.qkv, qkv, rows, 4096);
             if (predictor) {
@@ -291,6 +305,10 @@ class Talker {
             residual<2048>(attn, block.out, rows, block.post);
             if (rows == 1)
                 fused_input<true><<<768, 128, 0, stream>>>(x, block.post, block.gate, mlp, 3072);
+#ifdef FLASH_TTS_HOPPER
+            else if (gpu::Decoder1024::supports(rows))
+                projections.swiglu(stream, norm, block.gate, mlp, rows);
+#endif
             else
                 project<1024, Act::gate>(math, norm, block.gate, mlp, rows, 3072, tmp);
             ++layer;
