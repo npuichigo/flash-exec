@@ -25,6 +25,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [When should a speech coroutine wake up?](playback-20261216/README.md) | Qwen3-TTS at 8–64 clients, 110,592 HTTP attempts | FIFO, a playback reserve, fixed and early refills, priority and mixed prompts |
 | [Why do answers change with MTP?](targets-20261216/README.md) | Qwen3.5 with 64 continuously refilled clients on two H100s | Target rows, attention kernel, draft acceptance and question-level score changes |
 | [When can a verified token reach the client?](joins-20261216/README.md) | Qwen3.5 MTP with 8 and 64 clients | `when_all` vs two flags, then publishing before vs after the join |
 | [How do the engines perform at their defaults?](defaults-20261216/README.md) | Qwen3 and Qwen3.5 at 8–64 clients across 360 GSM8K passes | First timed pass and repeats, strict hits, output rate, latency and CPU use |

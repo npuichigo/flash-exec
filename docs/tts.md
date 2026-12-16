@@ -268,6 +268,12 @@ immediate playback and cannot observe client buffering or network delay.
 Use [client timings](../benchmarks/speech/README.md#understand-the-clocks)
 to check for gaps. Larger reserves can increase callback frequency.
 
+In a [64-client H100 test](https://github.com/npuichigo/flash-exec/blob/main/results/playback-20261216/README.md),
+the 20 ms reserve cut p95 wait for uninterrupted playback from 59.44
+to 21.59 ms with 16-frame refills. The default four-frame refill
+already avoided gaps in that workload. [Follow one tick](tick.md)
+to see why an earlier refill can help more than a priority change.
+
 This policy takes inspiration from [Nari's Qwen3-TTS scheduler](https://narilabs.com/blog/qwen3-tts-speed-cost-frontier/).
 Here the Talker and Code Predictor share a scheduling step. The codec
 runs independently. Both graph providers support this option.
