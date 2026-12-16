@@ -71,10 +71,7 @@
 </g>
 <g id="return">
 <path d="M1024 551 H29 Q14 551 14 536 V172 Q14 156 28 156 M22 151 L28 156 L22 161" fill="none" stroke="var(--green)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="48" y="584" font-size="18" fill="var(--green)" font-weight="650" class="" text-anchor="start">CUDA events</text>
-<text x="181" y="584" font-size="18" fill="var(--sub)" font-weight="500" class="" text-anchor="start">and</text>
-<text x="226" y="584" font-size="18" fill="var(--blue)" font-weight="600" class="code" text-anchor="start">continues_on(owner)</text>
-<text x="444" y="584" font-size="18" fill="var(--sub)" font-weight="500" class="" text-anchor="start">wake the next tick.</text>
+<text x="48" y="584" font-size="18" fill="var(--sub)" font-weight="500"><tspan fill="var(--green)" font-weight="650">CUDA host functions</tspan> and <tspan fill="var(--blue)" font-weight="600" class="code">continues_on(owner)</tspan> wake the next tick.</text>
 <text x="48" y="611" font-size="17" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Reuse a slot after both branches finish, including the final delivery.</text>
 <path d="M939 583.0v4" fill="none" stroke="var(--green)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M943 579.5v11" fill="none" stroke="var(--green)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>

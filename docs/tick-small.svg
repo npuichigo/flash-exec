@@ -68,7 +68,7 @@
 </g>
 <g id="return">
 <path d="M350 680 H22 Q9 680 9 667 V158 Q9 149 19 149 M14 145 L19 149 L14 153" fill="none" stroke="var(--green)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="25" y="707" font-size="15" fill="var(--green)" font-weight="640" class="" text-anchor="start">CUDA events and</text>
+<text x="25" y="707" font-size="15" fill="var(--green)" font-weight="640" class="" text-anchor="start">CUDA host functions and</text>
 <text x="25" y="731" font-size="15" fill="var(--blue)" font-weight="590" class="code" text-anchor="start">continues_on(owner)</text>
 <text x="205" y="731" font-size="15" fill="var(--sub)" font-weight="500" class="" text-anchor="start">wake the loop.</text>
 <text x="25" y="766" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Release a slot after both branches finish,</text>

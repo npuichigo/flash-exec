@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="374" height="560" viewBox="0 0 374 560" role="img" aria-labelledby="title desc">
 <title id="title">A continuation returns to the owner</title>
-<desc id="desc">A CUDA event completes the last codec row. The playback coroutine sends audio on a CPU worker. The callback posts to the owner thread through its scheduler. Both branches finish before the slot can be reused.</desc>
+<desc id="desc">A CUDA host function signals completion of the last codec batch. The playback coroutine sends audio on a CPU worker. After the listener callback, the continuation returns to the owner thread through its scheduler. Both branches finish before the slot can be reused.</desc>
 <style>svg{--base:#f6f9fb;--ink:#14283b;--sub:#405a70;--edge:#c5d3dd;--tile:#ffffff;--inset:#eaf1f5;--green:#006e59;--blue:#135d9e;--gold:#9a4a00;--teal:#daf4ea;--bright:#102f48;--band:#eaf1f6}@media(prefers-color-scheme:dark){svg{--base:#0a1824;--ink:#f0f6ff;--sub:#aac0d2;--edge:#314657;--tile:#112635;--inset:#091621;--green:#63e7bc;--blue:#87c8ff;--gold:#ffc583;--teal:#1a483e;--bright:#f5f8fc;--band:#102131}}text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.code{font-family:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}.cap{letter-spacing:1.25px}</style>
 <rect x="0" y="0" width="374" height="560" rx="14" fill="var(--base)" stroke="none"/>
 <text x="18" y="29" font-size="12" fill="var(--green)" font-weight="680" class="cap" text-anchor="start">SLOT D  /  FINAL DELIVERY</text>
@@ -21,7 +21,7 @@
 <text x="295" y="148" font-size="14" fill="var(--ink)" font-weight="620" class="" text-anchor="start">Render</text>
 <text x="295" y="168" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">PCM</text>
 <path d="M263 217H40 M46 212 L40 217 L46 222" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="136" y="205" font-size="14" fill="var(--gold)" font-weight="630" class="" text-anchor="start">CUDA event</text>
+<text x="110" y="205" font-size="14" fill="var(--gold)" font-weight="630" class="" text-anchor="start">CUDA host function</text>
 <text x="42" y="246" font-size="14" fill="var(--green)" font-weight="630" class="" text-anchor="start">play() resumes</text>
 <text x="245" y="260" font-size="12" fill="var(--blue)" font-weight="680" class="cap" text-anchor="start">CPU</text>
 <text x="42" y="292" font-size="14" fill="var(--ink)" font-weight="600" class="code" text-anchor="start">co_await sink(pcm)</text>
