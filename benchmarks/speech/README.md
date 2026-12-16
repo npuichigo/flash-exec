@@ -231,6 +231,34 @@ All attempts count toward elapsed time. A failed request has an
 `error` field and no WAV. The
 client exits with a nonzero status if any warmup or measured request failed.
 
+### What happens at the frame limit?
+
+On one H100 we replayed the same 768 seeded requests on each side of
+[the truncation change](https://github.com/npuichigo/flash-exec/pull/173).
+We used the native CUDA server with `--max-batch 64`, separate prompts,
+one frame in the first chunk and four in later chunks. Each run had
+64 warmups, excluded below.
+
+| Revision | HTTP responses completed | Incomplete reads | Truncated responses delivered |
+| --- | ---: | ---: | ---: |
+| `12375f5` | 764 | 4 | 0 |
+| `fed15d3` | 768 | 0 | 4 |
+
+The same four measured requests (indices 41, 101, 230 and 738) reached
+the cap. The new server delivered 20.48 seconds of PCM for each and
+reported `truncated`. The client received the final HTTP chunk in each
+case. The utterances can still end mid-sentence. A fifth truncated
+response occurred during warmup on the new server.
+
+To repeat the check, rebuild the native library and Python adapter
+together at each revision. Use the [continuous arrivals](#continuous-arrivals)
+TTS server command with 64 slots and a fresh output directory per run.
+
+```sh
+python benchmarks/speech/continuous.py tts --port 19634 \
+  --clients 64 --seeded --repeat 256 --output build/speech/limit
+```
+
 ## Understand the clocks
 
 Times start before the POST and exclude input construction. For TTS

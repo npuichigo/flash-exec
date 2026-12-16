@@ -60,8 +60,9 @@ build/gpu/async-decode --await build/qwen.fxq
 
 The runtime reads the packed weights directly. The same exporter handles
 Qwen3-1.7B, 4B and 8B. The smaller models reuse the input embedding for
-the output projection (`FXQ1`). The 8B model has a separate `lm_head`,
-which the exporter stores after the final norm (`FXQ2`). Existing `FXQ1`
+the output projection (`FXQ1`). The [8B model](../results/qwen3-8b-20261216/README.md)
+has a separate `lm_head`, which the exporter stores after the final norm
+(`FXQ2`). Existing `FXQ1`
 images still load. For a CUDA build with contiguous
 KV and no optional kernel providers, see the [CUDA instructions](../cmake/README.md#cuda-and-real-model-checks).
 The default CPU build also provides a Qwen3 reference backend.
@@ -318,8 +319,28 @@ Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
 
 ## Scope and open checks
 
-This is a single-device inference library. An HTTP server, distributed
-execution and shared prefix caching are outside the current scope.
+Flash Exec is a single-GPU inference library. For a serving deployment,
+plan around these boundaries.
+
+* **Model execution.** The text backends use BF16 on one GPU. There is
+  no tensor parallelism or FP8, INT8 or NVFP4 weight path. Qwen3.5
+  uses greedy decoding. On Hopper, Qwen3 also supports temperature
+  sampling from the top 20 tokens with a top-p cutoff. The sampling
+  settings belong to the engine. Each request can select a random stream.
+* **Memory.** The Hopper Qwen3 backend [grows a request's KV allocation](design.md#how-a-kv-cache-grows)
+  inside a fixed device pool. It can defer a grant so existing requests
+  can finish. It doesn't preempt running requests or share cached
+  prefixes across requests.
+* **Integration.** The text API takes token IDs. The caller provides a
+  tokenizer and chat template. The HTTP adapters exercise local
+  benchmarks. The library ships without a production HTTP, gRPC or
+  OpenAI-compatible server.
+* **Failures.** A rejected prompt or a throwing token callback fails
+  that request. A CUDA execution error can affect the entire batch.
+  The [text worker](../src/engine/engine.cpp) shuts down its queues
+  on a backend failure. It cannot recover the affected GPU work
+  independently for each request.
+
 Greedy BF16 output can vary with batching and kernel choice. Compare task
 scores along with speed. On H100 the default BF16 path still produces a
 Compute Sanitizer `initcheck` warning after cuBLAS. The
