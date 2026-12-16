@@ -28,7 +28,7 @@ class Times(ct.Structure):
     _fields_ = [
         (k, ct.c_double)
         for k in ("prefill", "first_frame", "first_audio", "codes_done", "done")
-    ] + [(k, ct.c_int) for k in ("frames", "chunks")]
+    ] + [("frames", ct.c_int), ("chunks", ct.c_int), ("truncated", ct.c_bool)]
 
 
 _Audio = ct.CFUNCTYPE(ct.c_int, ct.POINTER(ct.c_float), ct.c_int)
@@ -153,7 +153,10 @@ class Batcher(batching.Batcher):
         speech_budget=None,
         overlap=True,
     ):
-        """Enqueue one utterance. Set overlap=False to wait for all codes before playback."""
+        """Enqueue one utterance. Set overlap=False to buffer codes before playback.
+
+        result()["truncated"] indicates that the frame budget ended generation before EOS.
+        """
         if not isinstance(overlap, bool):
             raise TypeError("overlap must be a boolean")
         inputs = _inputs(self._prompt, text, voice, language, seed, self._capacity, self._limit)

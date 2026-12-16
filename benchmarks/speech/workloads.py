@@ -97,6 +97,10 @@ def tts(connection, prompt, seed, schedule, vllm, *, epoch=None):
     elapsed = 1000 * (perf_counter() - start)
     pcm = b"".join(buffers)
     stats = measure(pcm, arrivals, elapsed)
+    if response.getheader("Trailer") == "X-Flash-Exec-Finish-Reason":
+        # http.client drops trailers. Count replies at the cap separately,
+        # including a natural EOS exactly on the last permitted frame.
+        stats["at_frame_limit"] = len(pcm) == body["max_new_tokens"] * 1920 * 2
     if epoch is not None:
         stats["start_ms"] = 1000 * (start - epoch)
     return {"request": body, **stats}, pcm

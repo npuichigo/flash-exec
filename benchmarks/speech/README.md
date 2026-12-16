@@ -36,6 +36,14 @@ seeds 42 through 51. Each request includes the complete English text,
 Ryan, CustomVoice, a budget of 256 tokens and streaming PCM16. Use
 `--repeat 1` for a quick check.
 
+At the 256-frame limit Flash Exec sends the remaining PCM and completes
+the chunked response. The HTTP trailer `X-Flash-Exec-Finish-Reason` is
+`length` for truncated speech or `eos` for a natural end. The server logs
+`truncated` for each reply. Python's `http.client` discards trailers, so
+the load client counts `at_frame_limit` by PCM length. This includes EOS
+on the last permitted frame. Report that count alongside throughput.
+Older measurements counted a disconnect at the limit as a failed request.
+
 * `--paired` asks the same Flash Exec session to run each prompt and
   seed twice. A header selects overlap or serial delivery. The order
   reverses each round, including both schedules during warmup.

@@ -87,6 +87,7 @@ extern "C" int flash_tts(const Options* options, const Generator* model, const W
         timer.start = cuda::Clock::now();
         pipeline.run(overlap != 0, [&]() noexcept { progress.wait(); });
         times->done = timer.ms();
+        times->truncated = pipeline.truncated();
         return 0;
     } catch (const std::exception& e) {
         if (error && bytes) std::snprintf(error, bytes, "%s", e.what());

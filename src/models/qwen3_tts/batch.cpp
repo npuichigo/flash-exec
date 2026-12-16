@@ -123,7 +123,10 @@ struct Batch {
                        playback.delivered(at, frames);
                    });
         }
-        void finish() { times.done = timer.ms(); }
+        void finish() {
+            times.done = timer.ms();
+            times.truncated = pipeline.truncated();
+        }
     };
 
     void run(int slots, speech::Service<Batch>& service, speech::Inbox& inbox) {
