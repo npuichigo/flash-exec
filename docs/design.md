@@ -93,6 +93,31 @@ until **all** frames that used them have retired. This also handles
 cancellation after submission. An error draining one window cannot
 leave a producer writing into freed request storage.
 
+## How a KV cache grows
+
+Suppose two requests can each reach three 256-token pages, and the
+pool has four pages. Reserving six pages up front would serialize them.
+The [Hopper Qwen3 runner](../src/models/qwen3/cuda.cu) gives each one
+page to start. A short reply can finish there. Before a prompt chunk
+or a decode step crosses the boundary, the worker asks the runner to
+extend the covered prefix. The worker knows only the position limit.
+Dense runners reserve once and skip page-table preparation.
+
+Giving both requests a second page would leave no room for either to
+reach its third. The [allocator](../include/flash/paged.hpp) grants the
+first extension and defers the second. That leaves a way to finish one
+request, retire its frames and give its pages to the other. If a step
+is deferred, its position and token budget stay unchanged.
+
+The check runs only when the sum of the possible final sizes exceeds
+the pool. It tries the requests in order of increasing remaining need,
+adding back each request's currently held pages when it can finish.
+This is a safety check on allocations. It imposes no execution order
+on the batch. There is no eviction, recomputation or prefix sharing.
+The pool itself stays fixed in device memory.
+See the [64-client comparison](../results/kv-growth-20261216/README.md)
+with 96 and 256 physical pages.
+
 ## How the worker wakes up
 
 The text worker checks CUDA events as it admits requests, plans batches

@@ -581,6 +581,88 @@ void page_backpressure() {
     assert(m.freed == 2 && m.pages.free.size() == 2);
 }
 
+void page_growth() {
+    // Four physical pages. Two clients can each reach three. Both can
+    // start, but giving both a second page would strand both clients.
+    Pages p(3, 768, 1024);
+    assert(p.reserve_prefix(0, 1, 768) == 256);
+    assert(p.reserve_prefix(1, 1, 768) == 256);
+    p.changed = false;
+    assert(!p.reserve_prefix(2, 1, 768));
+    assert(!p.changed && p.free.size() == 2 && !p.lengths[2]);
+    // A short third request can finish within its first page.
+    assert(p.reserve_prefix(2, 1, 256) == 256);
+    p.release(2);
+    const int first = p.map[0];
+    assert(p.reserve_prefix(0, 257, 768) == 512);
+    auto map = p.map;
+    p.changed = false;
+    assert(!p.reserve_prefix(1, 257, 768));
+    assert(!p.changed && p.map == map && p.lengths[1] == 1);
+    assert(p.reserve_prefix(0, 513, 768) == 768 && p.changed);
+    assert(p.map[0] == first && p.free.empty());
+    p.release(0);
+    assert(p.reserve_prefix(1, 768, 768) == 768);
+    p.release(1);
+    assert(p.free.size() == 4);
+}
+
+void paged_batch() {
+    struct Limited : Mock {
+        Pages pages{2, 768, 1024};
+        int misses = 0;
+        int reserve_prefix(int i, int end, int limit) override {
+            auto n = pages.reserve_prefix(i, end, limit);
+            if (!n) ++misses;
+            return n;
+        }
+        void release(int i) noexcept override { pages.release(i); }
+        void launch(int frame, Batch input) override {
+            for (auto row : input.rows)
+                assert(row.position < pages.lengths[row.slot] * Pages::size);
+            Mock::launch(frame, input);
+        }
+    };
+    for (int depth : {1, 2}) {
+        Limited m;
+        {
+            Engine e(m, {2, 768, 512, depth}, 1024);
+            Task a(e, {Tokens(256, 5), 258}), b(e, {Tokens(256, 11), 258});
+            {
+                Engine::Group group(e);
+                a.start();
+                b.start();
+            }
+            auto x = a.get(), y = b.get();
+            assert(x.size() == 258 && y.size() == x.size());
+            for (int i = 0; i < 258; ++i)
+                assert(x[i] == 6 + i && y[i] == 12 + i);
+        }
+        assert(m.trace.front().size() == 512 && m.misses > 0);
+        assert(m.pages.high_water == 4 && m.pages.free.size() == 4);
+    }
+    // A split prompt can grow by several pages. A stopped sibling holds
+    // its page until its last in-flight prompt frame retires.
+    Limited m;
+    m.hold = true;
+    {
+        Engine e(m, {2, 768, 512}, 1024);
+        std::stop_source stop;
+        Task a(e, {Tokens(513, 20), 2}), b(e, {Tokens(256, 7), 258, -1, stop.get_token()});
+        {
+            Engine::Group group(e);
+            a.start();
+            b.start();
+        }
+        await_launches(m, 2);
+        stop.request_stop();
+        m.hold = false;
+        assert(b.get().empty());
+        assert(a.get() == Tokens({21, 22}));
+    }
+    assert(m.pages.free.size() == 4);
+}
+
 void page_tiles() {
     Pages pages(3, 512, 768);
     assert(pages.acquire(2, 256) && pages.acquire(0, 257));
@@ -785,6 +867,8 @@ int main() {
     pipelined();
     shutdown_in_flight();
     page_backpressure();
+    page_growth();
+    paged_batch();
     page_tiles();
     group_admission();
     milestones();

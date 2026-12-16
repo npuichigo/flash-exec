@@ -29,6 +29,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [When does on-demand KV growth help?](kv-growth-20261216/README.md) | Qwen3-0.6B, 64 clients, two fixed KV pool sizes | Admission, first-token delay, token gaps and accuracy under memory pressure |
 | [When should a speech coroutine wake up?](playback-20261216/README.md) | Qwen3-TTS at 8–64 clients, 110,592 HTTP attempts | FIFO, a playback reserve, fixed and early refills, priority and mixed prompts |
 | [Why do answers change with MTP?](targets-20261216/README.md) | Qwen3.5 with 64 continuously refilled clients on two H100s | Target rows, attention kernel, draft acceptance and question-level score changes |
 | [When can a verified token reach the client?](joins-20261216/README.md) | Qwen3.5 MTP with 8 and 64 clients | `when_all` vs two flags, then publishing before vs after the join |

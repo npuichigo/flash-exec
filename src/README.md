@@ -90,9 +90,11 @@ slots alive until outstanding work drains.
   [the Hopper attention providers](../cmake/README.md#reuse-hopper-attention-in-another-model).
   The [two-row test](../tests/attention.cpp) uses them without any
   model weights.
-* A paged cache can use `reserve` and `release` to manage a slot’s
-  pages. Failed reservations leave the slot available. The engine
-  releases an admitted slot after its final frame retires.
+* For fixed capacity implement `reserve` and `release`. For incremental
+  storage override `reserve_prefix`. Return how many positions are covered,
+  or zero to defer the step without changing the lease. The engine asks
+  again only when the covered prefix runs out and releases a slot after
+  its last frame retires. See [Qwen3 page growth](../docs/design.md#how-a-kv-cache-grows).
 * A separate prompt lane can implement `prompt_runner()`. The parent
   owns admission and the two lanes share slot state.
 * `ready_for_lookahead()` controls when the worker chooses the next
