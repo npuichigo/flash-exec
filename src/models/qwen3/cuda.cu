@@ -1,5 +1,8 @@
 #include "flash/models/qwen3/model.hpp"
 #include "cuda/check.cuh"
+#ifdef FLASH_QWEN_PROJECTIONS
+#include "cuda/projections.cuh"
+#endif
 #ifdef FLASH_COMPOSE
 #include "flash/models/qwen3/green.hpp"
 #include "cuda/sample.cuh"
@@ -21,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <optional>
 #include <tuple>
 
 namespace flash::qwen {
@@ -517,6 +521,10 @@ struct Gpu : Runner {
     bool pack_prompts() const noexcept override { return paged && paged->pack; }
 #endif
     Resources res;
+#ifdef FLASH_QWEN_PROJECTIONS
+    std::optional<gpu::Decoder1024> projections;
+    B* gated = nullptr;
+#endif
 #ifdef FLASH_HOPPER
     std::unique_ptr<GemmPlans> gemms;
 #endif
@@ -564,6 +572,16 @@ struct Gpu : Runner {
         check(cublasSetStream(res.blas, res.stream));
         res.workspace = res.allocate<char>(res.workspace_bytes);
         check(cublasSetWorkspace(res.blas, res.workspace, res.workspace_bytes));
+#ifdef FLASH_QWEN_PROJECTIONS
+        if (fast && !options.tune_gemm && s.hidden == 1024 && s.q() == 2048 && s.packed() == 4096 &&
+            s.ff == 3072) {
+            projections.emplace(res.allocate<float>(gpu::Decoder1024::scratch_floats),
+                                gpu::NormInput::bf16);
+            // The generic plan can reuse x for act after writing the
+            // gate and up matrices. A fused kernel needs both live.
+            gated = res.allocate<B>(gpu::Decoder1024::max_rows * s.ff);
+        }
+#endif
 #ifdef FLASH_HOPPER
         if (options.tune_gemm) {
             gemms = std::make_unique<GemmPlans>(res);
@@ -666,7 +684,28 @@ struct Gpu : Runner {
             res.launch<add_rms>(n, 256, residual, add ? delta : nullptr, scale, x, s.hidden, indices);
     }
     void final_norm(const B* scale, int n) { norm(scale, n, true, select); }
+#ifdef FLASH_QWEN_PROJECTIONS
+    bool short_batch(int n) const { return projections && projections->supports(n); }
+    bool fused_output(const B* weights, const B* gain, int n) {
+        if (!short_batch(n)) return false;
+        projections->residual<2048>(res.stream, attn, weights, residual, gain, x, n);
+        return true;
+    }
+    bool fused_mlp(const B* gate, const B* down, const B* gain, int n) {
+        if (!short_batch(n)) return false;
+        projections->swiglu(res.stream, x, gate, gated, n);
+        if (gain)
+            projections->residual<3072>(res.stream, gated, down, residual, gain, x, n);
+        else
+            linear(gated, down, delta, n, s.ff, s.hidden);
+        return true;
+    }
+#endif
     void linear(const B* in, const B* matrix, B* out, int n, int k, int m) {
+#ifdef FLASH_QWEN_PROJECTIONS
+        if (m == 4096 && k == 1024 && out == tmp && short_batch(n))
+            return projections->qkv(res.stream, in, matrix, out, n);
+#endif
 #ifdef FLASH_HOPPER
         if (gemms && gemms->invoke(n, k, m, w, s.norm_offset(), matrix, in, out)) return;
 #endif

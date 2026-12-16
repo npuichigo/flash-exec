@@ -8,6 +8,7 @@
 namespace {
 using namespace flash::qwen3_tts::native;
 using flash::gpu::Decoder1024;
+using flash::gpu::NormInput;
 
 // Round the input once before computing independent FP32 dot products on the CPU.
 struct Tensor {
@@ -53,7 +54,7 @@ void compare(const char* name, const BF* actual, int rows, int width, Reference 
 
 template <int K>
 void residual(Storage& pool, Stream& stream, Decoder1024& projections, const Tensor& weights,
-              std::mt19937& rng, int rows) {
+              std::mt19937& rng, int rows, NormInput precision) {
     Tensor input(pool, rng, rows * K, 1.f), gain(pool, rng, 1024, 2.f);
     Tensor state(pool, rng, rows * 1024, 1.f);
     auto* norm = pool.alloc<BF>(rows * 1024);
@@ -74,14 +75,18 @@ void residual(Storage& pool, Stream& stream, Decoder1024& projections, const Ten
     }
     compare("residual", state.device, rows, 1024,
             [&](int i, int j) { return state.host[i * 1024 + j]; });
-    compare("RMSNorm", norm, rows, 1024,
-            [&](int i, int j) { return float(BF(state.host[i * 1024 + j] * inv[i] * gain.host[j])); });
+    compare("RMSNorm", norm, rows, 1024, [&](int i, int j) {
+        float value = state.host[i * 1024 + j] * inv[i];
+        if (precision == NormInput::bf16) value = float(BF(value));
+        return float(BF(value * gain.host[j]));
+    });
 }
 
 void exercise(int rows) {
     Storage pool;
     Stream stream;
-    Decoder1024 projections(pool.alloc<float>(Decoder1024::scratch_floats));
+    auto* scratch = pool.alloc<float>(Decoder1024::scratch_floats);
+    Decoder1024 projections(scratch);
     std::mt19937 rng(3 + rows);
     Tensor weights(pool, rng, 6144 * 1024, 0.04f), x(pool, rng, rows * 1024, 2.f);
     auto* qkv = pool.alloc<BF>(rows * 4096);
@@ -98,8 +103,11 @@ void exercise(int rows) {
         float g = dot(x, weights, i, j, 1024), up = dot(x, weights, i, j + 3072, 1024);
         return float(BF(float(BF(g / (1.f + std::exp(-g)))) * up));
     });
-    residual<2048>(pool, stream, projections, weights, rng, rows);
-    residual<3072>(pool, stream, projections, weights, rng, rows);
+    residual<2048>(pool, stream, projections, weights, rng, rows, NormInput::fp32);
+    residual<3072>(pool, stream, projections, weights, rng, rows, NormInput::fp32);
+    Decoder1024 text(scratch, NormInput::bf16);
+    residual<2048>(pool, stream, text, weights, rng, rows, NormInput::bf16);
+    residual<3072>(pool, stream, text, weights, rng, rows, NormInput::bf16);
 }
 } // namespace
 

@@ -11,6 +11,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace flash::qwen {
@@ -60,37 +61,73 @@ class Weights {
     }
 };
 
+// Each submission gets its own weight cursor. Keep projection pairs
+// together so a backend can fuse a producer with its only consumer.
+// The raw control and the sender program use the same operator choices.
+template <class Ops, class Dim> struct Bindings {
+    Ops& op;
+    Shape s;
+    Dim n, samples;
+    using Address = decltype(std::declval<Ops&>().weights());
+    Address cursor;
+
+    Address take(size_t size) {
+        auto p = cursor;
+        cursor += size;
+        return p;
+    }
+    void begin() {
+        op.embed(take(size_t(s.hidden) * s.vocab), n);
+        op.norm(take(s.hidden), n, false);
+    }
+    void qkv() { op.linear(op.x, take(s.hidden * s.packed()), op.tmp, n, s.hidden, s.packed()); }
+    void attention(int i) {
+        auto q = take(head);
+        auto k = take(head);
+        op.attention(i, q, k, n);
+    }
+    void attention_output() {
+        auto weights = take(s.hidden * s.q());
+        auto gain = take(s.hidden);
+        if constexpr (requires { op.fused_output(weights, gain, n); })
+            if (op.fused_output(weights, gain, n)) return;
+        op.linear(op.attn, weights, op.delta, n, s.q(), s.hidden);
+        op.norm(gain, n, true);
+    }
+    void feed_forward(int layer) {
+        size_t size = size_t(s.hidden) * s.ff;
+        auto gate = take(2 * size);
+        auto down = take(size);
+        // The last layer leaves delta for the separately replayable
+        // sample region, which normalizes only the selected rows.
+        bool last = layer + 1 == s.layers;
+        auto gain = last ? Address{} : take(s.hidden);
+        if constexpr (requires { op.fused_mlp(gate, down, gain, n); })
+            if (op.fused_mlp(gate, down, gain, n)) return;
+        op.linear(op.x, gate, op.tmp, n, s.hidden, 2 * s.ff);
+        op.swiglu(n);
+        op.linear(op.act, down, op.delta, n, s.ff, s.hidden);
+        if (!last) op.norm(gain, n, true);
+    }
+};
+
 // Ops handle storage, layout and execution. A forward is also the CUDA graph body.
 template <class Ops, class Dim, class Region>
 void forward(Ops& op, Shape s, Dim n, Dim samples, Region&& region) {
-    auto w = op.weights();
-    auto take = [&](size_t size) {
-        auto p = w;
-        w += size;
-        return p;
-    };
-    int h = s.hidden;
-    auto embed = take(size_t(h) * s.vocab);
     region(0, "backbone", [&] {
-        op.embed(embed, n);
+        Bindings<Ops, Dim> c{op, s, n, samples, op.weights()};
+        c.begin();
         for (int i = 0; i < s.layers; ++i) {
-            op.norm(take(h), n, i != 0);
-            op.linear(op.x, take(h * s.packed()), op.tmp, n, h, s.packed());
-            auto q_norm = take(head);
-            auto k_norm = take(head);
-            op.attention(i, q_norm, k_norm, n);
-            op.linear(op.attn, take(h * s.q()), op.delta, n, s.q(), h);
-            op.norm(take(h), n, true);
-            op.linear(op.x, take(size_t(h) * 2 * s.ff), op.tmp, n, h, 2 * s.ff);
-            op.swiglu(n);
-            op.linear(op.act, take(size_t(h) * s.ff), op.delta, n, s.ff, h);
+            c.qkv();
+            c.attention(i);
+            c.attention_output();
+            c.feed_forward(i);
         }
     });
-    // The backbone may have been replayed without executing the lambda.
     if (samples)
         region(1, "sample", [&] {
             op.final_norm(op.weights() + s.norm_offset(), samples);
-            op.linear(op.x, embed, op.logits, samples, h, s.vocab);
+            op.linear(op.x, op.weights(), op.logits, samples, s.hidden, s.vocab);
             op.sample_tokens(samples);
         });
 }
@@ -98,21 +135,6 @@ void forward(Ops& op, Shape s, Dim n, Dim samples, Region&& region) {
 template <class Ops> void forward(Ops& op, Shape s, int n, int samples) {
     forward(op, s, n, samples, [](int, const char*, auto&& run) { run(); });
 }
-
-// One binding per submission. Individual nodes are stateless and can run
-// against either a symbolic recorder or a concrete backend.
-template <class Ops, class Dim> struct Bindings {
-    Ops& op;
-    Shape s;
-    Dim n, samples;
-    decltype(std::declval<Ops&>().weights()) cursor;
-
-    auto take(size_t size) {
-        auto p = cursor;
-        cursor += size;
-        return p;
-    }
-};
 
 template <class Ops, class Dim, class F>
 auto bind_ops(Ops& op, Shape s, Dim n, Dim samples, ops::DeviceOp<F> expression) {
@@ -122,33 +144,13 @@ auto bind_ops(Ops& op, Shape s, Dim n, Dim samples, ops::DeviceOp<F> expression)
     }};
 }
 
-// Keep forward() above as an independent control for the prototype.
 inline auto backbone(int layers) {
     using ops::DeviceOp;
-    auto embed = DeviceOp{[](auto& c) { c.op.embed(c.take(size_t(c.s.hidden) * c.s.vocab), c.n); }};
-    auto layer = DeviceOp{[](auto& c, int i) { c.op.norm(c.take(c.s.hidden), c.n, i != 0); }} |
-                 DeviceOp{[](auto& c, int) {
-                     auto h = c.s.hidden, m = c.s.packed();
-                     c.op.linear(c.op.x, c.take(h * m), c.op.tmp, c.n, h, m);
-                 }} |
-                 DeviceOp{[](auto& c, int i) {
-                     auto q = c.take(head);
-                     auto k = c.take(head);
-                     c.op.attention(i, q, k, c.n);
-                 }} |
-                 DeviceOp{[](auto& c, int) {
-                     auto h = c.s.hidden, q = c.s.q();
-                     c.op.linear(c.op.attn, c.take(h * q), c.op.delta, c.n, q, h);
-                 }} |
-                 DeviceOp{[](auto& c, int) { c.op.norm(c.take(c.s.hidden), c.n, true); }} |
-                 DeviceOp{[](auto& c, int) {
-                     auto h = c.s.hidden, m = 2 * c.s.ff;
-                     c.op.linear(c.op.x, c.take(size_t(h) * m), c.op.tmp, c.n, h, m);
-                 }} |
-                 DeviceOp{[](auto& c, int) { c.op.swiglu(c.n); }} | DeviceOp{[](auto& c, int) {
-                     auto h = c.s.hidden, f = c.s.ff;
-                     c.op.linear(c.op.act, c.take(size_t(h) * f), c.op.delta, c.n, f, h);
-                 }};
+    auto embed = DeviceOp{[](auto& c) { c.begin(); }};
+    auto layer = DeviceOp{[](auto& c, int) { c.qkv(); }} |
+                 DeviceOp{[](auto& c, int i) { c.attention(i); }} |
+                 DeviceOp{[](auto& c, int) { c.attention_output(); }} |
+                 DeviceOp{[](auto& c, int i) { c.feed_forward(i); }};
     return embed | ops::repeat(layers, layer);
 }
 
