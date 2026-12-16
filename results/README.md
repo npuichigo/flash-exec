@@ -29,6 +29,8 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [How does the ranking change at 8B?](qwen3-8b-20261216/README.md) | Qwen3-8B BF16, 64 clients with vLLM and SGLang | First pass and repeats, correct answers/s, CPU time, token gaps and paired grades |
+| [What does waiting for CUDA cost?](progress-20261216/README.md) | Qwen3 and Qwen3.5 with ordinary decoding and one-token MTP | Active polling vs an interruptible 50 µs wait, CPU time and latency |
 | [When does on-demand KV growth help?](kv-growth-20261216/README.md) | Qwen3-0.6B, 64 clients, two fixed KV pool sizes | Admission, first-token delay, token gaps and accuracy under memory pressure |
 | [When should a speech coroutine wake up?](playback-20261216/README.md) | Qwen3-TTS at 8–64 clients, 110,592 HTTP attempts | FIFO, a playback reserve, fixed and early refills, priority and mixed prompts |
 | [Why do answers change with MTP?](targets-20261216/README.md) | Qwen3.5 with 64 continuously refilled clients on two H100s | Target rows, attention kernel, draft acceptance and question-level score changes |
