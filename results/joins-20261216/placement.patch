@@ -1,0 +1,46 @@
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -9,0 +10,2 @@
++#include <cstdio>
++#include <cstdlib>
+@@ -120 +122,2 @@
+-    std::variant<Window, Verified, Manual> decode_window;
++    using After = VerificationWindow<Worker, detail::VerificationJoin, true>;
++    std::variant<Window, Verified, Manual, After> decode_window;
+@@ -137,0 +141,2 @@
++            } else if (std::getenv("BENCH_AFTER_JOIN")) {
++                decode_window.emplace<After>(r, *check, *this, e.limits_.depth);
+@@ -140,0 +146,4 @@
++#ifdef FLASH_EXEC_MANUAL_VERIFICATION
++            std::fprintf(stderr, "Verification join %s\n",
++                         std::holds_alternative<After>(decode_window) ? "after" : "before");
++#endif
+--- a/src/engine/verification.hpp
++++ b/src/engine/verification.hpp
+@@ -23 +23,2 @@
+-template <class Sink, class Join = detail::VerificationJoin> class VerificationWindow {
++template <class Sink, class Join = detail::VerificationJoin, bool After = false>
++class VerificationWindow {
+@@ -52 +53 @@
+-        static auto operation(Frame& f) {
++        static auto publish_first(Frame& f) {
+@@ -59,0 +61,15 @@
++        }
++        static auto operation(Frame& f) {
++            if constexpr (After) {
++                auto read =
++                    f.owner.readbacks_.step(f.id, f.batch) |
++                    ex::upon_error([&f](std::exception_ptr e) noexcept -> Samples {
++                        f.error = std::move(e);
++                        return {};
++                    });
++                return f.state.join(std::move(read)) | ex::then([&f](Samples ids) {
++                    if (!f.error) f.publish(ids);
++                });
++            } else {
++                return publish_first(f);
++            }
+--- a/tools/math_sweep.py
++++ b/tools/math_sweep.py
+@@ -368,0 +369 @@
++            report["verification_join"] = "after" if "BENCH_AFTER_JOIN" in os.environ else "before"

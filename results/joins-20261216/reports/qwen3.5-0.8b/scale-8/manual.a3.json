@@ -1,0 +1,195 @@
+{
+  "engine": "flash",
+  "model": "weights",
+  "dtype": "bfloat16",
+  "slots": 128,
+  "thinking": false,
+  "sampling": {},
+  "seed": 1493,
+  "stream_interval": 1,
+  "clients": 8,
+  "context": 2048,
+  "rows": 8192,
+  "temperature": 0,
+  "prefix_cache": false,
+  "max_tokens": 512,
+  "stop_ids": [
+    248046,
+    248044
+  ],
+  "depth": 2,
+  "warmup": 2,
+  "warmup_questions": 128,
+  "repeat": 3,
+  "data_sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+  "instruction": "Solve this math word problem. Show your reasoning briefly. End with a line of the form #### <number>, with only your numeric answer after ####.",
+  "workload_sha256": "6a939af8ddc37da0c4ca0924cb1bb3b6f97e05425b22e892bbd7bae8ba89b657",
+  "input_tokens": 138788,
+  "runs": [
+    {
+      "seconds": 30.780299058,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 689,
+      "strict_answers": 1171,
+      "stopped": 1252,
+      "output_tokens": 267569,
+      "output_tokens_s": 8692.865507765659,
+      "questions_s": 42.85208527423918,
+      "correct_s": 22.059564746935862,
+      "itl_p95_ms": 1.58,
+      "latency_p95_ms": 448.5372999999999,
+      "completion_sha256": "6ac42c137f780a1bae98d900079382ca09c5cc64546913ef63d9ca70d0745303",
+      "ttft_p50_ms": 4.434,
+      "ttft_p90_ms": 5.063800000000001,
+      "ttft_p95_ms": 6.910099999999998,
+      "ttft_p99_ms": 7.624119999999999,
+      "refill_ttft_p50_ms": 4.431,
+      "refill_ttft_p90_ms": 5.024,
+      "refill_ttft_p95_ms": 6.9145,
+      "refill_ttft_p99_ms": 7.625400000000002
+    },
+    {
+      "seconds": 30.80666446,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 689,
+      "strict_answers": 1171,
+      "stopped": 1252,
+      "output_tokens": 267569,
+      "output_tokens_s": 8685.425854766492,
+      "questions_s": 42.81541098721078,
+      "correct_s": 22.04068541343148,
+      "itl_p95_ms": 1.579,
+      "latency_p95_ms": 448.3523,
+      "completion_sha256": "6ac42c137f780a1bae98d900079382ca09c5cc64546913ef63d9ca70d0745303",
+      "ttft_p50_ms": 4.436,
+      "ttft_p90_ms": 5.078,
+      "ttft_p95_ms": 6.961199999999999,
+      "ttft_p99_ms": 7.760899999999997,
+      "refill_ttft_p50_ms": 4.432,
+      "refill_ttft_p90_ms": 5.039,
+      "refill_ttft_p95_ms": 6.933,
+      "refill_ttft_p99_ms": 7.7645000000000035
+    },
+    {
+      "seconds": 30.79762145,
+      "requests": 1319,
+      "strict_hits": 679,
+      "last_number_hits": 689,
+      "strict_answers": 1171,
+      "stopped": 1252,
+      "output_tokens": 267569,
+      "output_tokens_s": 8687.97612940333,
+      "questions_s": 42.82798274345306,
+      "correct_s": 22.047157151481905,
+      "itl_p95_ms": 1.579,
+      "latency_p95_ms": 448.50939999999997,
+      "completion_sha256": "6ac42c137f780a1bae98d900079382ca09c5cc64546913ef63d9ca70d0745303",
+      "ttft_p50_ms": 4.439,
+      "ttft_p90_ms": 5.0794,
+      "ttft_p95_ms": 6.9092,
+      "ttft_p99_ms": 7.643599999999998,
+      "refill_ttft_p50_ms": 4.437,
+      "refill_ttft_p90_ms": 5.027,
+      "refill_ttft_p95_ms": 6.9055,
+      "refill_ttft_p99_ms": 7.646000000000003
+    }
+  ],
+  "qwen35": true,
+  "draft_tokens": 1,
+  "draft_vocab": 248320,
+  "disable_overlap": false,
+  "verification": "mtp",
+  "verification_join": "manual",
+  "version": "a1a91ae859fa87f23b28a9175b37ca8b01b333a85e37ecb89b2404ced414f64e",
+  "poll_us": 0,
+  "prefill_delay_steps": 0,
+  "prefill_delay_min_decode": 0,
+  "settings": {},
+  "warmup_cap": 64,
+  "engine_defaults": true,
+  "text_decoder": "tokenizers 0.23.2",
+  "thread_cpu": [
+    {
+      "client_ns": 3155599987,
+      "process_ns": 33967925422,
+      "worker": {
+        "runtime_ns": 30778042246,
+        "runnable_ns": 1617276,
+        "slices": 47,
+        "voluntary": 1,
+        "preempted": 46
+      },
+      "client": {
+        "runtime_ns": 3158475352,
+        "runnable_ns": 79090,
+        "slices": 19297,
+        "voluntary": 19292,
+        "preempted": 5
+      }
+    },
+    {
+      "client_ns": 3125398731,
+      "process_ns": 33951524158,
+      "worker": {
+        "runtime_ns": 30791754287,
+        "runnable_ns": 1879100,
+        "slices": 73,
+        "voluntary": 2,
+        "preempted": 71
+      },
+      "client": {
+        "runtime_ns": 3130073836,
+        "runnable_ns": 144564,
+        "slices": 19296,
+        "voluntary": 19292,
+        "preempted": 4
+      }
+    },
+    {
+      "client_ns": 3118085533,
+      "process_ns": 33946849478,
+      "worker": {
+        "runtime_ns": 30794736245,
+        "runnable_ns": 1925730,
+        "slices": 71,
+        "voluntary": 1,
+        "preempted": 70
+      },
+      "client": {
+        "runtime_ns": 3120050852,
+        "runnable_ns": 280804,
+        "slices": 19297,
+        "voluntary": 19292,
+        "preempted": 5
+      }
+    }
+  ],
+  "host_cpu": [
+    {
+      "processes": 1,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 3398,
+      "root_ticks": 3398,
+      "span_seconds": 30.78323179
+    },
+    {
+      "processes": 1,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 3395,
+      "root_ticks": 3395,
+      "span_seconds": 30.807843955
+    },
+    {
+      "processes": 1,
+      "allowed_cpus": 12,
+      "ticks_per_second": 100,
+      "ticks": 3395,
+      "root_ticks": 3395,
+      "span_seconds": 30.798943494
+    }
+  ]
+}
