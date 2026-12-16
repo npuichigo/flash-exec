@@ -17,7 +17,7 @@ def expect(error, fragment, fn):
         raise AssertionError(f"expected {error.__name__}")
 
 
-def continuous(model, streams, mix_prompts=False):
+def continuous(model, streams, mix_prompts=False, reserve=None):
     # Park the first codec launch on the trace hook to group the next
     # arrivals deterministically. Actual audio callbacks run off the tick.
     audible, resume = Event(), Event()
@@ -35,7 +35,12 @@ def continuous(model, streams, mix_prompts=False):
     text = "The capital of France is Paris."
     long_text = "On Saturday morning we took the train to the coast. The sky was clear."
     with model.batcher(
-        3, trace=observe, max_pending=2, replay_streams=streams, mix_prompts=mix_prompts
+        3,
+        trace=observe,
+        max_pending=2,
+        replay_streams=streams,
+        mix_prompts=mix_prompts,
+        playback_reserve_ms=reserve,
     ) as service:
         assert len({g.stream for g in service._service.backend.graphs}) == streams
         a = service.submit(long_text, first.append)
@@ -182,15 +187,35 @@ def main():
             x, y = np.concatenate(chunks), np.concatenate(other)
             assert len(x) == len(y)
             assert np.corrcoef(x, y)[0, 1] > 0.98
+        # A reserve larger than the first 80 ms should trigger an
+        # extra short refill. Compare the history after that transition
+        # with a fixed-width run and reuse the same slot for new audio.
+        with model.batcher(1, chunk=16, playback_reserve_ms=100) as live:
+            for prompt in [sentence, text]:
+                reference, audio = [], []
+                b.run(prompt, reference.append)
+                info = live.submit(prompt, audio.append).result(30)
+                assert [len(p) for p in audio[:2]] == [1920, 1920]
+                assert sum(map(len, audio)) == info["frames"] * 1920
+                x, y = np.concatenate(reference), np.concatenate(audio)
+                assert len(x) == len(y) and np.corrcoef(x, y)[0, 1] > 0.98
         assert "torch" not in sys.modules
     continuous(model, streams=1)
     continuous(model, streams=2)
+    for value in (True, 4.25, "20", -1, 2**31):
+        expect(
+            ValueError if type(value) is int else TypeError,
+            "playback_reserve_ms",
+            lambda v=value: model.batcher(3, playback_reserve_ms=v),
+        )
+    continuous(model, streams=2, reserve=20)
     expect(TypeError, "mix_prompts", lambda: model.batcher(3, mix_prompts=1))
     if not native:
         expect(ValueError, "native CUDA", lambda: model.batcher(3, mix_prompts=True))
     if native:
         continuous(model, streams=1, mix_prompts=True)
         continuous(model, streams=2, mix_prompts=True)
+        continuous(model, streams=1, mix_prompts=True, reserve=20)
         assert "torch" not in sys.modules
     print("Qwen3-TTS streaming, batching, cancellation, limits and reuse passed")
 

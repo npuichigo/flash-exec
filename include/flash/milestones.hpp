@@ -42,6 +42,7 @@ class Milestones {
         std::atomic_ref<int>(*driver_.progress).store(n, std::memory_order_release);
     }
     void finish() noexcept { driver_.ended.store(true, std::memory_order_release); }
+    bool finished() const noexcept { return driver_.ended.load(std::memory_order_acquire); }
     auto after(int n, int id = 0) { return queue_.step(id, {n, false}); }
     // A variable-length stream can end with a short final chunk. A value
     // below n is the final count. The producer sender still owns errors.

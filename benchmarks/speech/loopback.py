@@ -115,6 +115,8 @@ class Speech(Handler):
             "schedule": mode,
             "replay_streams": self.server.replay_streams,
             "mix_prompts": self.server.mix_prompts,
+            "chunk": self.server.chunk,
+            "playback_reserve_ms": self.server.playback_reserve_ms,
             **timing,
         }
 
@@ -217,6 +219,14 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="model", required=True)
     t = sub.add_parser("tts")
+    t.add_argument(
+        "--chunk", type=int, default=4, help="TTS frames per refill after first audio"
+    )
+    t.add_argument(
+        "--playback-reserve-ms",
+        type=int,
+        help="prioritize listeners with this much audio left (batch service only)",
+    )
     o = sub.add_parser("omni")
     o.add_argument(
         "--waveform-max-batch",
@@ -273,6 +283,13 @@ def parse_args(argv=None):
         help="share native Talker steps between new prompts and live frames",
     )
     args = parser.parse_args(argv)
+    if args.model == "tts":
+        if not 1 <= args.chunk <= 64:
+            parser.error("--chunk must be between 1 and 64")
+        if args.playback_reserve_ms is not None and (
+            not args.max_batch or not 0 <= args.playback_reserve_ms <= 2**31 - 1
+        ):
+            parser.error("--playback-reserve-ms requires a nonnegative int32 and --max-batch")
     if (
         args.model == "tts"
         and args.mix_prompts
@@ -318,7 +335,11 @@ def main():
 
             server.model = Model(args.snapshot, backend=args.backend)
             server.mix_prompts = args.mix_prompts
-            options = {"capacity": 96, "limit": 256, "first": 1, "chunk": 4}
+            server.chunk = args.chunk
+            server.playback_reserve_ms = args.playback_reserve_ms
+            options = {"capacity": 96, "limit": 256, "first": 1, "chunk": args.chunk}
+            if args.playback_reserve_ms is not None:
+                options["playback_reserve_ms"] = args.playback_reserve_ms
             if args.mix_prompts:
                 options["mix_prompts"] = True
         else:

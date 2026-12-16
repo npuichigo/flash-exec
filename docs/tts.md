@@ -149,8 +149,8 @@ prompts together on a separate stream. Once inputs are ready, the
 [sender graph](../src/models/qwen3_tts/pipeline.hpp) per request.
 The [Talker and codec](../src/models/qwen3_tts/batch.cpp) choose
 ready rows independently from [one slot table](../src/speech/plan.hpp).
-The oldest row selects a compatible graph
-and all matching rows join it. Two requests can share a Talker step at
+By default the oldest offer selects the shape for each stage. All
+matching rows join up to the graph capacity. Two requests can share a Talker step at
 different frame numbers. Their audio windows can run at different times.
 The scheduler reuses a slot as soon as the last branch retires, even
 if other requests are still speaking.
@@ -219,6 +219,55 @@ out of budget, the codec never starts for that request.
   A callback cannot wait for a pending request or close the service.
   Normal context exit drains accepted work. Exceptional exit requests
   cancellation. A CUDA execution failure fails the service.
+
+### Schedule around playback
+
+A listener has 80 ms of audio after one frame. If the next delivery
+requires 16 frames and they take 6 ms each to generate, waiting for
+the full chunk would leave a gap. To let playback request a smaller
+refill, change the batcher in the example above.
+
+```python
+with model.batcher(max_batch=64, first=1, chunk=16, playback_reserve_ms=20) as service:
+    request = service.submit("The meeting starts at nine.", receive)
+    print(request.result()["chunks"])
+```
+
+With `playback_reserve_ms=None` (the default), chunk sizes are fixed
+except at end of speech. A nonnegative integer enables two changes.
+
+1. **When the codec can run.** The [playback coroutine](../src/models/qwen3_tts/pipeline.hpp)
+   checks progress as frames arrive. If less than a full chunk is
+   ready and the buffer has at most 20 ms left, it can refill with
+   another `first` frames. This requires `first < chunk`. It reuses the
+   captured small graph so codec history advances by exactly that
+   many frames. End of speech still flushes the remaining tail.
+2. **Who goes first.** The [policy](../src/models/qwen3_tts/playback.hpp)
+   favors a ready codec refill inside the reserve, earliest deadline
+   first. Next come first audio, generation for new listeners, generation
+   for listeners inside the reserve and buffered work in arrival order.
+   Only a ready refill can put audio in the buffer now. The best row
+   picks a shape and [compatible rows](../src/speech/plan.hpp) can fill
+   the batch. Each free stage can launch. The same priorities order
+   waiting CPU deliveries while preserving order within a request.
+
+The [delivery sender](../src/speech/delivery.hpp) runs the callback on
+a CPU worker. On success it returns the acceptance time to the thread
+that owns the slot. That thread advances the estimated end of playback
+by 80 ms per delivered frame, starting at the later of the previous
+end and the callback's return time. A new request starts with a fresh
+clock even if it reuses a slot.
+
+Choose a reserve that leaves time for another scheduling turn, codec
+work and delivery. The policy checks deadlines on progress. It cannot
+interrupt a running graph or guarantee a deadline. The estimate assumes
+immediate playback and cannot observe client buffering or network delay.
+Use [client timings](../benchmarks/speech/README.md#understand-the-clocks)
+to check for gaps. Larger reserves can increase callback frequency.
+
+This policy takes inspiration from [Nari's Qwen3-TTS scheduler](https://narilabs.com/blog/qwen3-tts-speed-cost-frontier/).
+Here the Talker and Code Predictor share a scheduling step. The codec
+runs independently. Both graph providers support this option.
 
 ### Mix prompts with live frames
 

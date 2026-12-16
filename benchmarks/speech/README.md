@@ -101,6 +101,17 @@ requests that are already speaking. Keep the client workload and
 slot count fixed. Check [both playback delay and throughput](../../docs/tts.md#mix-prompts-with-live-frames).
 The server records the policy in its completion log.
 
+For a [playback deadline](../../docs/tts.md#schedule-around-playback)
+comparison, start the TTS server with `--chunk 16`. Repeat with
+`--chunk 16 --playback-reserve-ms 20` and the same `--max-batch`,
+workload and seeds. The adapter always starts with one 80 ms frame.
+Its default refill is four frames. With the reserve enabled the
+server can send extra one-frame refills when the buffer runs low.
+Compare `first_ms`, the fraction of completed replies with
+`continuous_ms > first_ms`, failed requests and audio seconds per
+second. The server's `chunks` counts deliveries. One delivery may
+take several HTTP reads at the client.
+
 **Change placement and dependencies independently.** The server's
 `--replay-streams` selects where captured GPU work runs. With one
 stream, ready batches from different stages interleave in launch

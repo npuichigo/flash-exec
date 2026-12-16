@@ -68,6 +68,29 @@ void check(int length, Options options, bool overlap, int delay) {
     assert(!talker.drains && !codec.drains);
 }
 
+void early_refill() {
+    using namespace std::chrono_literals;
+    Talker talker{23};
+    Codec codec{talker, 1, {}};
+    Playback playback(20);
+    std::vector<int> widths;
+    auto accept = [&](std::span<float> pcm) {
+        // Force an expired first buffer and ample time on every refill.
+        auto at = Playback::Clock::now() + (widths.empty() ? -1h : 1h);
+        int frames = int(pcm.size()) / samples_per_frame;
+        playback.delivered(at, frames);
+        widths.push_back(frames);
+        return flash::ex::just();
+    };
+    Pipeline pipeline({32, 1, 8}, talker, codec, accept, &playback);
+    static_assert(flash::ex::sender<flash::ex::task<void>>);
+    static_assert(flash::ex::sender<decltype(pipeline.stream())>);
+    static_assert(flash::ex::sender<decltype(pipeline.select(true))>);
+    pipeline.run(true);
+    assert((widths == std::vector<int>{1, 1, 8, 8, 5}));
+    assert(codec.end == talker.length);
+}
+
 void stalled_listener() {
     Talker talker{10};
     Codec codec{talker, 1, {}};
@@ -126,6 +149,7 @@ void error(std::string_view expected) {
 } // namespace
 
 int main() {
+    early_refill();
     stalled_listener();
     for (bool overlap : {false, true})
         for (int delay : {1, 7})

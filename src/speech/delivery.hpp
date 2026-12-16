@@ -126,17 +126,22 @@ class Delivery {
     }
 
     void dispatch() noexcept {
+        dispatch([](int, std::uint64_t order) noexcept { return order; });
+    }
+
+    void dispatch(const auto& rank) noexcept {
         auto oldest = [this](int slot) -> Call& {
             auto& [a, b] = calls_[slot];
             if (!b.ready.pending() || (a.ready.pending() && a.order < b.order)) return a;
             return b;
         };
+        auto priority = [&](int slot) { return rank(slot, oldest(slot).order); };
         while (idle_ && (waiting_ & ~busy_)) {
             Mask candidates = waiting_ & ~busy_;
             int slot = std::countr_zero(candidates);
             while ((candidates &= candidates - 1)) {
                 int next = std::countr_zero(candidates);
-                if (oldest(next).order < oldest(slot).order) slot = next;
+                if (priority(next) < priority(slot)) slot = next;
             }
             int worker = std::countr_zero(idle_);
             idle_ &= ~bit(worker);
