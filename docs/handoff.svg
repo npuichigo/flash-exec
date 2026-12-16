@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1056" height="568" viewBox="0 0 1056 568" role="img" aria-labelledby="title desc">
 <title id="title">A continuation returns to the owner</title>
-<desc id="desc">A CUDA event completes the last codec row. The playback coroutine sends audio on a CPU worker. The callback posts to the owner thread through its scheduler. Both branches finish before the slot can be reused.</desc>
+<desc id="desc">A CUDA host function signals completion of the last codec batch. The playback coroutine sends audio on a CPU worker. After the listener callback, the continuation returns to the owner thread through its scheduler. Both branches finish before the slot can be reused.</desc>
 <style>svg{--base:#f6f9fb;--ink:#14283b;--sub:#405a70;--edge:#c5d3dd;--tile:#ffffff;--inset:#eaf1f5;--green:#006e59;--blue:#135d9e;--gold:#9a4a00;--teal:#daf4ea;--bright:#102f48;--band:#eaf1f6}@media(prefers-color-scheme:dark){svg{--base:#0a1824;--ink:#f0f6ff;--sub:#aac0d2;--edge:#314657;--tile:#112635;--inset:#091621;--green:#63e7bc;--blue:#87c8ff;--gold:#ffc583;--teal:#1a483e;--bright:#f5f8fc;--band:#102131}}text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.code{font-family:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}.cap{letter-spacing:1.25px}</style>
 <rect x="0" y="0" width="1056" height="568" rx="14" fill="var(--base)" stroke="none"/>
 <text x="26" y="36" font-size="15" fill="var(--green)" font-weight="680" class="cap" text-anchor="start">SLOT D   /   FINAL DELIVERY</text>
@@ -20,7 +20,7 @@
 <text x="552" y="150" font-size="20" fill="var(--ink)" font-weight="650" class="" text-anchor="start">Render PCM</text>
 <text x="552" y="178" font-size="17" fill="var(--sub)" font-weight="500" class="" text-anchor="start">GPU replay</text>
 <path d="M507 216H70 M78 210 L70 216 L78 222" fill="none" stroke="var(--gold)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="307" y="204" font-size="17" fill="var(--gold)" font-weight="630" class="" text-anchor="start">CUDA event</text>
+<text x="275" y="204" font-size="17" fill="var(--gold)" font-weight="630" class="" text-anchor="start">CUDA host function</text>
 <circle cx="52" cy="216" r="5" fill="var(--green)"/>
 <text x="76" y="249" font-size="18" fill="var(--green)" font-weight="630" class="" text-anchor="start">play() resumes</text>
 <circle cx="52" cy="288" r="5" fill="var(--green)"/>
@@ -29,7 +29,7 @@
 <text x="540" y="275" font-size="18" fill="var(--blue)" font-weight="580" class="code" text-anchor="start">schedule(cpu)</text>
 <rect x="864" y="267" width="16" height="115" rx="5" fill="var(--blue)" stroke="none"/>
 <text x="896" y="299" font-size="19" fill="var(--ink)" font-weight="640" class="" text-anchor="start">Send PCM</text>
-<text x="896" y="327" font-size="17" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Callback</text>
+<text x="896" y="327" font-size="17" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Listener callback</text>
 <text x="76" y="326" font-size="17" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Other slots can advance</text>
 <text x="76" y="350" font-size="17" fill="var(--sub)" font-weight="500" class="" text-anchor="start">while D waits.</text>
 <path d="M854 374H70 M78 368 L70 374 L78 380" fill="none" stroke="var(--blue)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>

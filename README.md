@@ -148,7 +148,7 @@ auto deliver =
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/handoff-small.svg">
-  <img src="docs/handoff.svg" alt="D suspends while the codec runs. A CUDA event wakes the owner, which sends audio on a CPU worker. The owner drains its inbox and resumes play. D releases the slot once both tasks finish.">
+  <img src="docs/handoff.svg" alt="D suspends while the codec runs. A CUDA host function wakes the owner, which schedules audio delivery on a CPU worker. The owner drains its inbox and resumes play. D releases the slot once both tasks finish.">
 </picture>
 
 Starting `schedule(owner)` posts the operation into the owner’s inbox.

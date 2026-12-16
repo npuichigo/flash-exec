@@ -4,9 +4,11 @@ A listener has 12 ms of audio left. A second is waiting to hear
 the first word. A third has a full chunk ready and plenty of audio
 buffered. Which requests should share the next GPU launch?
 
-These are illustrative inputs to a [host test](../tests/speech.cpp).
-Both choices use the same CUDA graphs. Each request owns a slot,
-two coroutines and one connected operation.
+The [batching test](../tests/speech.cpp#L238-L269) checks the choices
+for A, B and C with simulated GPU drivers. D shows the return path exercised by
+the [delivery test](../tests/speech.cpp#L356-L417). The playback times
+are illustrative. Each request owns a slot, two coroutines and one connected
+operation.
 
 <picture>
   <source media="(max-width: 640px)" srcset="tick-small.svg">
@@ -67,11 +69,21 @@ while other requests are active. Follow that last chunk.
 
 <picture>
   <source media="(max-width: 640px)" srcset="handoff-small.svg">
-  <img src="handoff.svg" alt="D awaits a CUDA event, resumes playback, sends audio on a CPU worker and returns to the owner through continues_on. The owner frees the slot after both branches finish.">
+  <img src="handoff.svg" alt="A CUDA host function wakes the owner. D resumes playback, sends audio on a CPU worker and returns to the owner through continues_on. The owner frees the slot after both branches finish.">
 </picture>
 
-The [delivery code](../src/speech/delivery.hpp) leases a worker for the
-callback. Its central expression is short.
+Two different callbacks run during this delivery.
+
+**The CUDA host function wakes the owner.** The [speech driver](../src/cuda/completion.hpp#L34-L68)
+uses [`cuLaunchHostFunc`](https://docs.nvidia.com/cuda/archive/12.8.1/cuda-driver-api/group__CUDA__EXEC.html)
+to enqueue a notification after the GPU work. It marks the replay
+complete and signals a condition variable. The [owner](../src/speech/device.hpp#L12-L36)
+can sleep between ticks. On waking, it retires the completed batch
+and resumes the slots that were waiting for it.
+
+**The listener's callback sends the audio.** When `play()` reaches
+`co_await sink(pcm)`, the [delivery code](../src/speech/delivery.hpp)
+leases a CPU worker. The sender brings the result back to the owner.
 
 ```cpp
 auto deliver = ex::schedule(cpu)
@@ -79,10 +91,27 @@ auto deliver = ex::schedule(cpu)
              | ex::continues_on(owner);
 ```
 
-Here `owner` is a **stdexec scheduler**. Its schedule sender posts the
-connected operation into an inbox and wakes the thread. Draining that
-inbox resumes the continuation for D. The worker lease is returned
-on success, error or stop. On success the [TTS request](../src/models/qwen3_tts/batch.cpp)
+Here `owner` is a **stdexec scheduler**. Its `schedule()` returns a
+sender. The [connected operation](../src/speech/delivery.hpp#L61-L82)
+is itself the inbox entry. These two methods run on different threads.
+
+```cpp
+// Worker returning the callback result
+void start() noexcept {
+    owner->post(this);
+}
+
+// Owner draining the inbox
+void resume() noexcept override {
+    ex::set_value(std::move(receiver));
+}
+```
+
+The [inbox](../src/speech/delivery.hpp#L28-L49) takes the list under
+a lock, then drops the lock before resuming any receiver. It saves the
+slot and next pointer first because completion can end the operation's
+lifetime. The worker lease is returned on success, error or stop.
+On success the [TTS request](../src/models/qwen3_tts/batch.cpp)
 uses the callback's return time to update its playback clock.
 
 The **batch planner** has a different job. It ranks ready rows and
@@ -95,3 +124,10 @@ another listener takes its slot.
 [Qwen2.5-Omni](omni.md#continuous-batching) uses the same progress
 loop with three stages. The [text engine](design.md) owns a separate
 loop for token budgets, KV storage and in-flight decode frames.
+
+After the [CPU build](guide.md#try-the-scheduler-on-cpu), run the
+batching, delivery and end-of-speech checks without a GPU.
+
+```sh
+ctest --test-dir build/cpu -R '^(speech|tts)$' --output-on-failure
+```
