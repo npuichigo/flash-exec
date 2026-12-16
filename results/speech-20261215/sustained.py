@@ -21,6 +21,7 @@ from load_report import statistics
 
 DATA = HERE / "sustained"
 PLAN = {"clients": (32, 64), "attempts": 768}
+PROJECTIONS = {"cuda": "CUDA · cuBLAS", "hopper": "Hopper · fused projections"}
 PROFILES = {
     "flash": "Flash Exec · separate prompts",
     "mixed": "Flash Exec · mixed prompts",
@@ -42,11 +43,11 @@ def settings(name):
         # These runs predate the loopback log's mix_prompts field.
         # The server launch command selected the policy in each pass.
         return {"schedule": "overlap", "replay_streams": 2}
-    if name in ("flash", "mixed"):
+    if name in ("flash", "mixed") or name in PROJECTIONS:
         return {
             "schedule": "overlap",
             "replay_streams": 2,
-            "mix_prompts": name == "mixed",
+            "mix_prompts": name != "flash",
         }
     return None
 
@@ -97,8 +98,8 @@ def export(source, root, name, run):
     load(root, name, run)
 
 
-def study(root=DATA):
-    return {name: [load(root, name, run) for run in passes(name)] for name in PROFILES}
+def study(root=DATA, profiles=PROFILES):
+    return {name: [load(root, name, run) for run in passes(name)] for name in profiles}
 
 
 def before_cap(runs, clients):
@@ -116,7 +117,7 @@ def before_cap(runs, clients):
     return count, median(rates), median(replies)
 
 
-def capped_table(data):
+def capped_table(data, profiles=PROFILES):
     yield "## Same duration cutoff on all servers"
     yield ""
     yield "Count only HTTP successes shorter than 20.48 seconds. Elapsed time"
@@ -129,14 +130,14 @@ def capped_table(data):
         for name, runs in data.items():
             count, audio, rate = before_cap(runs, c)
             yield (
-                f"| {c} | {PROFILES[name]} | {count:,}/{PLAN['attempts'] * len(runs):,} | "
+                f"| {c} | {profiles[name]} | {count:,}/{PLAN['attempts'] * len(runs):,} | "
                 f"{rate:.2f} | {audio:.2f} |"
             )
     yield ""
 
 
-def report(data):
-    lines = [
+def report(data, profiles=PROFILES):
+    intro = [
         "# Longer Qwen3-TTS runs",
         "",
         "[Study and reproduction](../sustained.md) · [Rebuild](../sustained.py)",
@@ -145,6 +146,20 @@ def report(data):
         "use three passes per profile. The separate fixed-seed comparison uses",
         "two passes per policy. Counts include all passes. Rates and latencies",
         "are medians of pass statistics. Latencies are in milliseconds.",
+    ]
+    if profiles == PROJECTIONS:
+        intro = [
+            "# Qwen3-TTS projections on one H100",
+            "",
+            "[Study and reproduction](../projections.md) · [Rebuild](../sustained.py)",
+            "",
+            "Each profile includes three fresh server runs with 768 attempts at",
+            "each load. Both profiles mix prompt and frame rows. Counts include",
+            "all passes. Rates and latencies are medians of pass statistics.",
+            "Latencies are in milliseconds.",
+        ]
+    lines = [
+        *intro,
         "",
         "First is median time to the first PCM bytes. Start is median gap-free",
         "start. Audible adds leading silence to gap-free start per request. Full",
@@ -162,16 +177,23 @@ def report(data):
         for name, runs in data.items():
             s = dict(aggregate(runs))[count]
             lines.append(
-                f"| {PROFILES[name]} | {s['completed']:,}/{s['attempts']:,} | "
+                f"| {profiles[name]} | {s['completed']:,}/{s['attempts']:,} | "
                 f"{s['requests_s']:.2f} | {s['audio_s_per_s']:.2f} | "
                 f"{s['median_first_ms']:.2f} | {s['median_continuous_ms']:.2f} | "
                 f"{s['p95_continuous_ms']:.2f} | {s['audible']:.2f} | "
                 f"{s['median_wall_ms']:.1f} | {s['stalls']:,} |"
             )
         lines.append("")
+        if profiles == PROJECTIONS:
+            for name, runs in data.items():
+                portion = [
+                    (path, {count: groups[count]}, stats) for path, groups, stats in runs
+                ]
+                lines.extend([f"**{profiles[name]}** · {quality(portion)}", ""])
+    if profiles != PROJECTIONS:
+        lines.extend(capped_table(data, profiles))
     lines.extend(
         [
-            *capped_table(data),
             "## Per-pass records",
             "",
             "Follow a request or batch link to download a gzip-compressed CSV.",
@@ -190,7 +212,7 @@ def report(data):
             for r in rows
             if "error" in r
         )
-        lines.extend([f"### {PROFILES[name]}", "", quality(runs), ""])
+        lines.extend([f"### {profiles[name]}", "", quality(runs), ""])
         if errors:
             lines += [
                 "Errors included "
@@ -231,19 +253,26 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--extract", type=Path, help="client directory with checked.jsonl")
-    parser.add_argument("--directory", type=Path, default=DATA)
-    parser.add_argument("--profile", choices=PROFILES)
+    parser.add_argument(
+        "--projections", action="store_true", help="compare the two CUDA builds"
+    )
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument("--profile", choices=[*PROFILES, *PROJECTIONS])
     parser.add_argument("--pass-number", type=int, choices=(1, 2, 3))
     args = parser.parse_args()
+    profiles = PROJECTIONS if args.projections else PROFILES
+    directory = args.directory or (HERE / "projections" if args.projections else DATA)
     if args.extract:
         if not args.profile or not args.pass_number:
             parser.error("supply --profile and --pass-number with --extract")
-        export(args.extract, args.directory, args.profile, args.pass_number)
+        if args.profile not in profiles:
+            parser.error("profile and study do not match")
+        export(args.extract, directory, args.profile, args.pass_number)
         return
     if args.profile or args.pass_number:
         parser.error("--profile and --pass-number need --extract")
-    result = report(study(args.directory))
-    path = args.directory / "README.md"
+    result = report(study(directory, profiles), profiles)
+    path = directory / "README.md"
     if args.check:
         if path.read_text() != result:
             raise SystemExit(f"out of date {path}")

@@ -12,6 +12,7 @@ to 23.2 ms**.
 </picture>
 
 [Tables and compressed CSVs](sustained/README.md) ·
+[Later Hopper kernel comparison](projections.md) ·
 [How mixing works](../../docs/tts.md#mix-prompts-with-live-frames) ·
 [Shorter runs at 8–64 clients](batches.md) · [Reproduce](#reproduce)
 

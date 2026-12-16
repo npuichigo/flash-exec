@@ -24,6 +24,7 @@ implementations do not call that provider.
 | [When should we plan the next batch?](planning-20261215/README.md) | Three Qwen3 sizes with continuous and timed requests | 427,356 first-token times, frame depth, planning time, worker waits and peer engines |
 | [When can 64 listeners start playback?](speech-20261215/batches.md) | Qwen3-TTS with 8–64 clients on three servers | 8,640 attempts, audio throughput, playback delays, errors and transcripts |
 | [Can new TTS prompts share a batch with ongoing speech?](speech-20261215/sustained.md) | Qwen3-TTS with 32 and 64 clients | 33,792 attempts, prompt mixing, three vLLM-Omni profiles and SGLang-Omni |
+| [How much do fused BF16 projections help?](speech-20261215/projections.md) | Qwen3-TTS on the same 64-slot scheduler | 9,216 HTTP attempts, kernel comparison, time to uninterrupted playback and failure counts |
 | [How soon does a complete Omni reply arrive?](speech-20261215/servers.md) | Flash Exec and vLLM-Omni with 4, 8 and 16 clients | 2,376 replies, waveform batching, scheduling, decoder and diffusion graph comparisons |
 | [Which schedule works best with direct KV access?](speech-20261215/decode.md) | Qwen2.5-Omni with 4, 8 and 16 clients | 1,944 replies, first audio, uninterrupted playback and throughput |
 | [Does overlap need a second CUDA stream?](speech-20261215/streams.md) | Qwen2.5-Omni with 4, 8 and 16 clients | 1,944 replies, three dependency schedules and three stream counts |
