@@ -4,6 +4,7 @@
 #include "options.hpp"
 #include "flash/trace.hpp"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <concepts>
 #include <fstream>
@@ -19,6 +20,7 @@ using Word = uint16_t;
 constexpr int head = 128;
 struct Shape {
     int hidden, ff, heads, kv_heads, layers, vocab;
+    bool tied = true;
     int q() const { return head * heads; }
     int kv() const { return head * kv_heads; }
     int packed() const { return q() + 2 * kv(); }
@@ -26,6 +28,8 @@ struct Shape {
         return size_t(hidden) * vocab +
                size_t(layers) * (size_t(hidden) * (2 + packed() + q() + 3 * ff) + 2 * head);
     }
+    // FXQ1 reuses the input embedding. FXQ2 appends lm_head after the final norm.
+    size_t head_offset() const { return tied ? 0 : norm_offset() + hidden; }
 };
 
 // Fixed little-endian BF16 image. Tensor order is shared with tools/export.py.
@@ -39,16 +43,17 @@ class Weights {
     Shape shape{};
     std::span<const Word> words() const noexcept { return {data_.get(), count_}; }
     explicit Weights(const std::string& path) {
-        static_assert(sizeof(Shape) == 24);
         std::ifstream in(path, std::ios::binary);
         uint32_t magic = 0;
+        std::array<int32_t, 6> dimensions{};
         in.read(reinterpret_cast<char*>(&magic), 4);
-        in.read(reinterpret_cast<char*>(&shape), sizeof(shape));
-        auto [h, f, a, k, l, v] = shape;
-        if (!in || magic != 0x31515846 || h < 1 || h > 16384 || f < 1 || f > 65536 || a < 1 ||
-            a > 128 || k < 1 || a % k || l < 1 || l > 128 || v < 1 || v > 1000000)
-            throw std::runtime_error("invalid FXQ1 checkpoint");
-        count_ = shape.norm_offset() + h;
+        in.read(reinterpret_cast<char*>(dimensions.data()), sizeof(dimensions));
+        auto [h, f, a, k, l, v] = dimensions;
+        if (!in || (magic != 0x31515846 && magic != 0x32515846) || h < 1 || h > 16384 || f < 1 ||
+            f > 65536 || a < 1 || a > 128 || k < 1 || a % k || l < 1 || l > 128 || v < 1 || v > 1000000)
+            throw std::runtime_error("invalid Qwen3 checkpoint");
+        shape = {h, f, a, k, l, v, magic == 0x31515846};
+        count_ = shape.norm_offset() + h + (shape.tied ? 0 : size_t(h) * v);
         in.seekg(0, std::ios::end);
         if (in.tellg() != std::streamoff(28 + count_ * 2))
             throw std::runtime_error("wrong checkpoint length");
@@ -127,7 +132,7 @@ void forward(Ops& op, Shape s, Dim n, Dim samples, Region&& region) {
     if (samples)
         region(1, "sample", [&] {
             op.final_norm(op.weights() + s.norm_offset(), samples);
-            op.linear(op.x, op.weights(), op.logits, samples, s.hidden, s.vocab);
+            op.linear(op.x, op.weights() + s.head_offset(), op.logits, samples, s.hidden, s.vocab);
             op.sample_tokens(samples);
         });
 }
@@ -158,7 +163,8 @@ inline auto sample() {
     using ops::DeviceOp;
     return DeviceOp{[](auto& c) { c.op.final_norm(c.op.weights() + c.s.norm_offset(), c.samples); }} |
            DeviceOp{[](auto& c) {
-               c.op.linear(c.op.x, c.op.weights(), c.op.logits, c.samples, c.s.hidden, c.s.vocab);
+               c.op.linear(c.op.x, c.op.weights() + c.s.head_offset(), c.op.logits, c.samples,
+                           c.s.hidden, c.s.vocab);
            }} |
            DeviceOp{[](auto& c) { c.op.sample_tokens(c.samples); }};
 }

@@ -59,7 +59,10 @@ build/gpu/async-decode --await build/qwen.fxq
 ```
 
 The runtime reads the packed weights directly. The same exporter handles
-the tested 1.7B and 4B Qwen3 checkpoints. For a CUDA build with contiguous
+Qwen3-1.7B, 4B and 8B. The smaller models reuse the input embedding for
+the output projection (`FXQ1`). The 8B model has a separate `lm_head`,
+which the exporter stores after the final norm (`FXQ2`). Existing `FXQ1`
+images still load. For a CUDA build with contiguous
 KV and no optional kernel providers, see the [CUDA instructions](../cmake/README.md#cuda-and-real-model-checks).
 The default CPU build also provides a Qwen3 reference backend.
 
