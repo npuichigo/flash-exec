@@ -106,7 +106,9 @@ p95 is the median of the two per-pass p95 values.
   to the first AR pass. Of the 644 MTP misses, 499 were parsed wrong
   answers and 145 had no valid final answer. [Matching target shapes
   and attention](../targets-20261216/README.md) isolates two sources
-  of differences in the generated IDs.
+  of differences in the generated IDs. A [paired check against vLLM and
+  SGLang](../targets-20261216/peers.md) breaks down the score gap and
+  evaluates the first differing tokens on a shared prefix.
 - **Verification.** All 360 passes were regraded from saved
   IDs, covering 474,840 replies. The [BF16 cuBLAS diagnostic](../async-20261214/diagnostics/README.md)
   remains open.
