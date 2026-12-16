@@ -233,6 +233,41 @@ void deadlines() {
     assert(!early.due(start + 259ms) && early.due(start + 260ms));
 }
 
+// Reproduce the two choices in docs/tick.md. The GPU drivers see
+// only shapes and slot IDs. C's 16-frame window was ready first.
+void illustrated_tick(bool deadlines) {
+    using namespace std::chrono_literals;
+    using tts::Playback;
+    Playback clocks[]{Playback(20), Playback(20), Playback(20)};
+    Playback::Time start{};
+    clocks[0].delivered(start, 1);
+    clocks[2].delivered(start, 16);
+    auto now = start + 68ms;
+    Sim talker, codec;
+    Slots plan(3, {&talker, &codec});
+    plan.offer(0, 0, 1, 11);
+    plan.offer(0, 1, 1, 2);
+    plan.offer(1, 2, 16, 16, 32);
+    plan.offer(1, 1, 1, 0, 1);
+    if (deadlines) {
+        assert(clocks[0].due(now));
+        plan.offer(1, 0, 1, 1, 2);
+        plan.dispatch([&](size_t lane, int slot, std::uint64_t order) {
+            return clocks[slot].rank(now, lane == 1, order);
+        });
+    } else {
+        plan.dispatch();
+    }
+    const auto& gen = talker.launches.at(0);
+    assert(gen.size() == 2 && gen[0].slot == 0 && gen[1].slot == 1);
+    const auto& pcm = codec.launches.at(0);
+    if (deadlines) {
+        assert(pcm.size() == 2 && pcm[0].slot == 0 && pcm[1].slot == 1);
+    } else {
+        assert(pcm.size() == 1 && pcm[0].slot == 2);
+    }
+}
+
 void ordering() {
     Sim device;
     Plan<Sim, 1> plan(64, {&device});
@@ -386,6 +421,8 @@ void listeners() {
 
 int main() {
     deadlines();
+    illustrated_tick(false);
+    illustrated_tick(true);
     ordering();
     limited_replay();
     independent();

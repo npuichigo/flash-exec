@@ -17,6 +17,9 @@ GPU completion events participate in the same C++ expression.
 Those distinctions matter. A finished reply can still have GPU work
 outstanding. A submitted kernel can still be running.
 
+For a [walk through one speech tick](tick.md), follow a coroutine from
+a CUDA event to a CPU callback and back to its owning thread.
+
 ## New requests can arrive at any time
 
 Use `engine.generate` as soon as an individual request arrives. Starting

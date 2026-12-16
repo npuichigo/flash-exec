@@ -109,6 +109,9 @@ The [host test](../tests/tts.cpp) also runs in a CPU-only build.
 
 ## Continuous batching
 
+Follow [one tick of the scheduler](tick.md) to see how two requests
+can share a GPU replay while another finishes on a CPU worker.
+
 Submit requests as they arrive. Here the second request arrives after
 the first stream has already delivered a chunk. One worker drives the
 two stages for all clients. Both the CUDA and PyTorch backends support

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="374" height="560" viewBox="0 0 374 560" role="img" aria-labelledby="title desc">
+<title id="title">A continuation returns to the owner</title>
+<desc id="desc">A CUDA event completes the last codec row. The playback coroutine sends audio on a CPU worker. The callback posts to the owner thread through its scheduler. Both branches finish before the slot can be reused.</desc>
+<style>svg{--base:#f6f9fb;--ink:#14283b;--sub:#405a70;--edge:#c5d3dd;--tile:#ffffff;--inset:#eaf1f5;--green:#006e59;--blue:#135d9e;--gold:#9a4a00;--teal:#daf4ea;--bright:#102f48;--band:#eaf1f6}@media(prefers-color-scheme:dark){svg{--base:#0a1824;--ink:#f0f6ff;--sub:#aac0d2;--edge:#314657;--tile:#112635;--inset:#091621;--green:#63e7bc;--blue:#87c8ff;--gold:#ffc583;--teal:#1a483e;--bright:#f5f8fc;--band:#102131}}text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.code{font-family:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}.cap{letter-spacing:1.25px}</style>
+<rect x="0" y="0" width="374" height="560" rx="14" fill="var(--base)" stroke="none"/>
+<text x="18" y="29" font-size="12" fill="var(--green)" font-weight="680" class="cap" text-anchor="start">SLOT D  /  FINAL DELIVERY</text>
+<text x="18" y="55" font-size="15" fill="var(--sub)" font-weight="500" class="" text-anchor="start">speak() has finished</text>
+<path d="M18 71 H355" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="18" y="101" font-size="12" fill="var(--green)" font-weight="680" class="cap" text-anchor="start">OWNER</text>
+<text x="244" y="101" font-size="12" fill="var(--gold)" font-weight="680" class="cap" text-anchor="start">CUDA</text>
+<path d="M26 118V513 M278 119V224 M278 275V396" fill="none" stroke="var(--edge)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<circle cx="26" cy="134" r="4" fill="var(--green)"/>
+<circle cx="26" cy="217" r="4" fill="var(--green)"/>
+<circle cx="26" cy="287" r="4" fill="var(--green)"/>
+<circle cx="26" cy="396" r="4" fill="var(--green)"/>
+<circle cx="26" cy="483" r="4" fill="var(--green)"/>
+<text x="42" y="138" font-size="14" fill="var(--ink)" font-weight="620" class="code" text-anchor="start">co_await codec.step()</text>
+<text x="42" y="160" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">play() suspends</text>
+<path d="M227 134 H266 m-6 -5 6 5 -6 5" fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="272" y="119" width="12" height="105" rx="4" fill="var(--gold)" stroke="none"/>
+<text x="295" y="148" font-size="14" fill="var(--ink)" font-weight="620" class="" text-anchor="start">Render</text>
+<text x="295" y="168" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">PCM</text>
+<path d="M263 217H40 M46 212 L40 217 L46 222" fill="none" stroke="var(--gold)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="136" y="205" font-size="14" fill="var(--gold)" font-weight="630" class="" text-anchor="start">CUDA event</text>
+<text x="42" y="246" font-size="14" fill="var(--green)" font-weight="630" class="" text-anchor="start">play() resumes</text>
+<text x="245" y="260" font-size="12" fill="var(--blue)" font-weight="680" class="cap" text-anchor="start">CPU</text>
+<text x="42" y="292" font-size="14" fill="var(--ink)" font-weight="600" class="code" text-anchor="start">co_await sink(pcm)</text>
+<path d="M207 287 H266 m-6 -5 6 5 -6 5" fill="none" stroke="var(--blue)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="272" y="274" width="12" height="128" rx="4" fill="var(--blue)" stroke="none"/>
+<text x="295" y="301" font-size="14" fill="var(--ink)" font-weight="620" class="" text-anchor="start">Send</text>
+<text x="295" y="320" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">PCM</text>
+<text x="42" y="320" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Other slots advance</text>
+<text x="42" y="339" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">while D waits.</text>
+<path d="M263 396H40 M46 391 L40 396 L46 401" fill="none" stroke="var(--blue)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="85" y="383" font-size="14" fill="var(--blue)" font-weight="580" class="code" text-anchor="start">continues_on(owner)</text>
+<text x="42" y="426" font-size="15" fill="var(--ink)" font-weight="600" class="" text-anchor="start">Drain the inbox and resume play()</text>
+<text x="42" y="449" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">No frames remain.</text>
+<rect x="42" y="465" width="226" height="36" rx="6" fill="var(--teal)" stroke="none"/>
+<text x="56" y="490" font-size="16" fill="var(--green)" font-weight="630" class="code" text-anchor="start">when_all completes</text>
+<path d="M26 504V528m-5 -7 5 7 5 -7" fill="none" stroke="var(--green)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="42" y="536" font-size="17" fill="var(--ink)" font-weight="680" class="" text-anchor="start">D releases the slot</text>
+</svg>
