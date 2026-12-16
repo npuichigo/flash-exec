@@ -291,6 +291,9 @@ audio at 16 clients. It also increased the number of windows rendered.
 
 ## Continuous batching
 
+The [speech tick loop](tick.md) also drives Qwen3-TTS. Omni uses
+three stages and keeps separate text and audio deliveries per slot.
+
 Submit one prompt at a time. The first request can already be speaking
 when the next one arrives. A client never has to assemble a batch.
 

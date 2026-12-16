@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="374" height="809" viewBox="0 0 374 809" role="img" aria-labelledby="title desc">
+<title id="title">One tick of the speech scheduler</title>
+<desc id="desc">Each slot owns two coroutines joined by when_all. The owner resumes ready work, chooses rows and launches batches. C is the oldest ready codec row. With 12 milliseconds of audio left, A can take a shorter refill and share a graph with B. GPU events and CPU completions wake the owner. A slot is reusable after both branches finish.</desc>
+<style>svg{--base:#f6f9fb;--ink:#14283b;--sub:#405a70;--edge:#c5d3dd;--tile:#ffffff;--inset:#eaf1f5;--green:#006e59;--blue:#135d9e;--gold:#9a4a00;--teal:#daf4ea;--bright:#102f48;--band:#eaf1f6}@media(prefers-color-scheme:dark){svg{--base:#0a1824;--ink:#f0f6ff;--sub:#aac0d2;--edge:#314657;--tile:#112635;--inset:#091621;--green:#63e7bc;--blue:#87c8ff;--gold:#ffc583;--teal:#1a483e;--bright:#f5f8fc;--band:#102131}}text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.code{font-family:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}.cap{letter-spacing:1.25px}</style>
+<rect x="0" y="0" width="374" height="809" rx="14" fill="var(--base)" stroke="none"/>
+<g id="owner">
+<text x="17" y="28" font-size="12" fill="var(--green)" font-weight="680" class="cap" text-anchor="start">SPEECH  /  ONE OWNER THREAD</text>
+<text x="17" y="65" font-size="26" fill="var(--ink)" font-weight="730" class="" text-anchor="start">The tick loop</text>
+<text x="17" y="96" font-size="17" fill="var(--bright)" font-weight="550" class="code" text-anchor="start">when_all( speak(), play() )</text>
+<rect x="19" y="118" width="338" height="62" rx="9" fill="var(--tile)" stroke="var(--edge)"/>
+<text x="31" y="144" font-size="14" fill="var(--ink)" font-weight="690" class="" text-anchor="start">Wake</text>
+<text x="114" y="144" font-size="14" fill="var(--ink)" font-weight="690" class="" text-anchor="start">Resume</text>
+<text x="214" y="144" font-size="14" fill="var(--ink)" font-weight="690" class="" text-anchor="start">Select</text>
+<text x="301" y="144" font-size="14" fill="var(--ink)" font-weight="690" class="" text-anchor="start">Run</text>
+<path d="M82 139 H99 m-6 -5 6 5 -6 5" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M185 139 H202 m-6 -5 6 5 -6 5" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M272 139 H289 m-6 -5 6 5 -6 5" fill="none" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="166" font-size="13" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Resume at co_await on ready slots</text>
+</g>
+<g id="slots">
+<text x="30" y="216" font-size="12" fill="var(--sub)" font-weight="680" class="cap" text-anchor="start">SLOT</text>
+<text x="88" y="216" font-size="14" fill="var(--green)" font-weight="650" class="code" text-anchor="start">speak()</text>
+<text x="211" y="216" font-size="14" fill="var(--gold)" font-weight="650" class="code" text-anchor="start">play()</text>
+<path d="M29 227 H353" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36" y="242" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="47.0" y="258" font-size="15" fill="var(--ink)" font-weight="700" class="code" text-anchor="middle">A</text>
+<text x="88" y="258" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">Frame 11</text>
+<text x="211" y="250" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">9 of 16 ready</text>
+<text x="211" y="269" font-size="14" fill="var(--gold)" font-weight="600" class="" text-anchor="start">12 ms left</text>
+<path d="M29 283 H353" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36" y="298" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="47.0" y="314" font-size="15" fill="var(--ink)" font-weight="700" class="code" text-anchor="middle">B</text>
+<text x="88" y="314" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">Frame 2</text>
+<text x="211" y="306" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">First frame</text>
+<text x="211" y="325" font-size="14" fill="var(--blue)" font-weight="600" class="" text-anchor="start">Waiting to start</text>
+<path d="M29 339 H353" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36" y="354" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="47.0" y="370" font-size="15" fill="var(--ink)" font-weight="700" class="code" text-anchor="middle">C</text>
+<text x="88" y="370" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">Done</text>
+<text x="211" y="362" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">16 ready</text>
+<text x="211" y="381" font-size="14" fill="var(--sub)" font-weight="600" class="" text-anchor="start">Oldest offer</text>
+<path d="M29 395 H353" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36" y="410" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="47.0" y="426" font-size="15" fill="var(--ink)" font-weight="700" class="code" text-anchor="middle">D</text>
+<text x="88" y="426" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">Done</text>
+<text x="211" y="418" font-size="15" fill="var(--ink)" font-weight="500" class="" text-anchor="start">Last callback</text>
+<text x="211" y="437" font-size="14" fill="var(--sub)" font-weight="600" class="" text-anchor="start">Buffered</text>
+</g>
+<path d="M29 450 H353" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<g id="normal">
+<text x="30" y="480" font-size="12" fill="var(--sub)" font-weight="680" class="cap" text-anchor="start">CODEC · FIFO</text>
+<rect x="31" y="495" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="42.0" y="511" font-size="15" fill="var(--ink)" font-weight="700" class="code" text-anchor="middle">C</text>
+<text x="89" y="511" font-size="16" fill="var(--ink)" font-weight="660" class="" text-anchor="start">16 frames</text>
+</g>
+<g id="deadline">
+<text x="30" y="552" font-size="12" fill="var(--gold)" font-weight="680" class="cap" text-anchor="start">CODEC · 20 MS RESERVE</text>
+<rect x="31" y="567" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="42.0" y="583" font-size="15" fill="var(--gold)" font-weight="700" class="code" text-anchor="middle">A</text>
+<rect x="59" y="567" width="22" height="22" rx="5" fill="var(--inset)" stroke="var(--edge)"/>
+<text x="70.0" y="583" font-size="15" fill="var(--gold)" font-weight="700" class="code" text-anchor="middle">B</text>
+<text x="98" y="583" font-size="16" fill="var(--ink)" font-weight="660" class="" text-anchor="start">1 frame each</text>
+</g>
+<g id="unchanged">
+<path d="M29 606 H353" fill="none" stroke="var(--edge)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="632" font-size="12" fill="var(--green)" font-weight="680" class="cap" text-anchor="start">BOTH POLICIES</text>
+<text x="30" y="659" font-size="15" fill="var(--ink)" font-weight="590" class="" text-anchor="start">Talker A + B      ·      CPU delivers D</text>
+</g>
+<g id="return">
+<path d="M350 680 H22 Q9 680 9 667 V158 Q9 149 19 149 M14 145 L19 149 L14 153" fill="none" stroke="var(--green)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="25" y="707" font-size="15" fill="var(--green)" font-weight="640" class="" text-anchor="start">CUDA events and</text>
+<text x="25" y="731" font-size="15" fill="var(--blue)" font-weight="590" class="code" text-anchor="start">continues_on(owner)</text>
+<text x="205" y="731" font-size="15" fill="var(--sub)" font-weight="500" class="" text-anchor="start">wake the loop.</text>
+<text x="25" y="766" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">Release a slot after both branches finish,</text>
+<text x="25" y="788" font-size="14" fill="var(--sub)" font-weight="500" class="" text-anchor="start">including the last delivery.</text>
+</g>
+</svg>
