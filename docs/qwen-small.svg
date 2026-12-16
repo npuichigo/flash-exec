@@ -1,69 +1,114 @@
 <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc"
-     viewBox="0 0 480 751" width="480" height="751">
-<title id="title">Qwen streaming throughput on one H100</title>
-<desc id="desc">Bars show output tokens per second on a shared scale starting at zero. The last column counts correct GSM8K answers per second.</desc>
-<rect width="480" height="751" rx="18" fill="#0a1926"/>
+     viewBox="0 0 480 932" width="480" height="932">
+<title id="title">Correct GSM8K answers per second on one H100</title>
+<desc id="desc">Each run keeps 64 clients active. Bars show the first timed pass after warmup. White markers show the two repeats. All bars start at zero. Only Qwen3.5 MTP uses a draft token.</desc>
+<rect width="480" height="932" rx="18" fill="#0a1926"/>
 <g font-family="Lato, Helvetica Neue, Arial, sans-serif" font-weight="600" style="font-variant-numeric:tabular-nums">
-<text x="18" y="37" font-size="26" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen streaming throughput</text>
-<text x="18" y="66" font-size="19" fill="#b9cdd9" text-anchor="start" font-weight="600">GSM8K  ·  64 clients  ·  1 H100  ·  BF16</text>
-<text x="18" y="101" font-size="17" fill="#b9cdd9" text-anchor="start" font-weight="600">Engine</text>
-<text x="382" y="101" font-size="17" fill="#b9cdd9" text-anchor="end" font-weight="600">Output tokens/s</text>
-<text x="462" y="101" font-size="17" fill="#b9cdd9" text-anchor="end" font-weight="600">Correct/s</text>
-<path d="M18 117H462" stroke="#334d60"/>
-<text x="18" y="146" font-size="21" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3-0.6B</text>
-<text x="18" y="179" font-size="19" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
-<rect x="144" y="163" width="147.81" height="17" rx="3" fill="#69ffd0"/>
-<text x="382" y="179" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">30,715</text>
-<text x="462" y="179" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">129.65</text>
-<text x="18" y="215" font-size="19" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
-<rect x="144" y="199" width="103.44" height="17" rx="3" fill="#92bbff"/>
-<text x="382" y="215" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">21,494</text>
-<text x="462" y="215" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">90.84</text>
-<text x="18" y="251" font-size="19" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
-<rect x="144" y="235" width="93.10" height="17" rx="3" fill="#ffbd80"/>
-<text x="382" y="251" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">19,346</text>
-<text x="462" y="251" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">81.50</text>
-<path d="M18 274H462" stroke="#334d60"/>
-<text x="18" y="303" font-size="21" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3-1.7B</text>
-<text x="18" y="336" font-size="19" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
-<rect x="144" y="320" width="100.69" height="17" rx="3" fill="#69ffd0"/>
-<text x="382" y="336" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">20,923</text>
-<text x="462" y="336" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">96.37</text>
-<text x="18" y="372" font-size="19" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
-<rect x="144" y="356" width="87.73" height="17" rx="3" fill="#92bbff"/>
-<text x="382" y="372" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">18,230</text>
-<text x="462" y="372" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">81.24</text>
-<text x="18" y="408" font-size="19" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
-<rect x="144" y="392" width="81.95" height="17" rx="3" fill="#ffbd80"/>
-<text x="382" y="408" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">17,029</text>
-<text x="462" y="408" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">78.75</text>
-<path d="M18 431H462" stroke="#334d60"/>
-<text x="18" y="460" font-size="21" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3-4B</text>
-<text x="18" y="493" font-size="19" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
-<rect x="144" y="477" width="55.41" height="17" rx="3" fill="#69ffd0"/>
-<text x="382" y="493" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">11,513</text>
-<text x="462" y="493" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">69.31</text>
-<text x="18" y="529" font-size="19" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
-<rect x="144" y="513" width="51.09" height="17" rx="3" fill="#92bbff"/>
-<text x="382" y="529" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">10,615</text>
-<text x="462" y="529" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">63.70</text>
-<text x="18" y="565" font-size="19" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
-<rect x="144" y="549" width="49.06" height="17" rx="3" fill="#ffbd80"/>
-<text x="382" y="565" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">10,194</text>
-<text x="462" y="565" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">61.14</text>
-<path d="M18 588H462" stroke="#334d60"/>
-<text x="18" y="617" font-size="21" fill="#f4fbff" text-anchor="start" font-weight="900">Qwen3.5-0.8B · MTP</text>
-<text x="18" y="650" font-size="19" fill="#69ffd0" text-anchor="start" font-weight="800">Flash Exec</text>
-<rect x="144" y="634" width="90.43" height="17" rx="3" fill="#69ffd0"/>
-<text x="382" y="650" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">18,791</text>
-<text x="462" y="650" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">47.99</text>
-<text x="18" y="686" font-size="19" fill="#92bbff" text-anchor="start" font-weight="800">vLLM</text>
-<rect x="144" y="670" width="62.51" height="17" rx="3" fill="#92bbff"/>
-<text x="382" y="686" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">12,988</text>
-<text x="462" y="686" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">32.96</text>
-<text x="18" y="722" font-size="19" fill="#ffbd80" text-anchor="start" font-weight="800">SGLang</text>
-<rect x="144" y="706" width="55.37" height="17" rx="3" fill="#ffbd80"/>
-<text x="382" y="722" font-size="19" fill="#f4fbff" text-anchor="end" font-weight="800">11,505</text>
-<text x="462" y="722" font-size="18" fill="#b9cdd9" text-anchor="end" font-weight="600">29.59</text>
+<text x="18" y="37" font-size="26" fill="#f4f9fd" text-anchor="start" font-weight="900">Correct answers per second</text>
+<text x="18" y="67" font-size="19" fill="#b6ced9" text-anchor="start" font-weight="600">GSM8K  ·  64 clients  ·  1 H100  ·  BF16</text>
+<text x="18" y="94" font-size="17" fill="#b6ced9" text-anchor="start" font-weight="600">Bars show the first pass after warmup.</text>
+<text x="18" y="120" font-size="17" fill="#b6ced9" text-anchor="start" font-weight="600">White marks show repeats.</text>
+<text x="369" y="122" font-size="17" fill="#b6ced9" text-anchor="end" font-weight="600">First</text>
+<text x="462" y="122" font-size="17" fill="#b6ced9" text-anchor="end" font-weight="600">Repeats</text>
+<path d="M18 137H462" stroke="#315064"/>
+<text x="18" y="166" font-size="21" fill="#f4f9fd" text-anchor="start" font-weight="900">Qwen3-0.6B</text>
+<text x="18" y="199" font-size="19" fill="#70ffd1" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="137" y="183" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="183" width="152.48" height="17" rx="3" fill="#70ffd1"/>
+<rect x="290.11" y="179" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="199" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">132.6</text>
+<text x="462" y="199" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">135.8</text>
+<text x="18" y="235" font-size="19" fill="#ffbc7a" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="137" y="219" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="219" width="76.73" height="17" rx="3" fill="#ffbc7a"/>
+<rect x="216.52" y="215" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="235" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">66.7</text>
+<text x="462" y="235" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">71.8</text>
+<text x="18" y="271" font-size="19" fill="#92b7ff" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="137" y="255" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="255" width="67.22" height="17" rx="3" fill="#92b7ff"/>
+<rect x="179.01" y="251" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="271" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">58.4</text>
+<text x="462" y="271" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">39.1</text>
+<path d="M18 294H462" stroke="#315064"/>
+<text x="18" y="323" font-size="21" fill="#f4f9fd" text-anchor="start" font-weight="900">Qwen3-1.7B</text>
+<text x="18" y="356" font-size="19" fill="#70ffd1" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="137" y="340" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="340" width="111.32" height="17" rx="3" fill="#70ffd1"/>
+<rect x="246.00" y="336" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="356" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">96.8</text>
+<text x="462" y="356" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">97.4</text>
+<text x="18" y="392" font-size="19" fill="#ffbc7a" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="137" y="376" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="376" width="79.95" height="17" rx="3" fill="#ffbc7a"/>
+<rect x="213.95" y="372" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="392" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">69.5</text>
+<text x="462" y="392" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">69.5</text>
+<text x="18" y="428" font-size="19" fill="#92b7ff" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="137" y="412" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="412" width="68.19" height="17" rx="3" fill="#92b7ff"/>
+<rect x="180.16" y="408" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="428" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">59.3</text>
+<text x="462" y="428" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">40.1</text>
+<path d="M18 451H462" stroke="#315064"/>
+<text x="18" y="480" font-size="21" fill="#f4f9fd" text-anchor="start" font-weight="900">Qwen3-4B</text>
+<text x="18" y="513" font-size="19" fill="#70ffd1" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="137" y="497" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="497" width="75.13" height="17" rx="3" fill="#70ffd1"/>
+<rect x="209.24" y="493" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="513" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">65.3</text>
+<text x="462" y="513" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">65.4</text>
+<text x="18" y="549" font-size="19" fill="#ffbc7a" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="137" y="533" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="533" width="71.91" height="17" rx="3" fill="#ffbc7a"/>
+<rect x="210.09" y="529" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="549" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">62.5</text>
+<text x="462" y="549" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">66.2</text>
+<text x="18" y="585" font-size="19" fill="#92b7ff" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="137" y="569" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="569" width="59.60" height="17" rx="3" fill="#92b7ff"/>
+<rect x="178.48" y="565" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="585" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">51.8</text>
+<text x="462" y="585" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">38.7</text>
+<path d="M18 608H462" stroke="#315064"/>
+<text x="18" y="637" font-size="21" fill="#f4f9fd" text-anchor="start" font-weight="900">Qwen3.5-0.8B  ·  AR</text>
+<text x="18" y="670" font-size="19" fill="#70ffd1" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="137" y="654" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="654" width="54.25" height="17" rx="3" fill="#70ffd1"/>
+<rect x="189.14" y="650" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="670" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">47.2</text>
+<text x="462" y="670" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">47.9</text>
+<text x="18" y="706" font-size="19" fill="#ffbc7a" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="137" y="690" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="690" width="23.75" height="17" rx="3" fill="#ffbc7a"/>
+<rect x="156.99" y="686" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="706" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">20.7</text>
+<text x="462" y="706" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">20.0</text>
+<text x="18" y="742" font-size="19" fill="#92b7ff" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="137" y="726" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="726" width="25.08" height="17" rx="3" fill="#92b7ff"/>
+<rect x="158.21" y="722" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="742" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">21.8</text>
+<text x="462" y="742" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">21.1</text>
+<path d="M18 765H462" stroke="#315064"/>
+<text x="18" y="794" font-size="21" fill="#f4f9fd" text-anchor="start" font-weight="900">Qwen3.5-0.8B  ·  MTP × 1</text>
+<text x="18" y="827" font-size="19" fill="#70ffd1" text-anchor="start" font-weight="800">Flash Exec</text>
+<rect x="137" y="811" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="811" width="85.88" height="17" rx="3" fill="#70ffd1"/>
+<rect x="221.41" y="807" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="827" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">74.7</text>
+<text x="462" y="827" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">76.0</text>
+<text x="18" y="863" font-size="19" fill="#ffbc7a" text-anchor="start" font-weight="800">vLLM</text>
+<rect x="137" y="847" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="847" width="30.61" height="17" rx="3" fill="#ffbc7a"/>
+<rect x="166.10" y="843" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="863" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">26.6</text>
+<text x="462" y="863" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">27.9</text>
+<text x="18" y="899" font-size="19" fill="#92b7ff" text-anchor="start" font-weight="800">SGLang</text>
+<rect x="137" y="883" width="161" height="17" rx="3" fill="#172e3e"/>
+<rect x="137" y="883" width="21.66" height="17" rx="3" fill="#92b7ff"/>
+<rect x="157.63" y="879" width="6" height="25" rx="2" fill="#f4f9fd" stroke="#0a1926" stroke-width="2"/>
+<text x="369" y="899" font-size="19" fill="#f4f9fd" text-anchor="end" font-weight="800">18.8</text>
+<text x="462" y="899" font-size="19" fill="#b6ced9" text-anchor="end" font-weight="600">20.5</text>
 </g>
 </svg>
