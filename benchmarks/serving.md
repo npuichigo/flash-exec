@@ -1,14 +1,14 @@
 # Matched serving workloads
 
 Use one GPU and one resident engine per process. Clients submit token IDs,
-consume incremental ID batches and stop at an inclusive end token or the
+consume streamed completions and stop at an inclusive end token or the
 length cap. These tests exclude network transport, prompt tokenization,
 model loading, warmup and answer grading. A client can receive multiple
 tokens in one chunk. Every token in that chunk shares the arrival timestamp.
 
 The C++ replay takes the shortest path into Flash Exec. For cross-engine
 comparisons, use the same Python client with each engine. Linux Python
-3.11+, NumPy and tokenizers suffice for Qwen3.5 with exported weights.
+3.11+, NumPy and tokenizers 0.23.2 suffice for Qwen3.5 with exported weights.
 Qwen3 prompt preparation also uses Transformers. Use separate environments
 for vLLM and SGLang. We tested vLLM 0.34.0 and SGLang 1.0.0 on H100.
 
@@ -22,8 +22,8 @@ the [original test split](https://github.com/openai/grade-school-math/tree/3101c
 
 ```bash
 curl -fL https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl -o build/test.jsonl
-common=(--model "$MODEL" --data build/test.jsonl --qwen35 --slots 8 --clients 8
-        --context 1020 --rows 1024 --max-tokens 512 --seed 1493 --warmup 1)
+common=(--model "$MODEL" --data build/test.jsonl --qwen35 --clients 8
+        --max-tokens 512 --seed 1493 --warmup 1)
 python tools/math_sweep.py flash "${common[@]}" --export-prompts --out build/questions.ids
 build/bench-replay --compare-refill 4 --qwen35 "$WEIGHTS" build/questions.ids 512 \
   > build/native.jsonl
@@ -42,10 +42,13 @@ measures GPU utilization.
 ## Same streaming client for three engines
 
 Run each line in the matching environment with the variables above.
-The first comparison uses one draft token for all engines.
+The standard comparison gives vLLM and SGLang just the model path.
+Each engine chooses its context length, prefix caching, scheduling,
+kernel providers and CUDA Graph policy. Start with a clean environment.
+Leave engine-specific environment variables unset.
 
 ```bash
-trial=(--compare-refill --repeat 2 --draft-tokens 1)
+trial=(--engine-defaults --repeat 3 --host-cpu)
 python tools/math_sweep.py flash "${common[@]}" "${trial[@]}" --weights "$WEIGHTS" \
   --lib build/stream.so --out build/flash.json
 python tools/math_sweep.py vllm "${common[@]}" "${trial[@]}" --out build/vllm.json
@@ -53,34 +56,27 @@ python tools/math_sweep.py sglang "${common[@]}" "${trial[@]}" --out build/sglan
 python tools/compare_serving.py build/{flash,vllm,sglang}.json
 ```
 
-* `--draft-tokens 0` selects ordinary autoregressive decoding. Flash Exec
-  also supports one draft token. To test longer chains with vLLM or SGLang,
-  change `--draft-tokens` and use a fresh output path for each length.
-  The adapter passes the length to vLLM as `num_speculative_tokens`.
-  For SGLang it requests that many steps with top-k one and includes an
-  extra position for the target. `--disable-overlap` selects the other
-  engines' scheduling control.
-* Flash Exec uses the full 248,320-row vocabulary by default. Its optional
-  `--draft-vocab 32768` shortens the draft projection only. The target
-  verifies against the full vocabulary.
-* With `--draft-tokens 1` on Flash Exec, use `--verification mtp`, `late`
-  or `ahead` to repeat the [native timing controls](verification.md) on
-  complete answers. The default `mtp` copies verified IDs during the next
-  draft and checks for stops before launching more work. `late` holds the
-  copy until after the draft. `ahead` keeps the early copy and fills the
-  window without the stop check. All three verify the same target vocabulary.
-  The separate `--depth 1` flag restricts Flash Exec to one frame in flight.
-  Other engines' `--disable-overlap` switches control their own schedulers.
-* With `--compare-refill`, each repetition tests both policies with the
-  same loaded engine. The order reverses every repetition. The first
-  eight questions warm the engine for up to 64 tokens each, then both
-  policies see up to 32 warmup questions. Without that flag, each
-  repetition uses continuous clients only.
-* All three use BF16 greedy text generation with prefix caching disabled.
-  The no-thinking prompt includes an empty thinking block. The recorded
-  workload digest identifies the ordered list of input token IDs.
-  Engine memory budgets and kernel choices can differ. Compare scores,
-  output lengths, interactivity and throughput together.
+* The example uses continuous clients and greedy decoding. Each new
+  request starts as soon as a client finishes. The JSON records the
+  ordered prompt hash, stop IDs, cap, precision and effective settings.
+  `slots: null` means the engine left the request limit on automatic.
+  For vLLM `rows` is the scheduler's token budget. For SGLang it is the
+  chunked prefill size. These settings serve different purposes.
+* Text decoding is timed. Flash Exec uses a request-local
+  `tokenizers.decoders.DecodeStream` to produce cumulative text and IDs.
+  vLLM and SGLang use their own default output paths. The adapter counts
+  only newly delivered IDs, including the stop ID. Token timestamps mark
+  delivery to the Python client, even if a partial character has no
+  printable text yet. The grader decodes the saved IDs independently.
+* To measure Qwen3.5 one-token MTP, append `--draft-tokens 1` to
+  `trial` and use fresh output names. vLLM gets `method="mtp"` and one
+  speculative token. SGLang uses its EAGLE interface for the built-in
+  MTP head, with one step, top-k one and two positions including the target.
+  Flash Exec uses the full vocabulary for both target and draft.
+* Warmup uses the first 128 questions, capped at 64 output tokens for
+  Qwen3.5. Shorter datasets use all their questions. With prefix caching
+  enabled, repeated prompts can reuse earlier work. Report the first
+  measured pass separately when studying repeated traffic.
 
 Each run produces JSON and a companion NPZ containing generated IDs,
 predictions, reference answers and compressed timestamps. Time to first
@@ -116,10 +112,11 @@ wall time per pass. Latencies are means of per-pass p95s. Use the minimum
 and maximum correct counts to see whether repeated runs scored alike.
 
 Summarize native runs separately. The tool compares recorded workload
-hashes, caps and client settings while allowing draft length and scheduling
-controls to vary. Model directory names alone cannot verify the weights.
-Keep the snapshot, hardware and streaming interval fixed when comparing
-engines. For a same-depth test and a tuning sweep, report both results.
+hashes, caps, clients, warmup and precision. With `--engine-defaults`,
+engine capacities, prefix caching and stream intervals can differ and
+appear in the CSV. Mixing standard and fixed-budget reports is an error.
+Keep the checkpoint and hardware fixed. Directory names alone cannot
+verify the weights.
 
 ## Qwen3
 
@@ -129,51 +126,18 @@ arrival spacing, use [stream_sweep.py](../tools/stream_sweep.py).
 
 ```bash
 python tools/stream_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
-  --lib build/stream.so --slots 8 --clients 1,8 --shapes 64x128,1024x128 \
+  --lib build/stream.so --clients 1,8 --shapes 64x128,1024x128 \
   --out build/stream.json
 ```
 
-### Compare suffix verification
+### Replaying older experiments
 
-Both streaming sweeps accept `--vllm-suffix 3` for Qwen3. This asks vLLM
-to propose three tokens using a match of up to ten tokens within the
-current request. It disables the [cross-request corpus](https://docs.vllm.ai/en/stable/features/speculative_decoding/suffix/).
-The JSON records the requested `speculative_config` and the resolved
-scheduler setting.
-
-```bash
-args=(--model "$MODEL" --data build/test.jsonl --clients 32 --host-cpu --seed 1493)
-python tools/math_sweep.py vllm "${args[@]}" --out build/vllm-plain.json
-python tools/math_sweep.py vllm "${args[@]}" --vllm-suffix 3 --out build/vllm-suffix.json
-```
-
-Compare each engine to its own baseline. For the corresponding
-[Flash Exec option](../docs/guide.md#try-suffix-verification-on-qwen3),
-use `FLASH_SUFFIX=0` and `FLASH_SUFFIX=1` on the same Hopper build.
-The engines can choose different matches, include different rows in a
-verification step and return different greedy answers. Check strict
-scores alongside correct answers per second.
-
-### Compare graph coverage and scheduling
-
-Both Python sweeps leave each engine's CUDA Graph settings at their
-defaults unless you select an override. Keep the engine versions, model,
-streaming interval, clients and memory limits fixed. Run a fresh process
-for each setting. The JSON records the explicit overrides under
-`graph_options`. Inspect the engine logs to verify the resulting shapes.
-
-| Flag | Effect |
-| --- | --- |
-| `--full-graphs` | vLLM `FULL` mode or SGLang full prefill graphs |
-| `--vllm-capture-sizes 1,2,4,8,16,32,64,128` | With full graphs, set increasing prefill token counts up to `--rows`. Decode request counts keep their default grid. |
-| `--sglang-prefill-slots 64` | With full graphs, set request capacity per prefill graph. The engine still has `--slots` request slots. |
-| `--sglang-mixed-chunk` | Enable mixed prefill and decode batches independently of graph coverage. |
-
-On Qwen3, `math_sweep.py --disable-overlap` also works without draft
-tokens. It passes `async_scheduling=False` to vLLM or
-`disable_overlap_schedule=True` to SGLang. Flash Exec's `--depth 1`
-limits the number of in-flight frames. These controls test a scheduling
-choice within each engine. They change different parts of the engines.
+`--engine-defaults` is the default for both streaming scripts. To replay
+the archived fixed-capacity studies with the current scripts, add
+`--fixed-budgets` to the recorded commands. That profile uses token IDs
+only and restores the previous capacity, cache and tokenizer settings.
+It also enables the historical graph and overlap controls. When using
+the original pinned revision, follow its commands unchanged.
 
 ### Measure host CPU work per output token
 
@@ -183,7 +147,7 @@ set of physical cores local to the GPU if you want a fixed CPU budget.
 
 ```bash
 taskset -c 0-15 python tools/math_sweep.py flash --model "$MODEL" --weights "$WEIGHTS" \
-  --lib build/stream.so --data build/test.jsonl --host-cpu --clients 64 --poll-us 50 \
+  --lib build/stream.so --data build/test.jsonl --host-cpu --clients 64 \
   --out build/host.json
 python tools/compare_serving.py build/host.json
 ```

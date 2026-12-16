@@ -108,7 +108,7 @@ can start even before the four steps are up. A minimum of zero keeps
 the delay active on any nonempty decode batch.
 
 The streaming harnesses `tools/math_sweep.py` and `tools/stream_sweep.py`
-accept the same options for Flash Exec. The reports record
+accept the same options for Flash Exec with `--fixed-budgets`. The reports record
 `prefill_delay_steps` and `prefill_delay_min_decode`.
 To measure the effect on continuing requests,
 use variable output lengths and replace completed requests immediately
@@ -153,7 +153,7 @@ reports without CPU measurements.
 The Linux adapter accepts the same per-engine option with
 `FlashStream(library, weights, slots=8, poll_us=50)`. This only controls
 the native progress thread. Python continues to wait for eventfd
-notifications. Use `--poll-us 50` on the Flash Exec side of
+notifications. Use `--fixed-budgets --poll-us 50` on the Flash Exec side of
 `tools/stream_sweep.py` or `tools/math_sweep.py` to record the interval in a
 streaming report. Process CPU measurements are available in native replay.
 
