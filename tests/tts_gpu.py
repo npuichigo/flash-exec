@@ -55,13 +55,16 @@ def continuous(model, streams, mix_prompts=False, reserve=None):
                 expect(BufferError, "queue is full", lambda: service.submit(text, print))
                 assert queued.cancel() and queued.done()
                 expect(CancelledError, "", queued.result)
-                short = service.submit(text, lambda _: None, speech_budget=3)
+                partial = []
+                short = service.submit(text, partial.append, speech_budget=3)
                 assert ready.wait_for(lambda: c._published, timeout=8)
         finally:
             resume.set()
         expect(CancelledError, "", lambda: b.result(30))
         expect(ConnectionError, "disconnected", lambda: c.result(30))
-        expect(RuntimeError, "frame limit", lambda: short.result(30))
+        limited = short.result(30)
+        assert limited["truncated"] is True and limited["frames"] == 3
+        assert sum(map(len, partial)) == 3 * 1920
         x, y = a.result(30), d.result(30)
         assert x["slot"] == 0 and y["slot"] in (1, 2)
         assert x["batches"]["talker"]["peak"] == 3
@@ -126,6 +129,7 @@ def main():
     def play(overlap, streams=2):
         pieces = []
         times = session.run(text, pieces.append, overlap=overlap, replay_streams=streams)
+        assert times["truncated"] is False
         assert len(pieces) == times["chunks"] > 1
         assert len(pieces[0]) == 1920
         assert all(len(x) == 4 * 1920 for x in pieces[1:-1])
@@ -160,7 +164,12 @@ def main():
     replay = play(False)
     assert abs(len(first) - len(replay)) <= 1920
     codes = model.capture(capacity=64, limit=2, first=4)
-    expect(RuntimeError, "frame limit", lambda: codes.run(text, lambda _: None))
+    for overlap in (True, False):
+        partial = []
+        limited = codes.run(text, partial.append, overlap=overlap)
+        assert limited["truncated"] is True and limited["frames"] == 2
+        assert len(partial) == 1 and len(partial[0]) == 2 * 1920
+        assert np.isfinite(partial[0]).all()
     other = []
     session.run("Good morning. How are you?", other.append, voice="Vivian", seed=7)
     assert len(other) > 1 and np.isfinite(np.concatenate(other)).all()

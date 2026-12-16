@@ -52,10 +52,11 @@ struct Codec {
 
 void check(int length, Options options, bool overlap, int delay) {
     Talker talker{length};
+    const int delivered = std::min(length, options.limit);
     Codec codec{talker, delay, {}};
     int frames = 0;
     auto accept = [&](std::span<float> pcm) {
-        int expected = std::min(length - frames, frames ? options.chunk : options.first);
+        int expected = std::min(delivered - frames, frames ? options.chunk : options.first);
         assert(expected > 0 && pcm.size() == static_cast<size_t>(expected) * samples_per_frame);
         assert(pcm.front() == frames);
         frames += expected;
@@ -63,8 +64,9 @@ void check(int length, Options options, bool overlap, int delay) {
     };
     Pipeline pipeline(options, talker, codec, accept);
     pipeline.run(overlap);
-    assert(frames == length && talker.retired == length + 1);
-    assert(codec.first_at == (overlap ? std::min(length, options.first) : length));
+    assert(pipeline.truncated() == (length > options.limit));
+    assert(frames == delivered && talker.retired == delivered + 1);
+    assert(codec.first_at == (overlap ? std::min(delivered, options.first) : delivered));
     assert(!talker.drains && !codec.drains);
 }
 
@@ -124,10 +126,6 @@ void error(std::string_view expected) {
     if (expected == "launch") talker.fail = 2;
     if (expected == "codec") codec.fail = true;
     if (expected == "invalid codec output length") codec.bad_length = true;
-    if (expected == "TTS frame limit reached before EOS") {
-        options.limit = 2;
-        codec.delay = 10;
-    }
     int calls = 0;
     auto accept = [&](std::span<float>) {
         ++calls;
@@ -144,7 +142,6 @@ void error(std::string_view expected) {
     assert(talker.drains == 1 && codec.drains == 1);
     assert(talker.launched < talker.length + 1 || talker.length == 0);
     if (expected == "client") assert(calls == 1);
-    if (expected == "TTS frame limit reached before EOS") assert(!calls);
 }
 } // namespace
 
@@ -153,11 +150,12 @@ int main() {
     stalled_listener();
     for (bool overlap : {false, true})
         for (int delay : {1, 7})
-            for (int length : {1, 2, 4, 5, 8, 16, 75, 191, 256})
-                for (Options options : {Options{256, 1, 4}, Options{256, 3, 2}, Options{256, 64, 64}})
+            for (int length : {1, 2, 4, 5, 8, 16, 75, 191, 255, 256, 257})
+                for (Options options : {Options{256, 1, 4}, Options{256, 3, 2}, Options{256, 64, 64},
+                                        Options{2, 4, 4}, Options{7, 1, 16}})
                     check(length, options, overlap, delay);
     for (auto name : {"empty TTS reply", "invalid TTS code", "launch", "codec", "client",
-                      "invalid codec output length", "TTS frame limit reached before EOS"})
+                      "invalid codec output length"})
         error(name);
     for (Options bad : {Options{1, 1, 4}, Options{20, 0, 4}, Options{20, 1, 65}}) {
         try {

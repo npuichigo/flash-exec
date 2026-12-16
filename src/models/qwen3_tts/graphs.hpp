@@ -23,6 +23,7 @@ struct Wave {
 struct Times {
     double prefill, first_frame, first_audio, codes_done, done;
     int frames, chunks;
+    bool truncated;
 };
 using Callback = int (*)(const float*, int);
 extern "C" int flash_tts(const Options*, const Generator*, const Wave*, int, Callback, int, Times*,

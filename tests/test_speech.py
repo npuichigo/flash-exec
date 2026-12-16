@@ -5,6 +5,7 @@ import json
 import struct
 import sys
 import unittest
+from http.client import HTTPResponse
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "spe
 
 from client import tts_trials
 from continuous import run_level, summarize, warm_up, workload
-from loopback import parse_args
+from loopback import Speech, parse_args
 from metrics import BLOCK, measure
 
 from workloads import events, mentions, reply_errors, tts
@@ -24,6 +25,27 @@ LOUD = struct.pack("<h", -328) * BLOCK
 
 
 class ServerOptions(unittest.TestCase):
+    def test_tts_chunked_end(self):
+        for truncated, reason in [(True, b"length"), (False, b"eos")]:
+            handler = Speech.__new__(Speech)
+            handler.wfile = io.BytesIO()
+            handler.request_version = "HTTP/1.1"
+            handler.schedule = None
+            handler.log_request = Mock()
+            handler.begin("audio/pcm")
+            handler.write_chunk(LOUD)
+            handler.write_chunk(QUIET)
+            handler.finish_stream({"truncated": truncated})
+            wire = handler.wfile.getvalue()
+            trailer = b"X-Flash-Exec-Finish-Reason"
+            self.assertIn(b"Trailer: " + trailer + b"\r\n", wire)
+            self.assertTrue(wire.endswith(b"0\r\n" + trailer + b": " + reason + b"\r\n\r\n"))
+            sock = Mock()
+            sock.makefile.return_value = io.BytesIO(wire)
+            response = HTTPResponse(sock)
+            response.begin()
+            self.assertEqual(response.read(), LOUD + QUIET)
+
     def test_tts_playback(self):
         cmd = ["tts", "--snapshot", "model", "--backend", "cuda"]
         self.assertIsNone(parse_args(cmd).playback_reserve_ms)
@@ -128,6 +150,9 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(result["p95_first_ms"], 50)
         failed = {"clients": 2, "id": 3, "start_ms": 850, "wall_ms": 250, "error": "timeout"}
         result = summarize([a, b, failed])
+        self.assertNotIn("at_frame_limit", result)
+        limited = summarize([{**a, "at_frame_limit": True}, {**b, "at_frame_limit": False}, failed])
+        self.assertEqual(limited["at_frame_limit"], 1)
         self.assertEqual(result["failed"], 1)
         self.assertEqual(result["requests_s"], 2)
         self.assertEqual(result["audio_s_per_s"], 3)
@@ -298,6 +323,15 @@ class TimingTests(unittest.TestCase):
             row, _ = workload(args)(None, 5, 0)
         self.assertEqual(post.call_args.args[3], {"X-Flash-Exec-Schedule": "serial"})
         self.assertEqual(row["schedule"], "serial")
+
+    def test_tts_tracks_limit_by_length(self):
+        for frames in (255, 256):
+            response = Mock()
+            response.read1.side_effect = [struct.pack("<h", -328) * (frames * 1920), b""]
+            response.getheader.return_value = "X-Flash-Exec-Finish-Reason"
+            with patch("workloads.post", return_value=(0, response)):
+                row, _ = tts(None, 0, 42, None, False)
+            self.assertIs(row["at_frame_limit"], frames == 256)
 
 
 if __name__ == "__main__":

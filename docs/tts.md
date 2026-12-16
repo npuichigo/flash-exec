@@ -195,8 +195,8 @@ with model.batcher(max_batch=8) as service:
 
 The [pipeline](../src/models/qwen3_tts/pipeline.hpp) selects a sender
 once per request with `exec::variant_sender`, an extension in NVIDIA
-stdexec. The same scheduler drives both. If a buffered request runs
-out of budget, the codec never starts for that request.
+stdexec. The same scheduler drives both. Each policy renders all complete
+frames, including a final chunk smaller than the usual refill.
 
 * `replay_streams` chooses [where the branches run](#when-work-starts-and-where-it-runs)
   for the lifetime of this batcher.
@@ -215,7 +215,9 @@ out of budget, the codec never starts for that request.
 * `cancel()` requests stop. An in-flight row drains before `result()`
   raises `concurrent.futures.CancelledError`. Passing `speech_budget`
   to `submit` sets a per-request frame limit up to the captured `limit`.
-  A budget error or callback exception affects only its own request.
+  At that limit the service drains the codec and returns the audio.
+  Check `result()["truncated"]` before treating it as a complete utterance.
+  A callback exception affects only its own request.
 * [Audio delivery](../src/speech/delivery.hpp) runs on an available CPU
   worker, in order per request. The batcher uses up to four workers.
   Hand off owned arrays promptly. If all workers block, delivery backs up.
@@ -323,14 +325,16 @@ speech = model.capture(capacity=96, limit=256, first=1, chunk=4)
 for i, text in enumerate(["The meeting starts at nine.", "Please bring a pencil."]):
     with sf.SoundFile(f"line-{i}.wav", "w", 24000, 1, subtype="PCM_16") as out:
         times = speech.run(text, out.write, voice="Ryan", language="English", seed=42)
-    print(times["first_audio"], times["done"], times["frames"])
+    print(times["first_audio"], times["done"], times["frames"], times["truncated"])
 ```
 
 * `capacity` reserves prompt positions, including control tokens.
   A long prompt reports the required size. Capture a larger session to fit it.
-* `limit` caps 80 ms frames. Reaching the cap before EOS raises an error.
-  A client may already have received complete chunks. The CLI replaces
-  its output file only on success.
+* `limit` caps 80 ms frames. With the default 256 frames you can receive
+  up to 20.48 seconds. If the Talker still has more to say, the final
+  audio chunk drains normally and `truncated` is true. EOS on the last
+  permitted frame leaves it false. The CLI saves the audio in both cases
+  and includes the flag in its JSON output.
 * `first` and `chunk` set the frame counts for initial and later deliveries.
   The default starts with 80 ms, then sends up to 320 ms each time.
   A smaller chunk gives the client more frequent updates and costs more

@@ -32,6 +32,7 @@ template <class Talker, class Codec, class Sink> class Pipeline {
     Milestones ready_;
     Sink& sink_;
     const Playback* playback_;
+    bool truncated_ = false;
 
     ex::task<void> speak() {
         auto stop = co_await ex::read_env(ex::get_stop_token);
@@ -46,7 +47,10 @@ template <class Talker, class Codec, class Sink> class Pipeline {
             }
             if (next < 0 || next >= 2048) throw std::runtime_error("invalid TTS code");
         }
-        throw std::runtime_error("TTS frame limit reached before EOS");
+        // Step i publishes frame i and predicts the first code of i+1.
+        // The last permitted frame is complete. Discard only that lookahead
+        // and let until_finished wake the codec to flush the final window.
+        truncated_ = true;
     }
 
     ex::task<void> play() {
@@ -91,6 +95,8 @@ template <class Talker, class Codec, class Sink> class Pipeline {
         options.validate();
     }
 
+    // Read after the reply completes. EOS on the last frame is a natural end.
+    bool truncated() const noexcept { return truncated_; }
     auto stream() { return ex::when_all(until_finished(ready_, speak()), play()); }
     auto serial() {
         return until_finished(ready_, speak()) | ex::let_value([this] { return play(); });

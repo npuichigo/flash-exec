@@ -51,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or not body.get("stream"):
                 raise ValueError("a streaming request is required")
             stats = self.generate(body)
-            self.wfile.write(b"0\r\n\r\n")
+            self.finish_stream(stats)
             print(json.dumps(stats), flush=True)
         except BufferError:
             self.close_connection = True
@@ -68,6 +68,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Transfer-Encoding", "chunked")
+        if kind == "audio/pcm":
+            self.send_header("Trailer", "X-Flash-Exec-Finish-Reason")
         if self.schedule is not None:
             self.send_header("X-Flash-Exec-Schedule", self.schedule)
         self.end_headers()
@@ -75,9 +77,17 @@ class Handler(BaseHTTPRequestHandler):
     def write_chunk(self, data):
         self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
 
+    def finish_stream(self, stats):
+        self.wfile.write(b"0\r\n\r\n")
+
 
 class Speech(Handler):
     route = "/v1/audio/speech"
+
+    def finish_stream(self, stats):
+        # The reason is known only after the last audio callback.
+        reason = b"length" if stats["truncated"] else b"eos"
+        self.wfile.write(b"0\r\nX-Flash-Exec-Finish-Reason: " + reason + b"\r\n\r\n")
 
     def send(self, chunk):
         import numpy as np

@@ -41,6 +41,8 @@ def summarize(rows):
     }
     if not completed:
         return result
+    if all("at_frame_limit" in r for r in completed):
+        result["at_frame_limit"] = sum(r["at_frame_limit"] for r in completed)
     for metric in ("first_ms", "active_ms", "continuous_ms", "wall_ms"):
         values = sorted(r[metric] for r in completed)
         result["median_" + metric] = median(values)
