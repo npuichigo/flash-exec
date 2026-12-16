@@ -17,7 +17,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from math_sweep import (INVALID, arrival_times, final_text, gpu_activity, mean_rate, measure,
                         metrics, number, pack, read_trace, saved_arrivals, trace_bytes, unpack)
-from stream_sweep import model_options, overlap_settings, parse_options, parser
+from stream_sweep import (engine_options, model_options, new_tokens, overlap_settings, parse_options,
+                          parser, resolved_settings, text_frames)
 from grade_replay import leases, records
 from compare_serving import compare, summarize
 from host_cpu import _counters, host_cpu
@@ -210,6 +211,31 @@ class ScoreTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cumulative_text_and_stop_ids(self):
+        from tokenizers import Tokenizer, decoders, models
+        tok = Tokenizer(models.WordLevel({"<0xC3>": 0, "<0xA9>": 1, "!": 2, "<eos>": 3}))
+        tok.decoder = decoders.ByteFallback()
+        tok.add_special_tokens(["<eos>"])
+        closed = []
+
+        async def stream():
+            try:
+                for chunk in ([0], [1, 2], [3]):
+                    yield chunk
+            finally:
+                closed.append(True)
+
+        frames = [frame async for frame in text_frames(stream(), tok)]
+        self.assertEqual(frames, [([0], ""), ([0, 1, 2], "é!"), ([0, 1, 2, 3], "é!")])
+        self.assertEqual(new_tokens(frames[1][0], 1), [1, 2])
+        self.assertEqual(new_tokens(frames[-1][0], 4), [])
+        with self.assertRaises(RuntimeError):
+            new_tokens([1], 2)
+        partial = text_frames(stream(), tok)
+        await anext(partial)
+        await partial.aclose()
+        self.assertEqual(len(closed), 2)
+
     async def test_arrival_backlog(self):
         async def generate(prompt, cap, *, stop_ids):
             await asyncio.sleep(0)
@@ -258,9 +284,60 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class OptionTests(unittest.TestCase):
-    def options(self, *args):
+    def parse(self, *args):
         with patch.object(sys, "argv", ["sweep", "--model", "m", "--out", "r", *args]):
-            return parse_options(parser()).graph_options
+            return parse_options(parser())
+
+    def options(self, *args):
+        return self.parse("--fixed-budgets", *args).graph_options
+
+    def test_constructor_defaults(self):
+        for engine, expected in (
+            ("vllm", dict(speculative_config=dict(method="mtp", num_speculative_tokens=1))),
+            ("sglang", dict(speculative_algorithm="EAGLE", speculative_num_steps=1,
+                            speculative_eagle_topk=1, speculative_num_draft_tokens=2)),
+        ):
+            args = self.parse(engine)
+            self.assertTrue(args.engine_defaults)
+            self.assertEqual(engine_options(args), {})
+            args.qwen35, args.draft_tokens = True, 0
+            self.assertEqual(engine_options(args), {})
+            args.draft_tokens = 1
+            self.assertEqual(engine_options(args), expected)
+            fixed = engine_options(self.parse(engine, "--fixed-budgets"))
+            self.assertTrue(fixed["skip_tokenizer_init"])
+            if engine == "sglang":
+                self.assertTrue(fixed["disable_radix_cache"])
+            else:
+                self.assertFalse(fixed["enable_prefix_caching"])
+
+    def test_no_hidden_overrides(self):
+        for args in (("vllm", "--full-graphs"), ("sglang", "--sglang-mixed-chunk"),
+                     ("vllm", "--vllm-suffix", "3"), ("sglang", "--context", "512"),
+                     ("flash", "--depth", "1"), ("flash", "--poll-us", "5"),
+                     ("vllm", "--slots", "32"), ("sglang", "--rows", "1024")):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.parse(*args)
+        with patch.dict(os.environ, FLASH_GRAPHS="0"), redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            self.parse("flash")
+
+    def test_resolved_limits(self):
+        engine = Mock()
+        cfg = engine.vllm_config
+        cfg.model_config = SimpleNamespace(dtype="torch.bfloat16", max_model_len=40960)
+        cfg.scheduler_config = SimpleNamespace(max_num_seqs=128, max_num_batched_tokens=2048,
+                                               stream_interval=1)
+        cfg.cache_config.enable_prefix_caching = True
+        expected = dict(dtype="bfloat16", slots=128, rows=2048, context=40960,
+                        prefix_cache=True, stream_interval=1)
+        self.assertEqual(resolved_settings(engine, "vllm"), expected)
+        engine.tokenizer_manager.model_config = SimpleNamespace(dtype="torch.bfloat16", context_len=40960)
+        engine.server_args.resolved_dict.return_value = dict(
+            max_running_requests=None, chunked_prefill_size=8192, stream_interval=1,
+            disable_radix_cache=False, incremental_streaming_output=False, model_path="private")
+        self.assertEqual(resolved_settings(engine, "sglang"),
+                         dict(expected, slots=None, rows=8192, incremental_streaming_output=False))
 
     def test_prompt_delay_options(self):
         flags = ("--prefill-delay-steps", "--prefill-delay-min-decode")
@@ -304,7 +381,7 @@ class OptionTests(unittest.TestCase):
             self.assertEqual(model_options(SimpleNamespace(engine=engine, disable_overlap=True)), option)
 
     def test_qwen3_suffix(self):
-        argv = ["sweep", "vllm", "--model", "m", "--out", "r", "--vllm-suffix", "3"]
+        argv = ["sweep", "vllm", "--model", "m", "--out", "r", "--fixed-budgets", "--vllm-suffix", "3"]
         with patch.object(sys, "argv", argv):
             args = parse_options(parser())
         config = dict(method="suffix", num_speculative_tokens=3,
@@ -453,6 +530,24 @@ class HostCpuTests(unittest.TestCase):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_defaults_allow_different_engine_limits_only(self):
+        run = dict(seconds=1, requests=3, strict_hits=1, output_tokens=6,
+                   ttft_p95_ms=2, latency_p95_ms=5)
+        base = dict(engine="flash", engine_defaults=True, model="qwen", dtype="bfloat16", seed=73,
+                    slots=128, context=2048, rows=8192, prefix_cache=False, stream_interval=1,
+                    clients=2, max_tokens=5, input_tokens=20, stop_ids=[99], thinking=False,
+                    temperature=0, sampling={}, warmup=2, warmup_questions=3, warmup_cap=5,
+                    data_sha256="data", workload_sha256="questions", runs=[run])
+        peer = dict(base, engine="vllm", rows=2048, context=40960, prefix_cache=True, engine_options={})
+        self.assertEqual(len(list(compare([("base", base), ("peer", peer)]))), 2)
+        for change in (dict(engine_defaults=False), dict(clients=3), dict(warmup_questions=2),
+                       dict(dtype="float16"), dict(stop_ids=[100]), dict(workload_sha256="new")):
+            with self.assertRaises(ValueError):
+                list(compare([("base", base), ("peer", dict(peer, **change))]))
+        with self.assertRaises(ValueError):
+            list(compare([("base", dict(base, engine_defaults=False)),
+                          ("peer", dict(peer, engine_defaults=False))]))
+
     def test_arrival_workload_matches(self):
         run = dict(seconds=1, requests=3, strict_hits=1, output_tokens=6,
                    dispatch_p95_ms=2, ttft_p95_ms=3, latency_p95_ms=5)

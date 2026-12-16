@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import itertools
 import json
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from copy import deepcopy
 from importlib.metadata import version
 from pathlib import Path
@@ -51,6 +51,15 @@ def graph_options(args):
     return flags
 
 
+def mtp_options(engine, draft):
+    if not draft:
+        return {}
+    if engine == "vllm":
+        return dict(speculative_config=dict(method="mtp", num_speculative_tokens=draft))
+    return dict(speculative_algorithm="EAGLE", speculative_num_steps=draft,
+                speculative_eagle_topk=1, speculative_num_draft_tokens=draft + 1)
+
+
 def model_options(args):
     """Model and overlap settings for a single device."""
     if not getattr(args, "qwen35", False):
@@ -73,17 +82,68 @@ def model_options(args):
     if args.engine == "vllm":
         flags = dict(language_model_only=True, async_scheduling=not args.disable_overlap,
                      gpu_memory_utilization=0.5, seed=args.seed)
-        if draft:
-            flags["speculative_config"] = dict(method="mtp", num_speculative_tokens=draft)
-        return flags
-    flags = dict(enable_multimodal=False, max_total_tokens=max(16384, args.slots * args.context),
-                 disable_overlap_schedule=args.disable_overlap, mem_fraction_static=0.5,
-                 cuda_graph_max_bs_decode=args.slots, attention_backend="fa3",
-                 random_seed=args.seed, log_level="warning")
-    if draft:
-        flags.update(speculative_algorithm="EAGLE", speculative_num_steps=draft,
-                     speculative_eagle_topk=1, speculative_num_draft_tokens=draft + 1)
-    return flags
+    else:
+        flags = dict(enable_multimodal=False, max_total_tokens=max(16384, args.slots * args.context),
+                     disable_overlap_schedule=args.disable_overlap, mem_fraction_static=0.5,
+                     cuda_graph_max_bs_decode=args.slots, attention_backend="fa3",
+                     random_seed=args.seed, log_level="warning")
+    return flags | mtp_options(args.engine, draft)
+
+
+def engine_options(args):
+    """Keyword arguments beyond the model path. Keep defaults separate from fixed budgets."""
+    if args.engine_defaults and args.engine != "flash":
+        return mtp_options(args.engine, getattr(args, "draft_tokens", 0))
+    extra = model_options(args) | deepcopy(args.graph_options)
+    if args.engine == "flash":
+        return extra
+    common = dict(dtype="bfloat16", skip_tokenizer_init=True,
+                  stream_interval=getattr(args, "stream_interval", 1))
+    if args.engine == "vllm":
+        return dict(**common, tensor_parallel_size=1, max_model_len=args.context,
+                    max_num_seqs=args.slots, max_num_batched_tokens=args.rows,
+                    enable_prefix_caching=False, disable_log_stats=True, **extra)
+    return dict(**common, tp_size=1, context_length=args.context, max_running_requests=args.slots,
+                chunked_prefill_size=args.rows, disable_radix_cache=True,
+                incremental_streaming_output=True, **extra)
+
+
+def resolved_settings(engine, name):
+    """Read the engine's settings after startup, without serializing paths or secrets."""
+    if name == "vllm":
+        config = engine.vllm_config
+        scheduler = config.scheduler_config
+        return dict(dtype=str(config.model_config.dtype).removeprefix("torch."),
+                    slots=scheduler.max_num_seqs, rows=scheduler.max_num_batched_tokens,
+                    context=config.model_config.max_model_len, stream_interval=scheduler.stream_interval,
+                    prefix_cache=config.cache_config.enable_prefix_caching)
+    args = engine.server_args
+    cfg = args.resolved_dict() if hasattr(args, "resolved_dict") else vars(args)
+    model = engine.tokenizer_manager.model_config
+    return dict(dtype=str(model.dtype).removeprefix("torch."), slots=cfg["max_running_requests"],
+                rows=cfg["chunked_prefill_size"], context=model.context_len,
+                stream_interval=cfg["stream_interval"], prefix_cache=not cfg["disable_radix_cache"],
+                incremental_streaming_output=cfg["incremental_streaming_output"])
+
+
+def new_tokens(ids, offset):
+    """Default streams can contain the whole completion, including duplicate final frames."""
+    if len(ids) < offset:
+        raise RuntimeError("cumulative stream shrank")
+    return ids[offset:]
+
+
+async def text_frames(stream, tokenizer):
+    """Match the default cumulative text and token IDs returned by the Python engines."""
+    from tokenizers.decoders import DecodeStream
+    decoder = DecodeStream(skip_special_tokens=True)
+    tokens, text = [], ""
+    async with aclosing(stream):
+        async for part in stream:
+            tokens.extend(part)
+            for token in part:
+                text += decoder.step(tokenizer, token) or ""
+            yield tokens.copy(), text
 
 
 def overlap_settings(engine, name):
@@ -100,7 +160,9 @@ def overlap_settings(engine, name):
 def backend(args, *, report=None):
     interval = getattr(args, "stream_interval", 1)
     sampling = getattr(args, "sampling", {})
-    extra = model_options(args) | deepcopy(args.graph_options)
+    extra = engine_options(args)
+    if report is not None and args.engine_defaults:
+        report["engine_defaults"] = True
     if args.engine == "flash":
         engine = FlashStream(args.lib, args.weights, args.slots, args.context, args.rows, args.depth,
                              stream_interval=interval, seed=getattr(args, "seed", 0),
@@ -108,7 +170,21 @@ def backend(args, *, report=None):
                              prefill_delay_min_decode=args.prefill_delay_min_decode,
                              **extra, **sampling)
         try:
-            yield engine.generate
+            if not args.engine_defaults:
+                yield engine.generate
+                return
+            tok = Tokenizer.from_file(str(args.model / "tokenizer.json"))
+            if report is not None:
+                report["text_decoder"] = "tokenizers " + version("tokenizers")
+
+            async def generate(prompt, outputs, *, stop_ids=()):
+                stream = engine.generate(prompt, outputs, stop_ids=stop_ids)
+                offset = 0
+                async with aclosing(text_frames(stream, tok)) as frames:
+                    async for ids, _ in frames:
+                        yield new_tokens(ids, offset)
+                        offset = len(ids)
+            yield generate
         finally:
             engine.close()
         return
@@ -117,43 +193,50 @@ def backend(args, *, report=None):
         from vllm.engine.arg_utils import AsyncEngineArgs
         from vllm.sampling_params import RequestOutputKind
         from vllm.v1.engine.async_llm import AsyncLLM
-        opts = AsyncEngineArgs(model=str(args.model), dtype="bfloat16", tensor_parallel_size=1,
-                               max_model_len=args.context, max_num_seqs=args.slots,
-                               max_num_batched_tokens=args.rows, enable_prefix_caching=False,
-                               skip_tokenizer_init=True, disable_log_stats=True,
-                               stream_interval=interval, **extra)
+        opts = AsyncEngineArgs(model=str(args.model), **extra)
         engine = AsyncLLM.from_engine_args(opts)
         seq = itertools.count()
 
         async def generate(prompt, outputs, *, stop_ids=()):
             i = next(seq)
             options = dict(sampling, seed=args.seed + i) if sampling else dict(temperature=0)
+            if not args.engine_defaults:
+                options.update(detokenize=False, output_kind=RequestOutputKind.DELTA)
             params = SamplingParams(**options, ignore_eos=not stop_ids, max_tokens=outputs,
-                                    stop_token_ids=list(stop_ids) or None,
-                                    detokenize=False, output_kind=RequestOutputKind.DELTA)
+                                    stop_token_ids=list(stop_ids) or None)
+            offset = 0
             async for response in engine.generate({"prompt_token_ids": prompt}, params, str(i)):
-                if response.outputs and response.outputs[0].token_ids:
-                    yield response.outputs[0].token_ids
+                if response.outputs:
+                    ids = response.outputs[0].token_ids
+                    if params.output_kind == RequestOutputKind.CUMULATIVE:
+                        ids, offset = new_tokens(ids, offset), len(ids)
+                    if ids:
+                        yield ids
     else:
         if sampling:
             raise ValueError("this SGLang adapter supports greedy decoding")
         import sglang as sgl
-        engine = sgl.Engine(model_path=str(args.model), dtype="bfloat16", tp_size=1,
-                            context_length=args.context, max_running_requests=args.slots,
-                            chunked_prefill_size=args.rows, stream_interval=interval,
-                            skip_tokenizer_init=True, disable_radix_cache=True,
-                            incremental_streaming_output=True, **extra)
+        engine = sgl.Engine(model_path=str(args.model), **extra)
 
         async def generate(prompt, outputs, *, stop_ids=()):
             params = dict(temperature=0., ignore_eos=not stop_ids, max_new_tokens=outputs)
             if stop_ids:
                 params.update(stop_token_ids=list(stop_ids), no_stop_trim=True)
             iterator = await engine.async_generate(input_ids=prompt, sampling_params=params, stream=True)
+            offset = 0
             async for response in iterator:
-                if response["output_ids"]:
-                    yield response["output_ids"]
+                ids = response["output_ids"]
+                if not incremental:
+                    ids, offset = new_tokens(ids, offset), len(ids)
+                if ids:
+                    yield ids
     try:
+        settings = resolved_settings(engine, args.engine) if args.engine_defaults else {}
+        incremental = settings.get("incremental_streaming_output", True)
         if report is not None:
+            if args.engine_defaults:
+                report.pop("depth", None)
+                report.update(settings, engine_options=extra)
             report["scheduler"] = overlap_settings(engine, args.engine)
             if getattr(args, "vllm_suffix", None):
                 report["speculative_config"] = model_options(args)["speculative_config"]
@@ -232,7 +315,7 @@ async def run(args):
     else:
         info.update(version=version(args.engine))
     raw = {}
-    with backend(args, report=info if args.vllm_suffix else None) as generate:
+    with backend(args, report=info if args.engine_defaults or args.vllm_suffix else None) as generate:
         for shape in args.shapes.split(","):
             inputs, outputs = map(int, shape.split("x"))
             if inputs + outputs > args.context or outputs < 2:
@@ -264,6 +347,11 @@ def parser():
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--weights", type=Path)
     ap.add_argument("--lib", type=Path, default=Path("build/stream.so"))
+    profile = ap.add_mutually_exclusive_group()
+    profile.add_argument("--engine-defaults", action="store_true", default=True,
+                         help="use engine defaults with optional MTP and streamed text (default)")
+    profile.add_argument("--fixed-budgets", dest="engine_defaults", action="store_false",
+                         help="reproduce earlier token-ID experiments with fixed engine limits")
     ap.add_argument("--slots", type=int, default=128)
     ap.add_argument("--rows", type=int, default=8192)
     ap.add_argument("--context", type=int, default=2048)
@@ -287,6 +375,15 @@ def parser():
 
 def parse_options(ap):
     args = ap.parse_args()
+    if args.engine_defaults:
+        for name in ("slots", "rows", "context", "depth", "poll_us", "prefill_delay_steps",
+                     "prefill_delay_min_decode", "full_graphs", "vllm_capture_sizes", "vllm_suffix",
+                     "sglang_prefill_slots", "sglang_mixed_chunk", "stream_interval", "disable_overlap",
+                     "verification", "draft_vocab"):
+            if getattr(args, name, None) != ap.get_default(name):
+                ap.error(f"--{name.replace('_', '-')} requires --fixed-budgets")
+        if args.engine == "flash" and flash_settings():
+            ap.error("--engine-defaults requires an environment without Flash Exec overrides")
     if args.vllm_suffix is not None:
         if args.engine != "vllm" or getattr(args, "qwen35", False):
             ap.error("--vllm-suffix requires the vLLM Qwen3 benchmark")

@@ -17,7 +17,7 @@ def flash_settings():
     names = ("ATTENTION", "BACKEND", "BUCKETS", "COPY_STREAM", "FA3_DECODE", "FAST",
              "FULL_PREFILL", "GQA", "GRAPHS", "KV_TOKENS", "LOOKAHEAD_LAYERS", "MMA", "OPS",
              "PACK", "PHASE_FIXED", "PHASE_SMS", "PREPARE_MIXED", "PRIORITY", "SEPARATE",
-             "SUFFIX", "TUNE_GEMM", "XQA")
+             "SIGNAL", "SUFFIX", "TRACE", "TUNE_GEMM", "XQA")
     return {k: os.environ[k] for k in ("FLASH_" + s for s in names) if k in os.environ}
 
 

@@ -13,6 +13,7 @@ COMMON = ("data_sha256", "workload_sha256", "input_tokens", "stop_ids", "max_tok
 CLIENT = ("model", "dtype", "slots", "clients", "context", "rows", "temperature",
           "sampling", "seed", "thinking", "stream_interval", "prefix_cache", "warmup",
           "warmup_questions", "warmup_cap")
+ENGINE_LIMITS = ("slots", "context", "rows", "prefix_cache", "stream_interval")
 
 
 def host_seconds(samples, runs):
@@ -138,12 +139,15 @@ def compare(reports):
         native = report["engine"] == "native"
         flash = report["engine"] == "flash"
         fields = COMMON if native else COMMON + CLIENT
+        defaults = report.get("engine_defaults", False)
+        if defaults:
+            fields = tuple(k for k in fields if k not in ENGINE_LIMITS)
         signature = {k: report[k] for k in fields}
         if native:
             signature.update({k: report.get(k) for k in ("model", "slots", "context", "rows", "warmup",
                                                           "warmup_questions", "warmup_cap")})
             signature["clients"] = report.get("clients", report.get("slots"))
-        signature.update(native=native, qwen35=report.get("qwen35", False),
+        signature.update(native=native, engine_defaults=defaults, qwen35=report.get("qwen35", False),
                          arrival_rate=report.get("arrival_rate"), arrival_sha256=report.get("arrival_sha256"),
                          warmup_per_policy=report.get("warmup_per_policy", 0))
         for totals in summarize(report):
@@ -154,6 +158,8 @@ def compare(reports):
                 diff = [k for k in signature.keys() | baseline.keys()
                         if signature.get(k) != baseline.get(k)]
                 raise ValueError(f"{source}: different workload or client settings {sorted(diff)}")
+            if defaults:
+                totals.update(engine_defaults=True, **{k: report[k] for k in ENGINE_LIMITS})
             yield dict(source=source, engine=report["engine"],
                        draft_tokens=report.get("draft_tokens", ""),
                        draft_vocab=report["draft_vocab"] if report.get("draft_tokens") else "",
