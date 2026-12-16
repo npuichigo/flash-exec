@@ -271,6 +271,18 @@ Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
   heads per KV head with FP32 probabilities, two to eight page tiles per
   row and at most 32 row and tile pairs per launch. The cache layout
   stays the same. A single page uses a direct update without a merge.
+* On Hopper with CUDA 12.8 or later, Qwen3-0.6B shares
+  [BF16 projection kernels](../src/cuda/projections.cu) with
+  [Qwen3-TTS](tts.md#hopper-projections). They handle 3–64 rows in a
+  transformer pass. Count token rows, including prompt tokens, verifier
+  positions and graph padding, rather than active clients. The kernels
+  combine the gate and up projections with SwiGLU and fold the next
+  RMSNorm into the residual update. The final layer leaves normalization
+  to the sampling graph so it can select just the rows that need logits.
+  Other widths and batch sizes keep the existing paths. Setting
+  `FLASH_FAST=0` or `FLASH_TUNE_GEMM=1` also bypasses these kernels.
+  Either setting changes other operations too. As with different batch
+  sizes, a change in BF16 reduction order can change a greedy answer.
 * Set `FLASH_GRAPHS=0` for eager execution or `FLASH_TRACE=1` for the CLI
   region and scratch layout. `FLASH_COPY_STREAM=0` queues asynchronous
   readback on the compute stream. For FA3 and XQA, see the

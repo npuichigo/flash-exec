@@ -21,6 +21,48 @@ struct Log {
     void sample_tokens(int n) { add(7, n); }
 };
 
+struct FusedLog : Log {
+    bool fused_output(size_t weights, size_t gain, int n) {
+        add(8, weights, gain, n);
+        return true;
+    }
+    bool fused_mlp(size_t gate, size_t down, size_t gain, int n) {
+        add(9, gate, down, gain, n);
+        return true;
+    }
+};
+
+// Verify every weight boundary without deriving the offsets from Bindings.
+// The next input norm belongs to the preceding fused MLP, except for
+// the last layer. Sampling owns the final norm and the tied vocabulary.
+void projection_weights(Path path) {
+    Shape shape{1024, 3072, 16, 8, 2, 151936};
+    FusedLog record;
+    run(path, record, shape, 17, 3);
+    Log expected;
+    const size_t base = record.weights();
+    size_t cursor = base + 151936 * 1024;
+    expected.embed(base, 17);
+    expected.norm(cursor, 17, false);
+    for (int i = 0; i < 2; ++i) {
+        size_t qkv = cursor + 1024;
+        size_t q = qkv + 4096 * 1024;
+        size_t out = q + 2 * 128;
+        size_t post = out + 2048 * 1024;
+        size_t gate = post + 1024;
+        size_t down = gate + 6144 * 1024;
+        cursor = down + 3072 * 1024;
+        expected.linear(Log::x, qkv, Log::tmp, 17, 1024, 4096);
+        expected.attention(i, q, q + 128, 17);
+        expected.add(8, out, post, 17);
+        expected.add(9, gate, down, i == 0 ? cursor : 0, 17);
+    }
+    expected.final_norm(cursor, 3);
+    expected.linear(Log::x, base, Log::logits, 3, 1024, 151936);
+    expected.sample_tokens(3);
+    assert(record.calls == expected.calls);
+}
+
 struct Result {
     int completed = 0;
     std::exception_ptr error;
@@ -56,6 +98,8 @@ void compare(Shape s, int n, int count) {
 }
 
 int main() {
+    projection_weights(Path::raw);
+    projection_weights(Path::sender);
     Shape qwen{1024, 3072, 16, 8, 28, 151936};
     for (auto shape : {qwen, Shape{128, 256, 2, 1, 2, 64}}) {
         compare(shape, 8, 8);

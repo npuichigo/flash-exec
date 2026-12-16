@@ -124,6 +124,7 @@ struct alignas(8) Four {
 
 // One block owns a complete row. The FP32 split reduction feeds the
 // residual update and the next layer's RMSNorm without a temporary BF16 row.
+template <NormInput Precision>
 __global__ void finish(const float4* parts, Four* state, const Four* scale, Four* output) {
     int pos = blockIdx.x * 256 + threadIdx.x;
     auto x = state[pos], gain = scale[threadIdx.x];
@@ -144,11 +145,16 @@ __global__ void finish(const float4* parts, Four* state, const Four* scale, Four
     x.hi = __hadd2(x.hi, __floats2bfloat162_rn(v[0].z, v[0].w));
     state[pos] = x;
     auto a = __bfloat1622float2(x.lo), b = __bfloat1622float2(x.hi);
-    auto g = __bfloat1622float2(gain.lo), h = __bfloat1622float2(gain.hi);
     float squares = a.x * a.x + a.y * a.y + b.x * b.x + b.y * b.y;
     float inv = rsqrtf(row_sum(squares) / 1024.f + 1.e-6f);
-    output[pos] = {__floats2bfloat162_rn(a.x * inv * g.x, a.y * inv * g.y),
-                   __floats2bfloat162_rn(b.x * inv * h.x, b.y * inv * h.y)};
+    if constexpr (Precision == NormInput::bf16) {
+        output[pos] = {__hmul2(__floats2bfloat162_rn(a.x * inv, a.y * inv), gain.lo),
+                       __hmul2(__floats2bfloat162_rn(b.x * inv, b.y * inv), gain.hi)};
+    } else {
+        auto g = __bfloat1622float2(gain.lo), h = __bfloat1622float2(gain.hi);
+        output[pos] = {__floats2bfloat162_rn(a.x * inv * g.x, a.y * inv * g.y),
+                       __floats2bfloat162_rn(b.x * inv * h.x, b.y * inv * h.y)};
+    }
 }
 
 template <int K, int N, bool Gate = false> void prepare() {
@@ -167,7 +173,7 @@ void launch(cudaStream_t stream, const BF* input, const BF* weights,
 
 } // namespace
 
-Decoder1024::Decoder1024(float* scratch) : partial_(scratch) {
+Decoder1024::Decoder1024(float* scratch, NormInput input) : partial_(scratch), input_(input) {
     prepare<1024, 4096>();
     prepare<1024, 3072, true>();
     prepare<2048, 1024>();
@@ -188,9 +194,14 @@ template <int K>
 void Decoder1024::residual(cudaStream_t stream, const BF* input, const BF* weights, BF* state,
                            const BF* gain, BF* norm, int rows) const {
     launch<K, 1024>(stream, input, weights, partial_, rows);
-    finish<<<rows, 256, 0, stream>>>(
-        reinterpret_cast<float4*>(partial_), reinterpret_cast<Four*>(state),
-        reinterpret_cast<const Four*>(gain), reinterpret_cast<Four*>(norm));
+    auto* parts = reinterpret_cast<float4*>(partial_);
+    auto* x = reinterpret_cast<Four*>(state);
+    auto* scale = reinterpret_cast<const Four*>(gain);
+    auto* y = reinterpret_cast<Four*>(norm);
+    if (input_ == NormInput::bf16)
+        finish<NormInput::bf16><<<rows, 256, 0, stream>>>(parts, x, scale, y);
+    else
+        finish<NormInput::fp32><<<rows, 256, 0, stream>>>(parts, x, scale, y);
 }
 template void Decoder1024::residual<2048>(cudaStream_t, const BF*, const BF*, BF*, const BF*, BF*,
                                           int) const;
