@@ -32,6 +32,8 @@ button {font-size: .86rem; padding: .51rem .56rem; background: transparent; colo
 select {padding: .52rem .62rem; display: block; font-size: .96rem; background: #102737; width: 100%; color: var(--text);
         letter-spacing: normal; text-transform: none; margin-top: .28rem; font-family: system-ui,sans-serif}
 button[aria-pressed="true"] {background: var(--mint); border-color: var(--mint); color: #082229}
+nav select {width: auto; max-width: 100%; margin-top: 0; font-size: .86rem; font-weight: 600}
+nav select.active {color: var(--mint); border-color: var(--mint)}
 button:hover, select:hover {border-color: var(--mint)}
 button:focus-visible, select:focus-visible, [tabindex]:focus-visible {outline: 2px solid var(--amber); outline-offset: 3px}
 #filters {display: flex; gap: .68rem; flex-wrap: wrap; margin: 1.3rem 0}
@@ -110,7 +112,7 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
         <path d="M31 31H64L15 85L25 52H11Z" fill="#ffbc7a"/>
       </svg>Flash Exec
     </div>
-    <span class="kicker">H100 80 GB · BF16 · 14–15 Dec 2026</span>
+    <span class="kicker">H100 80 GB · BF16 · 14–16 Dec 2026</span>
   </header>
   <h1>Inference on one GPU</h1>
   <nav aria-label="Workload" id="tabs"></nav>
@@ -144,7 +146,7 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
     <p id="parse"></p>
   </section>
   <footer>
-    Timing starts with token IDs. Loading, warmup, HTTP, tokenization and grading are outside the clock.
+    Timing starts with token IDs. Loading, warmup, HTTP, prompt tokenization and grading are outside the clock.
     These measurements include the engine and its client. They do not isolate a speedup from stdexec.
     <div id="source"></div>
   </footer>
@@ -156,6 +158,9 @@ footer {margin-top: 2.1rem; padding-top: 1rem; border-top: 1px solid var(--line)
 const $ = id => document.getElementById(id)
 const rows = JSON.parse($("data").textContent)
 const studies = {
+  defaults: ["Engine defaults", ["model","clients","phase"], ["good","tokens","first","gap","last","cores"],
+    "Each client submits the next question when a reply ends. All three engines stream text and IDs. vLLM and SGLang choose their own settings. Qwen3.5 also compares ordinary decoding (AR) with one draft token (MTP).",
+    "Two H100s ran the engines in opposite orders, one GPU per process. Warmup used the first 128 questions. Each process then saw all 1,319 prompts three times. Repeats can reuse cached prefixes."],
   planning: ["First token", ["model","load","wait"], ["point","last","gap","good","tokens","cpu","cores"],
     "One frame waits for readback. With two frames, Flash Exec can plan immediately or with six layers left. The wait after a missed check changes only Flash Exec. The same peer results appear at each wait.",
     "Each bar uses the median of six per-pass percentiles."],
@@ -230,11 +235,11 @@ const metrics = {
   cores:["Mean CPU cores",3], batch:["Batch time (ms)",2], total:["Both done (ms)",2],
   start:["First tokens (ms)",2], gap:["Token gap p95 (ms)",2]
 }
-const fields = {model:"Model", load:"Load", wait:"Flash Exec wait", clients:"Clients", shape:"Input × output", rate:"Requests/s",
+const fields = {model:"Model", phase:"Passes", load:"Load", wait:"Flash Exec wait", clients:"Clients", shape:"Input × output", rate:"Requests/s",
                 device:"H100 runs",metric:"Metric", inputs:"Prompt tokens",schedule:"Schedule", panel:"Comparison"}
 const colors = {baseline:"#b4bfcc", flash:"#70ffd1", vllm:"#ffbc7a", sglang:"#92b7ff", nano:"#cbabff", mini:"#ff98af",
                 plain:"#92b7ff", "0":"#cbabff", h48:"#ffbc7a", h56:"#70ffd1"}
-const active = {mode:"planning", model:"Qwen3-0.6B", clients:64, shape:"64 × 128", rate:160,
+const active = {mode:"defaults", model:"Qwen3-0.6B", clients:64, phase:"First timed pass", shape:"64 × 128", rate:160,
                 metric:"good", inputs:64, schedule:"One graph"}
 let selected = []
 function node(tag, text, cls) {
@@ -263,7 +268,9 @@ function choose(mode) {
   active.device = "Both cards"
   active.panel = {tuned:"Both cards",hybrid:"Engines",hybridload:"Recurrent update",activity:"Graph coverage",arrivals:"64 clients"}[mode]
   active.metric = studies[mode][2][0]
-  for (const button of $("tabs").children) button.setAttribute("aria-pressed", button.dataset.mode === mode)
+  for (const button of $("tabs").querySelectorAll("button")) button.setAttribute("aria-pressed", button.dataset.mode === mode)
+  more.value = primary.includes(mode) ? "" : mode
+  more.classList.toggle("active", !!more.value)
   $("filters").replaceChildren()
   refresh()
 }
@@ -455,7 +462,7 @@ function draw(measures, preserveChoices=false) {
   const lines = [data.passes+" measured passes per row."]
   if (score) lines.push("Scores give the range of strict hits. Rates use total hits or tokens divided by total time.")
   if (measures.includes("first")) {
-    const statistic = ["frames","hybrid","hybridload","admission"].includes(active.mode) ? "median" : "mean"
+    const statistic = ["defaults","frames","hybrid","hybridload","admission"].includes(active.mode) ? "median" : "mean"
     lines.push("Each p95 is the "+statistic+" of the per-pass 95th percentiles.")
   }
   if (data.total !== undefined) lines.push("Medians over a balanced rotation. Time to first tokens ends when all eight first tokens reach the host. Token gaps use host delivery timestamps.")
@@ -465,14 +472,18 @@ function draw(measures, preserveChoices=false) {
                  lookahead:"async-20261214/lookahead",joint:"async-20261214/diffusion"}
   const study = ["tuned","activity","arrivals"].includes(active.mode) ? "overhead-20261214" : paths[active.mode]
   $("source").textContent = "Source · results/" + (data.source || study || "serving-20261214") + "/summary.csv"
-  if (active.mode === "planning") $("source").textContent += " and outcomes.tsv"
+  if (["planning","defaults"].includes(active.mode)) $("source").textContent += " and outcomes.tsv"
   $("agreement").hidden = !data.flags
   if (data.flags) {
     const options = selected.map((r,i) => [i,r.label])
     const second = selected.findIndex(r => r.engine !== data.engine)
     $("choices").replaceChildren()
     const pooled = (data.device || data.panel) === "Both cards"
-    const passes = data.flags.map((_,i) => [i,pooled ? (i+1)+" · Card "+(i < data.passes/2 ? "A" : "B") : i+1])
+    const passes = data.flags.map((_,i) => {
+      const card = i < data.passes/2 ? "A" : "B"
+      if (active.mode === "defaults") return [i, card+" · "+(i % (data.passes/2) + (data.phase === "Repeats" ? 2 : 1))]
+      return [i,pooled ? (i+1)+" · Card "+card : i+1]
+    })
     function side(name, initial) {
       const group = node("div")
       $("choices").append(group)
@@ -505,14 +516,25 @@ function draw(measures, preserveChoices=false) {
     compare()
   }
 }
+const primary = ["defaults","planning","frames","admission"]
+const more = node("select")
+more.setAttribute("aria-label", "More studies")
+more.add(new Option("More studies", ""))
+more.options[0].disabled = true
+more.onchange = () => choose(more.value)
 for (const mode of Object.keys(studies)) {
   if (!rows.some(r => r.mode === mode)) continue
+  if (!primary.includes(mode)) {
+    more.add(new Option(studies[mode][0], mode))
+    continue
+  }
   const button = node("button",studies[mode][0])
   button.dataset.mode = mode
   button.onclick = () => choose(mode)
   $("tabs").append(button)
 }
+if (more.options.length > 1) $("tabs").append(more)
 const initial = location.hash.slice(1)
-choose(rows.some(r => r.mode === initial) ? initial : "planning")
+choose(rows.some(r => r.mode === initial) ? initial : "defaults")
 </script>
 </html>

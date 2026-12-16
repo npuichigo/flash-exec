@@ -5,7 +5,15 @@ the numbers. Each uses a single H100 80 GB. The text serving tests
 time local clients with tokenized inputs and exclude HTTP. The speech
 studies cover native scheduling and delivery of audio over HTTP.
 
-**Hopper prefill correction.** The [planning](planning-20261215/README.md),
+Start with the [default settings comparison](defaults-20261216/README.md).
+It keeps the model path as the only vLLM and SGLang constructor argument
+unless the run enables one-token MTP. Older studies sometimes fix the
+memory budget, disable prefix caching or vary other engine settings.
+Use the revision recorded with each study to replay it. The current
+benchmark tools use `--fixed-budgets` to select the earlier profile.
+
+**Hopper prefill correction.** The [default settings](defaults-20261216/README.md),
+[planning](planning-20261215/README.md),
 [frame controls](frames-20261215/README.md) and [split-page](slices-20261215/README.md)
 studies use FlashInfer 0.7.7.
 Earlier Qwen3 studies used 0.7.4.
@@ -17,6 +25,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [How do the engines perform at their defaults?](defaults-20261216/README.md) | Qwen3 and Qwen3.5 at 8–64 clients across 360 GSM8K passes | First timed pass and repeats, strict hits, output rate, latency and CPU use |
 | [How long should a prompt wait?](admission-20261215/README.md) | Qwen3.5-0.8B with continuous requests, fixed rates and alternating bursts | First-token, dispatch and completion p95 with immediate, delayed and load-dependent admission |
 | [Which thread spends the CPU time?](frames-20261215/threads/README.md) | Qwen3-0.6B with 64 clients, 192 passes | Worker, streaming client and process CPU clocks with 2 and 12 allowed cores |
 | [What does the sender window cost?](frames-20261215/README.md) | Qwen3-0.6B with 64 clients, 576 passes | Two frame windows, sender operations, poll intervals, copy streams and graph replay |
@@ -63,8 +72,12 @@ sender compositions. Change the prompt, choose a schedule and seek
 through the measured chunk deliveries. [Add locally generated speech](omni-20261215/reproduce.md#hear-the-reply)
 to hear the effect of changing the first audio window.
 
-**Inference on one GPU** opens on the Qwen3 planning study.
+**Inference on one GPU** opens on the first timed pass at 64 clients.
+Use **More studies** for the earlier comparisons.
 
+- **Engine defaults** opens at `flash-exec-h100.html#defaults`. Change
+  the model, client count or pass group. Compare grades question by
+  question across engines, cards, repeat passes and Qwen3.5 draft modes.
 - **Frame controls** opens at `flash-exec-h100.html#frames`. Compare the
   sender window with a hand-written FIFO, then change the frame depth,
   planning point, copy stream, operator implementation or graph replay.
