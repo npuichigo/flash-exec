@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="832" height="832" viewBox="0 0 416 416" role="img" aria-labelledby="title desc">
   <title id="title">Flash Exec · Streaming text and speech with C++ senders</title>
-  <desc id="desc">The first token of A starts two branches. Keep reading A and start request B with that token. Both replies complete one combined sender.</desc>
+  <desc id="desc">When the GPU verifies a draft, the host can publish tokens while the GPU prepares the next draft. The joined sender completes before frame reuse.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1=".15" x2="1" y2=".8">
       <stop stop-color="#0a1825"/>
@@ -26,21 +26,21 @@
     <text x="131" y="56" font-size="44" font-weight="900" text-anchor="start" fill="#eff9ff" letter-spacing="-1.45">Flash Exec</text>
     <text x="208" y="88" font-size="16" font-weight="600" text-anchor="middle" fill="#b3cbd5" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">C++20  /  stdexec  /  CUDA</text>
     <path d="M24 108H392" stroke="#3c6571" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="208" y="136" font-size="15" font-weight="600" text-anchor="middle" fill="#b3cbd5" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">stream.next()</text>
-    <text x="208" y="164" font-size="23" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">First token of A</text>
+    <text x="208" y="136" font-size="15" font-weight="600" text-anchor="middle" fill="#b3cbd5" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">GPU / MTP</text>
+    <text x="208" y="164" font-size="23" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Verify a draft</text>
     <path d="M208 186H127Q104 186 104 209V224M97 217L104 224L111 217" stroke="#68ffd1" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
     <path d="M208 186H289Q312 186 312 209V224M305 217L312 224L319 217" stroke="#ffc074" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="208" cy="186" r="12" fill="#eff9ff" opacity=".1"/>
     <circle cx="208" cy="186" r="5" fill="#eff9ff"/>
-    <text x="104" y="252" font-size="14" font-weight="800" text-anchor="middle" fill="#68ffd1" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">collect(…)</text>
-    <text x="104" y="278" font-size="20" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Keep reading A</text>
-    <text x="312" y="252" font-size="14" font-weight="800" text-anchor="middle" fill="#ffc074" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">engine.generate(…)</text>
-    <text x="312" y="278" font-size="20" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Start B with that ID</text>
+    <text x="104" y="252" font-size="14" font-weight="800" text-anchor="middle" fill="#68ffd1" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">publish(ids)</text>
+    <text x="104" y="278" font-size="20" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Stream tokens</text>
+    <text x="312" y="252" font-size="14" font-weight="800" text-anchor="middle" fill="#ffc074" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">updated.wait()</text>
+    <text x="312" y="278" font-size="20" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Next draft ready</text>
     <path d="M104 298V309Q104 329 127 329H208" stroke="#68ffd1" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
     <path d="M312 298V309Q312 329 289 329H208" stroke="#ffc074" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="208" cy="329" r="12" fill="#eff9ff" opacity=".1"/>
     <circle cx="208" cy="329" r="5" fill="#eff9ff"/>
     <text x="208" y="361" font-size="15" font-weight="600" text-anchor="middle" fill="#b3cbd5" letter-spacing="0" font-family="SFMono-Regular, Consolas, Liberation Mono, monospace">when_all</text>
-    <text x="208" y="389" font-size="23" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Both replies</text>
+    <text x="208" y="389" font-size="23" font-weight="800" text-anchor="middle" fill="#eff9ff" letter-spacing="0">Reuse frame</text>
   </g>
 </svg>
