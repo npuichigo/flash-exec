@@ -21,6 +21,10 @@ can interrupt the wait. GPU completion is observed on a subsequent poll.
 | Qwen3-0.6B | 64 | 50 µs | 662–664 | 1.73 | 135.58 | 13.63 | 2.326 |
 | Qwen3-4B | 64 | 0 µs | 1196 | 20.31 | 65.23 | 25.05 | 6.706 |
 | Qwen3-4B | 64 | 50 µs | 1194–1196 | 4.43 | 65.36 | 26.70 | 7.035 |
+| Qwen3.5-0.8B ordinary | 64 | 0 µs | 670 | 16.82 | 47.75 | 27.08 | 5.383 |
+| Qwen3.5-0.8B ordinary | 64 | 50 µs | 670 | 4.11 | 47.82 | 20.45 | 5.376 |
+| Qwen3.5-0.8B one-token MTP | 64 | 0 µs | 675 | 11.01 | 76.78 | 18.26 | 5.636 |
+| Qwen3.5-0.8B one-token MTP | 64 | 50 µs | 675 | 3.59 | 76.44 | 20.52 | 5.653 |
 
 Each process served all 1,319 GSM8K questions three times after two
 warmups. We started four fresh processes per model in the order
@@ -28,6 +32,13 @@ warmups. We started four fresh processes per model in the order
 per-pass p95s. The hit range covers all six. Small timing changes can
 alter which requests share a batch. The greedy outputs can differ.
 We regraded the saved IDs before publishing.
+
+On Qwen3.5, the output IDs matched across all twelve passes **within
+each decoding mode**. With one-token multi-token prediction (MTP), the
+wait saved 67% of CPU time. First-token p95 increased by 2.26 ms, while
+the p95 gap between tokens changed by 0.017 ms. Changing the wait left
+the [difference in strict scores between engines](../targets-20261216/peers.md)
+unexplained.
 
 For a single-client latency check, we used the first 64 questions on
 0.6B, one warmup and two timed passes per process. CPU time went from
@@ -54,7 +65,7 @@ defaults limit what it says about throughput or individual threads.
 ## Reproduce
 
 Follow the [model, dataset and environment instructions](../defaults-20261216/reproduce.md).
-We used that study's native library and the same token-to-text path in
+For Qwen3 we used that study's native library and the same token-to-text path in
 both arms. The benchmark rejects polling overrides in its defaults
 profile. To replay the old and new defaults with one library, export
 two client copies from [the tested revision](https://github.com/npuichigo/flash-exec/tree/12375f5)
@@ -74,6 +85,17 @@ for run in tools-a wait-a wait-b tools-b; do
 done
 python results/progress-20261216/table.py
 ```
+
+For Qwen3.5 use the [Qwen3.5 export](../../docs/guide.md#qwen35-with-multi-token-prediction)
+and the [fc225e9](https://github.com/npuichigo/flash-exec/tree/fc225e9)
+native library for both settings. We used the original `12375f5` client
+for active polling and [f90d54d](https://github.com/npuichigo/flash-exec/tree/f90d54d)
+for the wait. To reproduce that pair replace the `cp` and `sed` lines
+above with `mkdir "$dir/wait"` and `git archive f90d54d tools | tar -x
+--strip-components=1 -C "$dir/wait"`. Add `--qwen35 --draft-tokens 1`
+to the command for MTP. Repeat in a fresh directory with `--qwen35
+--draft-tokens 0` for ordinary decoding. The local checkpoint directory
+was called `weights` in these reports.
 
 For the single-client check change to `--clients 1 --limit 64 --warmup 1
 --repeat 2`. For the peer run use the same flags as the 64-client test,
