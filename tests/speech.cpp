@@ -84,10 +84,11 @@ struct Request {
     Talker talker;
     Codec codec;
     Sink sink;
+    tts::Playback playback{20};
     tts::Pipeline<Talker, Codec, Sink> pipeline;
-    Request(Slots& plan, int slot, int id, int length)
+    Request(Slots& plan, int slot, int id, int length, bool deadlines)
         : talker{plan, slot, length}, codec{plan, slot}, sink{id, slot},
-          pipeline({128, 1, 4}, talker, codec, sink) {}
+          pipeline({128, 1, 4}, talker, codec, sink, deadlines ? &playback : nullptr) {}
     auto stream() { return pipeline.stream(); }
     void poll() noexcept { pipeline.poll(); }
 };
@@ -96,6 +97,7 @@ struct Simulation {
     Slots& plan;
     int tick = 0, next = 0, current[2]{-1, -1}, complete = 0;
     bool refill = false;
+    bool deadlines = false;
 
     Changes take() {
         Changes input;
@@ -125,7 +127,7 @@ struct Simulation {
         assert(current[slot] == -1);
         current[slot] = id;
         if (id == 4) refill = slot == 1 && current[0] == 0;
-        return std::make_unique<Active<Request>>(plan, slot, id, lengths[id]);
+        return std::make_unique<Active<Request>>(plan, slot, id, lengths[id], deadlines);
     }
 
     void finish(int slot, Active<Request>& work) {
@@ -149,10 +151,11 @@ struct Simulation {
     }
 };
 
-void simulate(bool failure) {
+void simulate(bool failure, bool deadlines = false) {
     Sim decode, wave(true);
     Slots plan(2, {&decode, &wave});
     Simulation s{plan};
+    s.deadlines = deadlines;
     if (failure) decode.fail = 6;
     try {
         serve(2, s, s, plan);
@@ -166,6 +169,68 @@ void simulate(bool failure) {
     assert(std::ranges::any_of(decode.launches,
                                [](auto& b) { return b.size() == 2 && b[0].begin != b[1].begin; }));
     assert(!decode.drains && !wave.drains);
+}
+
+void deadlines() {
+    using namespace std::chrono_literals;
+    using tts::Playback;
+    Playback::Time start{};
+    Playback early(20), late(20), waiting(20), buffered(20);
+    early.delivered(start, 1);
+    late.delivered(start + 5ms, 1);
+    buffered.delivered(start, 3);
+    assert(!early.due(start + 59ms) && early.due(start + 60ms));
+    auto now = start + 65ms;
+    assert(early.rank(now, true, 3) < late.rank(now, true, 2));
+    assert(late.rank(now, true, 2) < waiting.rank(now, true, 1));
+    assert(waiting.rank(now, true, 1) < waiting.rank(now, false, 0));
+    assert(waiting.rank(now, false, 1) < early.rank(now, false, 0));
+    assert(early.rank(now, false, 1) < buffered.rank(now, true, 0));
+    assert(!waiting.due(now));
+
+    // Both lanes are ready. An urgent codec row beats the older
+    // prompt, carries a compatible listener and leaves the rest queued.
+    struct Recorder : Sim {
+        std::vector<int>& order;
+        int lane;
+        Recorder(std::vector<int>& log, int i) : order(log), lane(i) {}
+        void launch(int key, std::span<const Route> rows) {
+            order.push_back(lane);
+            Sim::launch(key, rows);
+        }
+    };
+    std::vector<int> order;
+    Recorder decode(order, 0), codec(order, 1);
+    codec.max_size = 2;
+    Plan<Recorder, 2> plan(5, {&decode, &codec});
+    Playback clocks[]{waiting, buffered, buffered, early, late};
+    auto rank = [&](size_t lane, int slot, std::uint64_t seq) {
+        return clocks[slot].rank(now, lane == 1, seq);
+    };
+    plan.offer(0, 0, 0, 0);
+    plan.offer(1, 0, 1, 0);
+    plan.offer(1, 1, 5, 1);
+    plan.offer(1, 2, 5, 2);
+    plan.offer(1, 4, 7, 4);
+    plan.offer(1, 3, 5, 3);
+    plan.dispatch(rank);
+    assert((order == std::vector<int>{1, 0}));
+    assert(plan.retire() == (bit(0) | bit(1) | bit(3)));
+    assert(plan.take(0, 0)->token == 0);
+    assert(plan.take(1, 3)->token == 3);
+    assert(plan.take(1, 1)->token == 1);
+    for (int slot : {4, 0, 2}) {
+        plan.dispatch(rank);
+        assert(plan.retire() == bit(slot));
+        assert(plan.take(1, slot)->token == slot);
+    }
+
+    // Stack early deliveries on the existing buffer. After a gap,
+    // restart playback at acceptance time instead of accruing debt.
+    early.delivered(now, 1);
+    assert(!early.due(start + 139ms) && early.due(start + 140ms));
+    early.delivered(start + 200ms, 1);
+    assert(!early.due(start + 259ms) && early.due(start + 260ms));
 }
 
 void ordering() {
@@ -287,6 +352,15 @@ void listeners() {
     std::vector<std::unique_ptr<Active<Listener>>> jobs;
     for (int i = 0; i < 8; ++i)
         jobs.push_back(std::make_unique<Active<Listener>>(pool, i, release));
+    // Four workers. Prioritize the last four slots for the first wave.
+    // No more callbacks can start until the owner drains a return.
+    pool.dispatch([](int slot, std::uint64_t) noexcept { return -slot; });
+    {
+        std::unique_lock lock(mutex);
+        assert(wake.wait_for(lock, std::chrono::seconds(5), [&] { return returns.ready; }));
+    }
+    auto first = returns.drain();
+    assert(first && !(first & 0xf));
     auto wait = [&](int from) {
         while (!std::all_of(jobs.begin() + from, jobs.end(), [](auto& j) { return j->poll(); })) {
             pool.dispatch();
@@ -311,6 +385,7 @@ void listeners() {
 } // namespace
 
 int main() {
+    deadlines();
     ordering();
     limited_replay();
     independent();
@@ -325,5 +400,7 @@ int main() {
     assert(input.requests[0].schedule == 1 && input.requests[1].schedule == 2);
     simulate(false);
     simulate(true);
+    simulate(false, true);
+    simulate(true, true);
     std::cout << "Speech batching, staggered admission, refill and cancellation passed\n";
 }

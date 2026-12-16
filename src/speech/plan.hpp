@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -6,6 +7,8 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace flash::speech {
@@ -25,6 +28,13 @@ using Mask = std::uint64_t;
 constexpr Mask bit(int slot) noexcept {
     return Mask{1} << slot;
 }
+
+// Preserve stage order and serve the oldest offer at each stage.
+struct Fifo {
+    auto operator()(size_t lane, int, std::uint64_t order) const noexcept {
+        return std::pair{lane, order};
+    }
+};
 
 // A request can be ready at several stages at once. Each coroutine
 // records its next operation directly in its slot. The tick selects
@@ -49,16 +59,17 @@ template <class Driver, size_t N> class Plan {
     std::uint64_t order_ = 0;
     std::exception_ptr failure_;
 
-    int oldest(size_t lane, Mask rows) const noexcept {
+    int pick(size_t lane, Mask rows, const auto& rank) const {
+        auto priority = [&](int slot) { return rank(lane, slot, slots_[slot][lane].order); };
         int first = std::countr_zero(rows);
         for (rows &= rows - 1; rows; rows &= rows - 1) {
             int slot = std::countr_zero(rows);
-            if (slots_[slot][lane].order < slots_[first][lane].order) first = slot;
+            if (priority(slot) < priority(first)) first = slot;
         }
         return first;
     }
 
-    Mask select(size_t lane, Mask ready, int key) const {
+    Mask select(size_t lane, Mask ready, int key, const auto& rank) const {
         Mask matches = 0;
         for (; ready; ready &= ready - 1) {
             int slot = std::countr_zero(ready);
@@ -72,7 +83,7 @@ template <class Driver, size_t N> class Plan {
         // unselected offers in place with their original arrival order.
         Mask selected = 0;
         while (limit--) {
-            Mask row = bit(oldest(lane, matches));
+            Mask row = bit(pick(lane, matches, rank));
             selected |= row;
             matches &= ~row;
         }
@@ -96,14 +107,30 @@ template <class Driver, size_t N> class Plan {
         stage.ready |= bit(slot);
     }
 
-    void dispatch() {
+    // The best ready row selects the shape. Compatible rows can ride
+    // along even if less urgent. Keep the row map in slot order for take().
+    template <class Rank = Fifo> void dispatch(Rank rank = {}) {
+        struct Choice {
+            size_t lane;
+            int slot;
+        };
+        std::array<Choice, N> choices;
+        size_t n = 0;
         for (size_t lane = 0; lane < N; ++lane) {
             auto& s = stages_[lane];
             if (!s.ready || s.busy) continue;
-            // The oldest offer selects the shape. A busy decode loop
-            // cannot starve a prefill or a different window size.
-            int key = slots_[oldest(lane, s.ready)][lane].key;
-            s.rows = select(lane, s.ready, key);
+            choices[n++] = {lane, pick(lane, s.ready, rank)};
+        }
+        auto ready = std::span(choices).first(n);
+        if constexpr (!std::is_same_v<Rank, Fifo>) {
+            std::ranges::sort(ready, {}, [&](Choice c) {
+                return rank(c.lane, c.slot, slots_[c.slot][c.lane].order);
+            });
+        }
+        for (auto [lane, anchor] : ready) {
+            auto& s = stages_[lane];
+            int key = slots_[anchor][lane].key;
+            s.rows = select(lane, s.ready, key, rank);
             size_t count = 0;
             for (Mask m = s.rows; m; m &= m - 1) {
                 int slot = std::countr_zero(m);

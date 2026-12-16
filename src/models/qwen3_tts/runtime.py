@@ -67,11 +67,22 @@ def _inputs(prompt, text, voice, language, seed, capacity, limit):
 
 
 class BatchOptions(ct.Structure):
-    _fields_ = [("generation", Options), ("history", ct.c_int), ("mixed", ct.c_void_p)]
+    _fields_ = [
+        ("generation", Options),
+        ("history", ct.c_int),
+        ("playback_reserve_ms", ct.c_int),
+        ("mixed", ct.c_void_p),
+    ]
 
 
 class Batcher(batching.Batcher):
-    """One shared Talker and one streaming codec for independently arriving requests."""
+    """One shared Talker and one streaming codec for independently arriving requests.
+
+    By default, the oldest offer chooses each batch shape. Set playback_reserve_ms
+    to prioritize listeners approaching an empty buffer, then first audio. When
+    first < chunk, playback can refill with another first-sized chunk. Playback
+    is estimated from completed audio callbacks at 24 kHz.
+    """
 
     def __init__(
         self,
@@ -87,10 +98,18 @@ class Batcher(batching.Batcher):
         sample=True,
         replay_streams=2,
         mix_prompts=False,
+        playback_reserve_ms=None,
     ):
         _validate(capacity, limit, first, chunk)
         if not isinstance(mix_prompts, bool):
             raise TypeError("mix_prompts must be a bool")
+        if playback_reserve_ms is not None:
+            if isinstance(playback_reserve_ms, bool) or not isinstance(
+                playback_reserve_ms, int
+            ):
+                raise TypeError("playback_reserve_ms must be an integer or None")
+            if not 0 <= playback_reserve_ms <= 2**31 - 1:
+                raise ValueError("playback_reserve_ms must be a nonnegative int32")
         self._prompt = model.prompt
         self._capacity = capacity
         self._limit = limit
@@ -106,7 +125,10 @@ class Batcher(batching.Batcher):
                 mix_prompts=mix_prompts,
             )
             return backend, BatchOptions(
-                Options(limit, first, chunk), backend.history, backend.mixed
+                Options(limit, first, chunk),
+                backend.history,
+                -1 if playback_reserve_ms is None else playback_reserve_ms,
+                backend.mixed,
             )
 
         super().__init__(

@@ -1,5 +1,6 @@
 #pragma once
 #include "flash/progress.hpp"
+#include "playback.hpp"
 #include <exec/variant_sender.hpp>
 #include <algorithm>
 #include <span>
@@ -30,6 +31,7 @@ template <class Talker, class Codec, class Sink> class Pipeline {
     FrameQueue<Codec, Segment, std::span<float>> codec_;
     Milestones ready_;
     Sink& sink_;
+    const Playback* playback_;
 
     ex::task<void> speak() {
         auto stop = co_await ex::read_env(ex::get_stop_token);
@@ -51,9 +53,25 @@ template <class Talker, class Codec, class Sink> class Pipeline {
         auto stop = co_await ex::read_env(ex::get_stop_token);
         int first = 0;
         for (;;) {
-            const int target = first + (first ? options_.chunk : options_.first);
-            const int count = co_await ready_.after_or_end(target);
-            if (stop.stop_requested() || count == first) co_return;
+            int target = first + (first ? options_.chunk : options_.first);
+            // Reconsider a long window as frames arrive. An early refill
+            // must use a complete captured width. Padding a partial
+            // non-final window would advance the native codec's history.
+            int refill = first + options_.first;
+            int next = playback_ ? std::min(target, refill) : target;
+            int count;
+            for (;;) {
+                count = co_await ready_.after_or_end(next);
+                if (stop.stop_requested() || count == first) co_return;
+                // EOS can coincide with the exact milestone. In that
+                // case no later frame will wake this request again.
+                if (!playback_ || count >= target || ready_.finished()) break;
+                if (playback_->due(Playback::Clock::now())) {
+                    target = refill;
+                    break;
+                }
+                next = count + 1;
+            }
             const int end = std::min(count, target);
             Segment span{std::max(0, first - context), first, end};
             auto pcm = co_await codec_.step(0, span);
@@ -67,8 +85,9 @@ template <class Talker, class Codec, class Sink> class Pipeline {
     }
 
   public:
-    Pipeline(Options options, Talker& talker, Codec& codec, Sink& sink)
-        : options_(options), talker_(talker), codec_(codec), sink_(sink) {
+    Pipeline(Options options, Talker& talker, Codec& codec, Sink& sink,
+             const Playback* playback = nullptr)
+        : options_(options), talker_(talker), codec_(codec), sink_(sink), playback_(playback) {
         options.validate();
     }
 

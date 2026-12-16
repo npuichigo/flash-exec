@@ -11,8 +11,8 @@ namespace flash::speech {
 // stays leased until the joined sender completes, including the last
 // waveform delivery. The inbox wakes the same thread for new arrivals,
 // cancellation and shutdown.
-template <class Service, class Inbox, class Planner>
-void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
+template <class Service, class Inbox, class Planner, class Dispatch>
+void serve(int slots, Service& service, Inbox& inbox, Planner& plan, Dispatch dispatch) {
     using Work = decltype(service.admit(0, Admission{}));
     std::vector<Work> active(slots);
     int live = 0;
@@ -49,8 +49,7 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
             }
 
             if (!live && closed) return;
-            plan.dispatch();
-            service.dispatch();
+            dispatch(active);
             inbox.wait(live == 0);
         }
     } catch (...) {
@@ -68,5 +67,13 @@ void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
         }
         throw;
     }
+}
+
+template <class Service, class Inbox, class Planner>
+void serve(int slots, Service& service, Inbox& inbox, Planner& plan) {
+    serve(slots, service, inbox, plan, [&](const auto&) {
+        plan.dispatch();
+        service.dispatch();
+    });
 }
 } // namespace flash::speech

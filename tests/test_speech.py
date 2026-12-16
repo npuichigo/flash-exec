@@ -24,6 +24,28 @@ LOUD = struct.pack("<h", -328) * BLOCK
 
 
 class ServerOptions(unittest.TestCase):
+    def test_tts_playback(self):
+        cmd = ["tts", "--snapshot", "model", "--backend", "cuda"]
+        self.assertIsNone(parse_args(cmd).playback_reserve_ms)
+        self.assertEqual(parse_args(cmd).chunk, 4)
+        args = parse_args(
+            cmd + ["--max-batch", "8", "--chunk", "16", "--playback-reserve-ms", "20"]
+        )
+        self.assertEqual((args.chunk, args.playback_reserve_ms), (16, 20))
+        for opts in (
+            "--playback-reserve-ms 20",
+            "--max-batch 8 --playback-reserve-ms -1",
+            "--max-batch 8 --playback-reserve-ms 2147483648",
+            "--chunk 0",
+            "--chunk 65",
+        ):
+            with (
+                self.subTest(opts=opts),
+                patch("sys.stderr", io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                parse_args(cmd + opts.split())
+
     def omni(self, *args):
         return parse_args(["omni", "--snapshot", "model", *args])
 
