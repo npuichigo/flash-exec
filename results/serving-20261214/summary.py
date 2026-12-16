@@ -103,13 +103,15 @@ def check_suite(trials):
     # as the benchmark CLI. The interface study also matches the two paths.
     for native in (False, True):
         list(compare((name, d) for name, d in trials if (d["engine"] == "native") == native))
-    fields = COMMON + ("model", "context", "slots", "clients", "rows", "warmup",
-                       "warmup_questions", "warmup_cap", "arrival_sha256")
+    defaults = trials[0][1].get("engine_defaults", False)
+    fields = COMMON + ("model", "clients", "warmup", "warmup_questions", "warmup_cap", "arrival_sha256")
+    if not defaults:
+        fields += ("context", "slots", "rows")
     for name, d in trials:
         check_case(name, d)
         require(all(d.get(k) == trials[0][1].get(k) for k in fields), name)
         require(d.get("temperature", 0) == 0 and d.get("dtype", "bfloat16") == "bfloat16"
-                and not d.get("prefix_cache") and not d.get("thinking"), name)
+                and (defaults or not d.get("prefix_cache")) and not d.get("thinking"), name)
         if "/readback/" in name:
             config = Path(name).name.split(".")[0]
             require(d["depth"] == int(config[-1])

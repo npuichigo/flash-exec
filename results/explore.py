@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
+DEFAULTS = "defaults-20261216"
 OVERHEAD = "overhead-20261214"
 HOST = "host-20261215"
 HYBRID = "qwen35-20261215"
@@ -350,7 +351,27 @@ def admission():
                    last=float(r["completion_p95_ms"]))
 
 
+def defaults():
+    flags = outcomes(DEFAULTS)
+    phases = {"first": ("First timed pass", (0,)), "repeat": ("Repeats", (1, 2)),
+              "all": ("All passes", (0, 1, 2))}
+    for row in rows(DEFAULTS):
+        phase, indices = phases[row["phase"]]
+        case = row["case"]
+        tag = f"{row['model']}/scale-{row['clients']}/{case}"
+        grades = [flags[f"{tag}.{order}", i] for order in "ab" for i in indices]
+        engine, _, draft = case.partition("-")
+        label = NAMES[engine] + {"": "", "0": " · AR", "1": " · MTP"}[draft]
+        yield dict(mode="defaults", source=DEFAULTS, model=model(row["model"]), engine=engine,
+                   label=label, clients=int(row["clients"]), phase=phase, passes=len(grades),
+                   flags=grades, low=int(row["min_correct"]), high=int(row["max_correct"]),
+                   good=float(row["correct_s"]), tokens=float(row["output_tokens_s"]),
+                   first=float(row["first_p95_ms"]), gap=float(row["gap_p95_ms"]),
+                   last=float(row["latency_p95_ms"]), cores=float(row["cpu_cores"]))
+
+
 def observations():
+    yield from defaults()
     yield from overhead()
     yield from planning()
     yield from frames()
