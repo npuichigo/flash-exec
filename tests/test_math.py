@@ -315,12 +315,21 @@ class OptionTests(unittest.TestCase):
         for args in (("vllm", "--full-graphs"), ("sglang", "--sglang-mixed-chunk"),
                      ("vllm", "--vllm-suffix", "3"), ("sglang", "--context", "512"),
                      ("flash", "--depth", "1"), ("flash", "--poll-us", "5"),
+                     ("flash", "--poll-us", "0"),
                      ("vllm", "--slots", "32"), ("sglang", "--rows", "1024")):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.parse(*args)
         with patch.dict(os.environ, FLASH_GRAPHS="0"), redirect_stderr(io.StringIO()), \
                 self.assertRaises(SystemExit):
             self.parse("flash")
+
+    def test_poll_defaults(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(self.parse("flash").poll_us, 50)
+        self.assertEqual(self.parse("flash", "--fixed-budgets").poll_us, 0)
+        self.assertEqual(self.parse("flash", "--fixed-budgets", "--poll-us", "77").poll_us, 77)
+        for name in ("sglang", "vllm"):
+            self.assertEqual(self.parse(name).poll_us, 0)
 
     def test_resolved_limits(self):
         engine = Mock()

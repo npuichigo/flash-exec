@@ -12,6 +12,10 @@ memory budget, disable prefix caching or vary other engine settings.
 Use the revision recorded with each study to replay it. The current
 benchmark tools use `--fixed-budgets` to select the earlier profile.
 
+The original default-settings runs used active polling. The
+[text worker comparison](progress-20261216/README.md) measures the
+current 50 µs wait against that baseline, including process CPU time.
+
 **Hopper prefill correction.** The [default settings](defaults-20261216/README.md),
 [planning](planning-20261215/README.md),
 [frame controls](frames-20261215/README.md) and [split-page](slices-20261215/README.md)

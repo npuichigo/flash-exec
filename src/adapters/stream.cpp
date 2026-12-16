@@ -144,7 +144,7 @@ struct Session {
 // Flat C layout shared with _Config in flash_stream.py. Validate its size
 // before reading fields. Only the constructor borrows this configuration.
 struct Config {
-    int slots, context, rows, depth, poll_us = 0;
+    int slots, context, rows, depth, poll_us = Limits::default_poll_us;
     float temperature = 0, top_p = 1;
     unsigned seed = 0;
     int qwen35 = 0, draft_vocab = 0, graphs = 1, early_readback = 1, check_before_launch = 1;
@@ -200,7 +200,7 @@ extern "C" void* flash_stream_open_config(const char* model, const Config* confi
 extern "C" void* flash_stream_open_top20(const char* model, int slots, int context, int rows, int depth,
                                          float temperature, float top_p, unsigned seed, int* fd,
                                          char* error, size_t bytes) noexcept {
-    Config c{slots, context, rows, depth, 0, temperature, top_p, seed};
+    Config c{slots, context, rows, depth, Limits::default_poll_us, temperature, top_p, seed};
     return flash_stream_open_config(model, &c, sizeof(c), fd, error, bytes);
 }
 #ifdef FLASH_EXEC_QWEN35

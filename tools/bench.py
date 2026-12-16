@@ -12,6 +12,8 @@ from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
 
+from flash_stream import DEFAULT_POLL_US
+
 
 def flash_settings():
     names = ("ATTENTION", "BACKEND", "BUCKETS", "COPY_STREAM", "FA3_DECODE", "FAST",
@@ -222,7 +224,7 @@ def main():
         info.update(binary=args.binary.name, version=hashlib.sha256(args.binary.read_bytes()).hexdigest(),
                     rows=args.rows, settings=flash_settings(), backend=os.getenv("FLASH_BACKEND", "custom"),
                     operator_path=os.getenv("FLASH_OPS", "sender"), frame_depth=int(os.getenv("FLASH_DEPTH", 2)),
-                    poll_us=int(os.getenv("FLASH_POLL_US", 0)),
+                    poll_us=int(os.getenv("FLASH_POLL_US", DEFAULT_POLL_US)),
                     prefill_delay_steps=int(os.getenv("FLASH_PREFILL_DELAY_STEPS", "0")),
                     prefill_delay_min_decode=int(os.getenv("FLASH_PREFILL_DELAY_MIN_DECODE", "0")),
                     fast_kernels_requested=os.getenv("FLASH_FAST", "1") != "0",
