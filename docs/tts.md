@@ -72,6 +72,9 @@ partials, updates the residual and computes the next RMSNorm. This
 uses 2 MiB of reusable scratch per session. Larger prompts keep the
 cuBLAS path. Changing the reduction order can change sampled audio.
 
+See the [32- and 64-client measurements](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/projections.md)
+for audio throughput, playback timing, frame-limit errors and transcripts.
+
 [Qwen3-0.6B](guide.md#command-line) uses the same kernels for text.
 Both models accumulate in FP32. The Talker keeps the normalized input
 in FP32 until after applying the learned scale. The text model rounds

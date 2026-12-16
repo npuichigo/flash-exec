@@ -10,6 +10,8 @@ All 30 pairs produced byte-identical audio. Both paths use stdexec.
 
 These are **single-request** tests. For arrivals during active generation,
 see the [continuous batching study](load.md) and [repeated runs up to 64 clients](batches.md).
+For a comparison of two GPU implementations behind the same sender
+graph, see the [Hopper projection study](projections.md).
 A [separate placement experiment](placement.md)
 keeps the same CUDA Graphs and changes both the dependency and the
 number of replay streams. The codec can start early even on one stream.
