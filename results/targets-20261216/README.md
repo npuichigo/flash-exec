@@ -11,6 +11,10 @@ every proposal generated identical token IDs on all 1,319 questions.**
 We also got matching outputs from ordinary decoding and MTP when we
 matched both the target row count and the attention implementation.
 
+The [cross-engine follow-up](peers.md) checks where the 11–18 question
+gap to vLLM came from, including an FP32 replay of the first differing
+choice at 2,057 distinct input prefixes.
+
 [Comparisons](summary.csv) · [Reports](reports) · [Grades](outcomes.tsv) · [Reply groups](groups.tsv) · [Sender controls](../joins-20261216/README.md)
 
 ## Change one thing at a time
