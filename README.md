@@ -3,148 +3,211 @@
   <img src="docs/senders.svg" alt="Flash Exec. After draft verification the host publishes tokens while the GPU prepares the next draft. The frame can be reused when both finish.">
 </picture>
 
-**Flash Exec is a C++20 inference engine for streaming text and speech.**
-We built it to explore how [`std::execution`](https://eel.is/c++draft/exec)
-can express real serving schedules across CPU threads and CUDA streams.
-The implementation uses [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec).
+**Flash Exec is a C++20 engine for streaming text and speech on one GPU.**
+We use [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec) to explore
+how C++26 [`std::execution`](https://eel.is/c++draft/exec) can express
+dependencies across CPU threads, CUDA streams and model stages.
 
-A token can be ready for the client while the GPU is still using the
-request’s memory. Which operation should wake the client? Which one
-should let the scheduler reuse the memory?
+**[Building a GPU inference engine with C++ std::execution](https://npuichigo.github.io/flash-exec/)** · [中文版](https://npuichigo.github.io/flash-exec/zh.html) · [Seven runnable examples (ZIP)](https://npuichigo.github.io/flash-exec/examples.zip)
 
-[Run on CPU](#run-the-example) · [Follow one tick](docs/tick.md) · [Models](#run-with-real-models) · [H100 results](#h100-results) · [Design](docs/design.md) · [Apache 2.0](LICENSE)
+[Run Qwen3 on an H100](docs/guide.md#generate-tokens-on-an-h100) · [CPU quick start](#try-it-on-cpu) · [Models](#run-with-real-models) · [H100 results](#h100-results) · [Design](docs/design.md) · [Apache 2.0](LICENSE)
 
-## Publish now, reuse later
+## A slow client, a busy GPU
 
-In Qwen3.5 multi-token prediction (MTP), the GPU checks a proposed
-token. We can read back the verified IDs while it prepares the next
-draft. Here is the [verification window](src/engine/verification.hpp)
-with error handling omitted. `ex` is our alias for `stdexec`.
+In a [Qwen3-0.6B test](https://npuichigo.github.io/flash-exec/#blocked-write),
+we blocked the first write to a client, then submitted another question.
+**The model finished the second answer while the first write was still
+blocked.** The first client received every token in order.
+
+Each `co_await` below starts a **sender**, an object describing an
+asynchronous operation. `io` schedules the write on an I/O worker.
 
 ```cpp
-auto publish =
-    readbacks.step(id, batch)
-    | ex::then([&](auto ids) {
-        frame.publish(ids);
-    });
+namespace ex = stdexec;
 
-return ex::when_all(
-    std::move(publish),
-    updated.wait());
+ex::task<void> reply(
+    flash::TokenStream ids,
+    auto io, auto write) {
+    for (;;) {
+        auto id = co_await ids.next();
+        if (!id) co_return;
+
+        auto send = [&] { write(*id); };
+        co_await (ex::schedule(io)
+                | ex::then(send));
+    }
+}
 ```
 
-A **sender** describes an operation. Composing senders gives you
-another sender. Here `then` runs when the worker sees the IDs are ready.
-It can stream the tokens and check for a stop. The worker can retire the
-frame when `when_all` completes, after both publication and the
-device update.
+`ids.next()` delivers a token or signals the end of the stream.
+While `write` runs, this client's coroutine suspends. The engine
+keeps scheduling GPU work and the [token stream](src/engine/token_stream.cpp)
+buffers unread IDs up to the request's output limit.
 
-Move publication after the join and the client waits for both.
-**Changing the sender expression changes the schedule.** The same
-planner, CUDA kernels and buffers work either way.
+### Independent requests, one batch
 
-### Run the example
+**The coroutine's `task` is itself a sender.** Given two requests,
+`sky` and `sunset`, we can stream the first answer and collect the
+second as a single value. Both senders are lazy. `sync_wait` starts
+the combined operation and waits on the calling thread.
 
-Try asynchronous scheduling and readback on Linux with CMake 3.24+
-and a recent GCC or Clang. The default CPU build fetches a
-[pinned stdexec revision](cmake/Stdexec.cmake). It uses a deterministic
-[runner](examples/count_up.hpp) that increments token IDs.
+```cpp
+auto a = reply(
+    engine.stream(sky), io, write);
+auto b = engine.generate(sunset);
+
+auto both = ex::when_all(
+    std::move(a), std::move(b));
+auto result = ex::sync_wait(
+    std::move(both));
+```
+
+`when_all` joins the replies. **The engine batches the work.** Starting
+`generate` or the first `ids.next()` [queues a request](include/flash/engine.hpp).
+The [planner](src/engine/engine.cpp) assigns slots and chooses which
+requests share a forward pass. In a server, start each request as it
+arrives. [Watch a new prompt join a running batch](https://npuichigo.github.io/flash-exec/#batching).
+
+The same thread that plans batches also runs short continuations.
+Use [`engine.get_scheduler()`](https://npuichigo.github.io/flash-exec/#scheduler)
+with `ex::continues_on` to return to it after an I/O operation.
+
+## Run the examples
+
+After the [H100 build and weight export](docs/guide.md#generate-tokens-on-an-h100),
+[stream two Qwen3 replies](examples/stream_tokens.cpp) to stdout or
+trace two successive token readbacks.
+
+```sh
+model=build/qwen.fxq
+build/gpu/stream-tokens "$model"
+build/gpu/async-decode --await "$model"
+```
+
+### Try it on CPU
+
+To try the scheduler without a GPU or weights, use Linux, CMake 3.24+
+and GCC 12+ or Clang 16+. The default build fetches a
+[pinned stdexec revision](cmake/Stdexec.cmake).
 
 ```sh
 cmake -S . -B build/cpu \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build/cpu -j4
+build/cpu/first-token
 build/cpu/async-decode
 build/cpu/async-decode --await
-build/cpu/first-token
 ctest --test-dir build/cpu \
   --output-on-failure
 ```
 
-Both [decode examples](examples/async_decode.cpp) submit two steps
-and print **11, then 12**. [First token](examples/first_token.cpp)
-starts a second request with ID 11 while the first keeps streaming.
-Run `build/cpu/first-token --fail` to see an error skip the follow-up.
+[First token](examples/first_token.cpp) starts a follow-up with ID 11
+while the first request keeps streaming. Add `--fail` to see an invalid
+prompt skip the follow-up. Both [decode modes](examples/async_decode.cpp)
+use a [counter](examples/count_up.hpp) and return **11, then 12**.
 
 ## Inside the engine
 
 ### Async scheduling and readback
 
-The next decode step needs the last token **on the GPU**. The host
-can still be waiting for that same ID. For a two-token reply we
-can start both steps and then await the copies in order.
+Qwen3 saves each sampled ID on the GPU for the next decode step.
+A copy stream sends the same ID to the host for delivery and stop
+checks. The GPU can use its copy while the CPU is still waiting.
+
+In this [two-step example](examples/await_readback.hpp), `spawn_future`
+starts each step immediately. The coroutine then awaits the results in
+order. Awaiting the first step directly before starting the second would
+serialize submission.
 
 ```cpp
-auto a = ex::spawn_future(
+auto first = ex::spawn_future(
     frames.step(0, current),
     scope.get_token());
-auto b = ex::spawn_future(
+auto second = ex::spawn_future(
     frames.step(1, next),
     scope.get_token());
 
-deliver(co_await std::move(a));
-deliver(co_await std::move(b));
+deliver(co_await std::move(first));
+deliver(co_await std::move(second));
 ```
 
-The [coroutine](examples/await_readback.hpp) joins the scope even
-on error. The [serving loop](src/engine/engine.cpp#L356-L397) keeps
-connected operations in a [reusable window](include/flash/frames.hpp).
-When the runner allows it, the worker can plan the next batch before
-the first readback completes. If a request stops, the worker discards
-any extra output and holds the slot until outstanding work drains.
+The example joins the scope even on error. The [serving loop](src/engine/engine.cpp)
+can keep two decode batches in flight. Each uses a **frame**, a
+[reusable set of buffers and operation state](include/flash/frames.hpp).
+If the first step produces a stop token, the engine discards later IDs
+and holds the slot until its outstanding work finishes.
 
-Submit each request as it arrives. Starting `engine.generate(request)`
-queues the [connected operation itself](include/flash/engine.hpp).
-The batch planner admits requests into free slots and groups their
-next steps. A [runner](include/flash/batch.hpp) decides how to address
-the KV cache. Only a paged runner needs a page table.
+### Publish now, reuse later
 
-### One tick, two scheduling policies
+With [Qwen3.5 multi-token prediction](docs/design.md#publish-verified-tokens-while-the-next-draft-runs)
+(MTP), verified token IDs can reach the host while the GPU prepares the
+next draft. The client needs the IDs. Reusing the buffers requires both
+the CPU and the GPU to finish.
 
-A speech request [joins two coroutines](src/models/qwen3_tts/pipeline.hpp).
-`speak()` generates speech codes. `play()` waits for enough codes,
-runs the codec and sends audio. Each `stdexec::task` **is a sender**.
+Here is the [verification join](src/engine/verification.hpp) from the
+opening diagram, with error handling omitted.
 
 ```cpp
-auto stream() {
-    return ex::when_all(
-        until_finished(
-            ready_, speak()),
-        play());
-}
+auto step = ex::when_all(
+    readback | ex::then(publish),
+    updated.wait());
 ```
 
-One [progress thread](src/speech/serve.hpp) owns all the live slots.
-Each completion can resume a suspended coroutine. Its next `co_await`
-can offer a row to the [batch planner](src/speech/plan.hpp).
-Here four requests share one tick.
+`publish` can run as soon as the host sees the IDs. The engine reuses
+the frame only after `when_all` completes. Move `then(publish)` after
+`when_all` and the client waits for the GPU update too.
+[Try both schedules](https://npuichigo.github.io/flash-exec/#try-it)
+with either completion order. The CUDA kernels stay the same.
+
+### From tokens to speech
+
+In [Qwen2.5-Omni](src/models/qwen25_omni/pipeline.hpp), one coroutine
+generates text and features, another turns features into speech codes,
+and a third renders audio. Their combined sender describes one reply.
+
+```cpp
+return ex::when_all(
+    until_finished(features_, think()),
+    until_finished(codes_, talk()),
+    render());
+```
+
+`talk()` waits for features and `render()` waits for speech codes.
+`until_finished` signals the end of input so a consumer can process
+the last partial chunk. The tensors stay on the GPU. The host tracks
+how much input is ready.
+The [batch planner](src/speech/plan.hpp) groups compatible work across
+requests, and the [backend](docs/omni.md#choose-where-work-runs) can
+place the same three branches on one, two or three CUDA streams.
+
+<details>
+<summary>Qwen3-TTS · How a playback deadline changes the next batch</summary>
+
+In [Qwen3-TTS](src/models/qwen3_tts/pipeline.hpp), `speak()` generates
+speech codes and `play()` waits for enough codes to render the next
+audio chunk. A [single thread](src/speech/serve.hpp) advances all the
+requests. Here is one pass through that loop with four listeners.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/tick-small.svg">
   <img src="docs/tick.svg" alt="FIFO sends C's 16-frame codec batch. With a 20 ms playback reserve, A and B can share a one-frame batch. Both policies advance A and B on the Talker while a CPU worker delivers D.">
 </picture>
 
-**FIFO** picks the oldest ready codec offer, C. **With a playback
-reserve**, A can offer a smaller refill before the full 16 frames
-are ready. It takes priority and B can share its graph. Only the
-coroutine’s wake condition and the ranking rule change.
-[Try both](docs/tts.md#schedule-around-playback) with a one-frame
-first chunk and 16-frame refills. Set `playback_reserve_ms=20`
-on `model.batcher` for the reserve. Omit it for FIFO.
+**FIFO** picks the oldest ready codec request, C. With a **20 ms playback
+reserve**, A can request a smaller refill before all 16 frames are
+ready. A takes priority and B can share its graph. Only the coroutine's
+wake condition and the ranking rule change.
+[Try both policies](docs/tts.md#schedule-around-playback) or
+[follow the full tick](docs/tick.md).
 
-[Follow D back to the owner thread](docs/tick.md#how-does-a-callback-get-back-to-the-tick).
-The [delivery sender](src/speech/delivery.hpp) moves a callback to a CPU
-worker and schedules the continuation back on the tick thread.
+Meanwhile, a [delivery sender](src/speech/delivery.hpp) runs D's
+callback on a CPU worker and returns to the thread that owns the slot.
 
 ```cpp
-auto deliver =
-    ex::schedule(cpu)
-    | ex::then(call)
-    | ex::continues_on(owner);
+auto deliver = ex::schedule(cpu)
+             | ex::then(call)
+             | ex::continues_on(owner);
 ```
-
-<details>
-<summary>Trace the last callback from the GPU to the worker and back</summary>
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/handoff-small.svg">
@@ -157,25 +220,23 @@ and both branches finish, even if the listener disconnects.
 
 </details>
 
-The **stdexec scheduler** determines where that continuation runs.
-The **batch planner** determines which rows run together. The
-**backend** assigns CUDA streams. Even on one stream, starting a
-stage as soon as its inputs arrive can change latency.
-
 ## Run with real models
 
 These initial integrations all support continuous batching.
+The [model runner](include/flash/batch.hpp) handles the KV cache, so
+models with contiguous storage [skip page-table preparation](https://npuichigo.github.io/flash-exec/#kv-cache).
 
-| Model | Input and streamed output |
+| Model | Streaming interface |
 | --- | --- |
-| [Qwen3](docs/guide.md#generate-tokens-on-an-h100) | Token IDs to text, with contiguous or paged KV storage |
-| [Qwen3.5](docs/guide.md#qwen35-with-multi-token-prediction) | Token IDs to text, with optional MTP |
-| [Qwen3-TTS](docs/tts.md#continuous-batching) | Text to audio with native CUDA or PyTorch |
-| [Qwen2.5-Omni](docs/omni.md#continuous-batching) | Text, audio or an image to streaming text and speech |
+| [Qwen3](docs/guide.md#generate-tokens-on-an-h100) | Token IDs in and out, with contiguous or paged KV storage |
+| [Qwen3.5](docs/guide.md#qwen35-with-multi-token-prediction) | Token IDs in and out, with optional MTP |
+| [Qwen3-TTS](docs/tts.md) | Text to 24 kHz audio with a choice of voices |
+| [Qwen2.5-Omni](docs/omni.md) | Text, audio or an image to streaming text and speech |
 
-You can [record a model in PyTorch](docs/tts.md) and let C++ senders
-drive the captured graphs. In Omni, a speech budget error requests
-stop for sibling tasks. Even a [single diffusion graph](docs/omni.md#put-an-entire-window-in-one-graph)
+[Qwen3-TTS](docs/tts.md#continuous-batching) can run native CUDA kernels
+or replay graphs captured with PyTorch. In [Omni](docs/omni.md#continuous-batching),
+a speech budget error requests cancellation of the other branches.
+Even a [single diffusion graph](docs/omni.md#put-an-entire-window-in-one-graph)
 can check for cancellation between steps.
 
 [Add a model](src/README.md) · [Embed in C++](docs/guide.md#c-embedding) · [Python streaming](docs/guide.md#python-streaming) · [Install or build offline](cmake/README.md) · [Text and diffusion together](benchmarks/pipeline.md)
@@ -192,8 +253,12 @@ found a CPU cost on the worker. With a 50 µs wait and 12 allowed
 cores, it used 2.71 CPU µs/token with senders and 2.59 with a manual
 FIFO.
 
-**What does the schedule buy?**
+**How much does the schedule matter?**
 
+* [Qwen3.5-0.8B MTP](https://github.com/npuichigo/flash-exec/blob/main/results/joins-20261216/README.md#the-effect-of-moving-publication), 64 clients.
+  Moving `publish` inside `when_all` reduced wall time per token by
+  0.54%. For requests after the initial batch, p95 time to first token
+  rose from 8.78 to 8.99 ms.
 * [Qwen3-0.6B](https://github.com/npuichigo/flash-exec/blob/main/results/frames-20261215/README.md), 64 clients.
   A second in-flight frame raised correct answers/s by 2.3% with
   active polling and 20.1% with a 500 µs wait. A manual FIFO also
@@ -228,8 +293,8 @@ and answer quality. It cannot isolate the effect of stdexec.
 
 [8–64 clients and scores](https://github.com/npuichigo/flash-exec/blob/main/results/defaults-20261216/README.md) · [Reproduce](https://github.com/npuichigo/flash-exec/blob/main/results/defaults-20261216/reproduce.md) · [Why MTP answers change](https://github.com/npuichigo/flash-exec/blob/main/results/targets-20261216/README.md) · [Explore offline](https://github.com/npuichigo/flash-exec/blob/main/results/README.md#explore-the-data-offline)
 
-Flash Exec targets one device. The HTTP adapters are for benchmarks.
-See [scope and open checks](docs/guide.md#scope-and-open-checks),
+The HTTP adapters are for benchmarks. See
+[scope and open checks](docs/guide.md#scope-and-open-checks),
 including an unresolved cuBLAS `initcheck` warning that also occurs
 in a [standalone test](https://github.com/npuichigo/flash-exec/blob/main/results/async-20261214/diagnostics/README.md)
 with correct output.
