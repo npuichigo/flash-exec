@@ -25,6 +25,7 @@ implementations do not call that provider.
 
 | Question | Workload | What to compare |
 | --- | --- | --- |
+| [When can a verified token reach the client?](joins-20261216/README.md) | Qwen3.5 MTP with 8 and 64 clients | `when_all` vs two flags, then publishing before vs after the join |
 | [How do the engines perform at their defaults?](defaults-20261216/README.md) | Qwen3 and Qwen3.5 at 8–64 clients across 360 GSM8K passes | First timed pass and repeats, strict hits, output rate, latency and CPU use |
 | [How long should a prompt wait?](admission-20261215/README.md) | Qwen3.5-0.8B with continuous requests, fixed rates and alternating bursts | First-token, dispatch and completion p95 with immediate, delayed and load-dependent admission |
 | [Which thread spends the CPU time?](frames-20261215/threads/README.md) | Qwen3-0.6B with 64 clients, 192 passes | Worker, streaming client and process CPU clocks with 2 and 12 allowed cores |
@@ -149,7 +150,7 @@ answers or regrading raw token IDs requires the corresponding checkpoint
 or tokenizer. The large token archives are separate from this checkout.
 
 A comparison between engines measures all of their differences together.
-For the cost of using stdexec in the same engine, compare the frame
-window at [50 µs](host-20261215/README.md#how-much-does-the-sender-window-cost)
-and with [active polling](async-20261214/window/README.md). The separate
+For the cost of using stdexec in the same engine, compare the
+[MTP join](joins-20261216/README.md), [frame window](frames-20261215/README.md)
+and [worker clock](frames-20261215/threads/README.md). The separate
 [BF16 cuBLAS diagnostic](async-20261214/diagnostics/README.md) remains open.

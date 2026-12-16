@@ -1,0 +1,21 @@
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -9,0 +10,2 @@
++#include <cstdio>
++#include <cstdlib>
+@@ -135 +137,2 @@
+-            if (auto* control = dynamic_cast<bench::JoinControl*>(&r); control && control->manual) {
++            if (auto* control = dynamic_cast<bench::JoinControl*>(&r);
++                control ? control->manual : std::getenv("BENCH_MANUAL_JOIN") != nullptr) {
+@@ -137 +140 @@
+-                control->selected = true;
++                if (control) control->selected = true;
+@@ -140,0 +144,4 @@
++#ifdef FLASH_EXEC_MANUAL_VERIFICATION
++            std::fprintf(stderr, "Verification join %s\n",
++                         std::holds_alternative<Manual>(decode_window) ? "manual" : "sender");
++#endif
+--- a/tools/math_sweep.py
++++ b/tools/math_sweep.py
+@@ -368,0 +369 @@
++            report["verification_join"] = "manual" if "BENCH_MANUAL_JOIN" in os.environ else "sender"
