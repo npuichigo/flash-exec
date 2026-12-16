@@ -86,6 +86,13 @@ struct Runner {
     // Admission is all-or-nothing. On an empty device at least one valid
     // request must fit. Release only after the last frame using a slot.
     virtual bool reserve(int /*slot*/, int /*max_positions*/) { return true; }
+    // The engine asks for one position on admission, then only calls again
+    // when a step would cross the returned boundary. Return the number of
+    // covered positions, or zero to defer without changing the lease.
+    // Runners with fixed storage keep the original one-shot reservation.
+    virtual int reserve_prefix(int slot, int /*positions*/, int max_positions) {
+        return reserve(slot, max_positions) ? max_positions : 0;
+    }
     virtual void release(int /*slot*/) noexcept {}
     virtual bool pack_prompts() const noexcept { return false; }
     // Advisory, only while a step is pending and the window has room.

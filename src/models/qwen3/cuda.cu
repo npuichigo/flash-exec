@@ -501,10 +501,12 @@ struct Gpu : Runner {
 #endif
 #ifdef FLASH_HOPPER
     std::unique_ptr<PagedBackend> paged;
-    bool reserve(int slot, int tokens) override {
-        if (!paged) return true;
+    bool reserve(int slot, int tokens) override { return reserve_prefix(slot, tokens, tokens) != 0; }
+    int reserve_prefix(int slot, int positions, int max_positions) override {
+        if (!paged) return max_positions;
         auto& pages = paged->pages;
-        if (!pages.acquire(slot, tokens)) return false;
+        int covered = pages.reserve_prefix(slot, positions, max_positions);
+        if (!covered) return 0;
 #ifdef FLASH_COMPOSE
         if (prompts) {
             auto& mirror = prompts->paged->pages;
@@ -513,7 +515,7 @@ struct Gpu : Runner {
             mirror.changed = true;
         }
 #endif
-        return true;
+        return covered;
     }
     void release(int slot) noexcept override {
         if (paged) paged->pages.release(slot);

@@ -267,7 +267,10 @@ Qwen3.5 has its own [options](../include/flash/models/qwen35/model.hpp).
 * The Hopper backend uses FlashInfer prefill and paged decode. The KV
   pool uses 256-token pages. A positive `FLASH_KV_TOKENS` must cover one
   complete context after rounding down. Unset uses an automatic budget
-  and zero requests the full slot table.
+  and zero requests the full slot table. The pool is allocated at startup.
+  Each admitted request leases one page and [grows on demand](design.md#how-a-kv-cache-grows)
+  as it consumes prompt or decode positions. A large output limit alone
+  no longer ties up all the pages it could use.
   For Qwen3-0.6B and 1.7B the default decode path can process each
   page in [two 128-token slices](../src/models/qwen3/split_decode.cuh).
   This gives small batches more parallel work. It applies to two query

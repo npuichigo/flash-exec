@@ -5,45 +5,80 @@
 #include <numeric>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace flash {
-// One table shared by all layers. Reserve only the pages a request can
-// reach. A pending request never holds a partial allocation.
+// One table shared by all layers. Active slots grow monotonically, so a
+// page ID remains valid until the last frame referencing its slot retires.
 struct Pages {
     static constexpr int size = 256;
-    static int count(int tokens) { return (tokens + size - 1) / size; }
+    static int count(int tokens) { return tokens / size + (tokens % size != 0); }
     int width, capacity;
     std::vector<int> map, free, lengths;
     bool changed = false;
     int high_water = 0;
 
     Pages(int slots, int context, int budget)
-        : width(count(context)), capacity(budget ? std::min(slots * width, budget / size)
-                                                 : slots * width),
-          map(slots * width), lengths(slots) {
+        : width(count(context)),
+          capacity(budget ? std::min(slots * width, budget / size) : slots * width), map(slots * width),
+          lengths(slots), limits(slots) {
         if (capacity < width) throw std::invalid_argument("KV budget must fit a full context");
         free.resize(capacity);
         std::iota(free.rbegin(), free.rend(), 0);
+        order.reserve(slots);
     }
 
     bool acquire(int slot, int tokens) {
-        int n = count(tokens);
-        assert(!lengths[slot] && n > 0 && n <= width);
-        if (n > int(free.size())) return false;
-        lengths[slot] = n;
-        for (int j = 0; j < n; ++j) {
+        assert(!lengths[slot]);
+        return reserve_prefix(slot, tokens, tokens) != 0;
+    }
+    int reserve_prefix(int slot, int positions, int max_positions) {
+        int n = count(positions), limit = count(max_positions);
+        assert(positions > 0 && positions <= max_positions && limit <= width);
+        assert(!limits[slot] || limits[slot] == limit);
+        if (n <= lengths[slot]) return lengths[slot] * size;
+        int left = int(free.size()) - (n - lengths[slot]);
+        int total = claimed + limit - limits[slot];
+        if (left < 0 || (total > capacity && !safe(slot, n, limit, left))) return 0;
+        for (int j = lengths[slot]; j < n; ++j) {
             map[slot * width + j] = free.back();
             free.pop_back();
         }
-        high_water = std::max(high_water, capacity - int(free.size()));
+        lengths[slot] = n;
+        limits[slot] = limit;
+        claimed = total;
+        high_water = std::max(high_water, capacity - left);
         changed = true;
-        return true;
+        return n * size;
     }
     void release(int slot) {
         for (int j = lengths[slot] - 1; j >= 0; --j)
             free.push_back(map[slot * width + j]);
-        lengths[slot] = 0;
+        claimed -= limits[slot];
+        lengths[slot] = limits[slot] = 0;
+    }
+
+  private:
+    std::vector<int> limits;
+    int claimed = 0;
+    std::vector<std::pair<int, int>> order;
+
+    // Banker's safety test, only when the sum of the possible final sizes
+    // exceeds the pool. A request that can finish releases its current pages
+    // plus whatever it borrowed. The net increase in free pages is "held".
+    // If even the smallest remaining need cannot fit, no order can work.
+    bool safe(int slot, int pages, int limit, int left) {
+        order.clear();
+        order.emplace_back(limit - pages, pages);
+        for (int i = 0; i < int(lengths.size()); ++i)
+            if (i != slot && lengths[i]) order.emplace_back(limits[i] - lengths[i], lengths[i]);
+        std::sort(order.begin(), order.end());
+        for (auto [need, held] : order) {
+            if (need > left) return false;
+            left += held;
+        }
+        return true;
     }
 };
 

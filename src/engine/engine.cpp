@@ -88,7 +88,7 @@ struct Engine::Worker {
     struct Slot {
         Job* job = nullptr;
         int outstanding = 0;
-        bool reserved = false;
+        int reserved = 0; // positions already covered by the runner
     };
     struct Frame {
         std::vector<Row> rows;
@@ -215,9 +215,19 @@ struct Engine::Worker {
             auto& slot = slots[i];
             if (slot.reserved && !slot.job && !slot.outstanding) {
                 runner.release(i);
-                slot.reserved = false;
+                slot.reserved = 0;
             }
         }
+    }
+
+    bool cover(int i, const Request& r, int positions) {
+        auto& covered = slots[i].reserved;
+        if (positions <= covered) return true;
+        int end = runner.reserve_prefix(i, positions, int(r.prompt.size()) + r.max_new - 1);
+        if (!end) return false;
+        if (end < positions) throw std::logic_error("short position reservation");
+        covered = end;
+        return true;
     }
 
     bool admit(bool decode_empty) {
@@ -241,12 +251,11 @@ struct Engine::Worker {
                 auto* job = engine.pending_.front();
                 if (job->stopped()) break;
                 auto& r = job->request;
-                if (!runner.reserve(i, int(r.prompt.size()) + r.max_new - 1)) {
+                if (!cover(i, r, 1)) {
                     if (idle) throw std::runtime_error("request exceeds device capacity");
                     break;
                 }
                 idle = false;
-                slot.reserved = true;
                 slot.job = job;
                 engine.pending_.pop_front();
                 job->unlisten();
@@ -272,6 +281,7 @@ struct Engine::Worker {
             } else if (j->issued < j->request.max_new && (!prefill || !j->output.empty())) {
                 // With separate streams the first read of shared KV and
                 // feedback must follow the prompt's completion event.
+                if (!cover(i, j->request, j->position + 1)) continue;
                 f.select.push_back(int(f.rows.size()));
                 f.rows.push_back({i, j->position++, Row::previous});
                 ++j->issued;
@@ -305,6 +315,7 @@ struct Engine::Worker {
             }
             int quota = pack ? available : available / prefills--;
             int end = std::min(int(input.size()), j->position + quota);
+            if (!cover(i, j->request, end)) continue;
             for (; j->position < end; ++j->position)
                 destination.rows.push_back({i, j->position, input[j->position]});
             ++slot.outstanding;
