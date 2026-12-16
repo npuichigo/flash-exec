@@ -1,0 +1,12 @@
+left,right,changed_replies,gained,lost,left_hits,right_hits
+ar,base,631,45,40,670,675
+base,reject,5,0,1,675,674
+ar-64,ar-128,652,50,41,670,679
+ar-128,ordinary64,0,0,0,679,679
+ordinary64,paired64,622,36,40,679,675
+paired64,reject64,0,0,0,675,675
+ar,ar-64,0,0,0,670,670
+base,paired64,9,0,0,675,675
+ar,ar-double,653,50,41,670,679
+ar-double,reject-ordinary,7,0,0,679,679
+reject-ordinary,reject,623,36,41,679,674

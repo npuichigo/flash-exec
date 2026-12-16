@@ -100,8 +100,9 @@ p95 is the median of the two per-pass p95 values.
   SGLang 679–681. The gap was present with MTP off too. On both cards,
   turning on MTP in Flash Exec fixed 45 answers and lost 40 relative
   to the first AR pass. Of the 644 MTP misses, 499 were parsed wrong
-  answers and 145 had no valid final answer. Different BF16 paths can
-  change generated IDs, lengths and scores.
+  answers and 145 had no valid final answer. [Matching target shapes
+  and attention](../targets-20261216/README.md) isolates two sources
+  of differences in the generated IDs.
 - **Verification.** All 360 passes were regraded from saved
   IDs, covering 474,840 replies. The [BF16 cuBLAS diagnostic](../async-20261214/diagnostics/README.md)
   remains open.
