@@ -7,6 +7,10 @@ and SGLang 58.45. With Qwen3-4B the rates were much closer at 65.33,
 
 [Reproduce](reproduce.md) · [All metrics](summary.csv) · [Process reports](reports) · [Per-question scores](outcomes.tsv) · [Explore offline](../README.md#explore-the-data-offline)
 
+These runs predate the switch to an interruptible 50 µs wait for text.
+See the [polling comparison](../progress-20261216/README.md) for CPU
+and latency measurements with both settings.
+
 Each client submits the next question when its previous reply ends.
 All three engines stream text and token IDs. The client times the
 stream from pretokenized input through the final output. This includes

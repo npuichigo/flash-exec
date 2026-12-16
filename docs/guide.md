@@ -227,7 +227,7 @@ done
 | `Limits::slots` | Maximum resident requests. Additional requests queue up to `max_pending`, 1,024 by default. |
 | `Limits::rows` | Total input tokens per step, at least the slot count. Long prompts are chunked. |
 | `Limits::depth` | Two frames allow one step of lookahead. One waits for readback before the next step. The CLI reads `FLASH_DEPTH`. |
-| `Limits::poll_us` | Zero yields and retries on a device miss. A positive value enables an interruptible wait in microseconds. The CLI reads `FLASH_POLL_US`. |
+| `Limits::poll_us` | After a device miss the worker waits up to 50 µs by default. Zero yields and retries. The CLI reads `FLASH_POLL_US`. See [how the worker wakes up](design.md#how-the-worker-wakes-up). |
 | `Limits::prefill_delay_steps` | How many decode batches may launch while new prompts accumulate. Zero starts prefill at the first opportunity. The CLI reads `FLASH_PREFILL_DELAY_STEPS`. |
 | `Limits::prefill_delay_min_decode` | Minimum number of requests decoding on the current step for a delay to apply. Zero allows any nonempty decode batch. The CLI reads `FLASH_PREFILL_DELAY_MIN_DECODE`. |
 | `Limits::sampling` | Zero temperature selects greedy decoding. On Hopper, Qwen3 also supports temperature, top-20 and top-p with a seed. Set `Request::random_stream` for independent streams. |

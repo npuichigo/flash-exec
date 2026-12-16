@@ -93,6 +93,26 @@ until **all** frames that used them have retired. This also handles
 cancellation after submission. An error draining one window cannot
 leave a producer writing into freed request storage.
 
+## How the worker wakes up
+
+The text worker checks CUDA events as it admits requests, plans batches
+and retires earlier launches. If it can launch another batch, it does so.
+With work in flight and nothing else ready, a missed poll starts an
+interruptible 50 µs wait. A new submission, queued stop, scheduler
+operation or shutdown can wake it early. GPU completion is observed at
+the next poll, which can run late if the OS delays the worker. With no
+work in flight the worker can block indefinitely. `poll_us = 0` keeps
+the active yield-and-retry path for latency comparisons.
+
+Speech and Omni can have longer gaps between runnable stages. In their
+[CUDA completion adapter](../src/cuda/completion.hpp) a stream host
+function marks work ready and wakes the owner. The owner resumes the
+pipeline. A timeout lets it check for a CUDA error if the callback never
+runs. Text avoids putting a host callback on every decode step. Both
+mechanisms deliver completion to the sender. A Python client's eventfd
+is a separate notification for output that the engine has published.
+See [CPU time and token latency with both polling settings](../results/progress-20261216/README.md).
+
 ## Verify a continuation from the request itself
 
 With `FLASH_SUFFIX=1`, a [Qwen3 runner](../src/models/qwen3/suffix_runner.cuh)

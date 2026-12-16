@@ -14,6 +14,7 @@ struct Sampling {
     unsigned seed = 0;
 };
 struct Limits {
+    static constexpr int default_poll_us = 50;
     int slots;
     int context;
     int rows; // total input tokens per step, including decode
@@ -21,7 +22,8 @@ struct Limits {
     Sampling sampling{};
     // After an unsuccessful device poll, park for this many microseconds.
     // Submissions, queued stops and shutdown wake the worker early.
-    int poll_us = 0;
+    // Use zero for active polling (yield and retry).
+    int poll_us = default_poll_us;
     // Let new prompts accumulate while at most this many decode batches
     // launch. Never delay idle work or the rest of a split prompt.
     int prefill_delay_steps = 0;

@@ -15,7 +15,7 @@ import numpy as np
 from tokenizers import Tokenizer
 
 from bench import flash_settings, workload
-from flash_stream import FlashStream, Qwen35
+from flash_stream import DEFAULT_POLL_US, FlashStream, Qwen35
 
 
 def graph_options(args):
@@ -358,7 +358,7 @@ def parser():
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--warmup", type=int, default=2)
     ap.add_argument("--depth", type=int, choices=(1, 2), default=2)
-    ap.add_argument("--poll-us", type=int, default=0, help="Flash Exec wait between missed device polls")
+    ap.add_argument("--poll-us", type=int, help="Flash Exec wait after a device miss (fixed budgets only)")
     ap.add_argument("--prefill-delay-steps", type=int, default=0,
                     help="Flash Exec decode steps to allow while grouping fresh prompts")
     ap.add_argument("--prefill-delay-min-decode", type=int, default=0,
@@ -384,6 +384,10 @@ def parse_options(ap):
                 ap.error(f"--{name.replace('_', '-')} requires --fixed-budgets")
         if args.engine == "flash" and flash_settings():
             ap.error("--engine-defaults requires an environment without Flash Exec overrides")
+    # Preserve the active-poll control in fixed-budget studies. The other
+    # engines own their wakeup policies and never receive this argument.
+    if args.poll_us is None:
+        args.poll_us = DEFAULT_POLL_US if args.engine_defaults and args.engine == "flash" else 0
     if args.vllm_suffix is not None:
         if args.engine != "vllm" or getattr(args, "qwen35", False):
             ap.error("--vllm-suffix requires the vLLM Qwen3 benchmark")

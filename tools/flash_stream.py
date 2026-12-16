@@ -108,6 +108,9 @@ def _open(lib, path, config, status):
     return lib.flash_stream_open(*setup, *status)
 
 
+DEFAULT_POLL_US = 50  # Mirrors flash::Limits::default_poll_us.
+
+
 class FlashStream:
     """One native engine owned by the current asyncio loop. Close it with a with block.
 
@@ -119,7 +122,7 @@ class FlashStream:
 
     def __init__(self, library, weights, slots, context=2048, rows=4096, depth=2, *,
                  stream_interval=1, temperature=0., top_p=1., top_k=20, min_p=0., seed=0,
-                 qwen35=None, poll_us=0, prefill_delay_steps=0, prefill_delay_min_decode=0):
+                 qwen35=None, poll_us=DEFAULT_POLL_US, prefill_delay_steps=0, prefill_delay_min_decode=0):
         self.session = None
         slots = _integer(slots, "slots", 1024)
         context = _integer(context, "context", 40960)

@@ -404,7 +404,9 @@ void timed_progress() {
         assert(false);
     } catch (const std::invalid_argument&) {
     }
-    Engine e(runner, {1, 5, 1, 1, {}, 50}, 100);
+    Limits limits{1, 5, 1, 1};
+    assert(limits.poll_us == 50);
+    Engine e(runner, limits, 100);
     Task request(e, {{4}, 1});
     request.start();
     // A timeout must resume device progress even with no other producers.

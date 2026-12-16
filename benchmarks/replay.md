@@ -116,11 +116,9 @@ or replay timed arrivals.
 
 ## Trade CPU time for a longer interval between device polls
 
-The default worker yields between polls while frames are in flight.
-When there is no work, it blocks until a submission or shutdown.
-To let the worker sleep between unsuccessful polls too, set
-`Limits::poll_us` in C++ or `FLASH_POLL_US` on the model CLI.
-For example, these limits request a 50 µs wait.
+When work is in flight, the text worker waits up to 50 µs after a missed
+poll by default. An idle worker blocks until signaled. Set `Limits::poll_us`
+in C++ or `FLASH_POLL_US` on the model CLI. Zero selects active polling.
 
 ```cpp
 flash::Limits limits{.slots = 128, .context = 2048, .rows = 8192, .poll_us = 50};
@@ -131,7 +129,7 @@ interrupt the wait. Device completions are observed on the next poll.
 The worker checks again immediately if a verified token unlocked the next
 launch, even while the state update is pending. No timer thread or
 CUDA host callback is involved. The OS can wake a thread late. Measure
-latency as well as CPU consumption before selecting a nonzero interval.
+latency as well as CPU consumption when choosing an interval.
 
 In the native replay, use `--poll-us` before the model path or mode flags.
 
@@ -153,9 +151,10 @@ reports without CPU measurements.
 The Linux adapter accepts the same per-engine option with
 `FlashStream(library, weights, slots=8, poll_us=50)`. This only controls
 the native progress thread. Python continues to wait for eventfd
-notifications. Use `--fixed-budgets --poll-us 50` on the Flash Exec side of
-`tools/stream_sweep.py` or `tools/math_sweep.py` to record the interval in a
-streaming report. Process CPU measurements are available in native replay.
+notifications. In `tools/stream_sweep.py` and `tools/math_sweep.py`,
+`--engine-defaults` uses the new interval. For reproducibility the
+`--fixed-budgets` profile still uses active polling unless you specify
+`--poll-us`. Each Flash Exec report records the actual interval.
 
 ## Independent arrivals
 
