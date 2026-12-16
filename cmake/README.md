@@ -18,6 +18,9 @@ They build independently of the Qwen3 and Qwen3.5 text backends.
 Their Python dependencies are only needed at runtime.
 To include the [native TTS backend](../docs/tts.md#native-cuda), select
 `FLASH_EXEC_BACKEND=cuda` or `hopper` as well. This adds NVCC and cuBLAS.
+With a CUDA 12.8 or newer toolkit, `hopper` enables the
+[small-batch TTS projections](../docs/tts.md#hopper-projections).
+You can leave FlashInfer out of a speech-only build.
 
 ## Getting stdexec
 
@@ -161,7 +164,8 @@ engine's own event polling.
 
 ### Reuse Hopper attention in another model
 
-A Hopper build provides `FlashExec::hopper_attention` to targets in
+A Hopper build with `FLASH_EXEC_FLASHINFER_ROOT` set provides
+`FlashExec::hopper_attention` to targets in
 the same CMake build, including parent projects that use
 `add_subdirectory`. Each provider compiles once with its own CUDA
 headers. A model links the resulting objects and includes

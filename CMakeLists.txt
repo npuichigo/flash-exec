@@ -74,7 +74,9 @@ if(FLASH_EXEC_BACKEND MATCHES "^(cuda|hopper)$")
     set(CMAKE_CUDA20_EXTENSION_COMPILE_OPTION "-std=c++20")
   endif()
   find_package(CUDAToolkit REQUIRED)
-  if(FLASH_EXEC_BACKEND STREQUAL "hopper")
+  # Only the text models and the standalone attention provider use FlashInfer.
+  if(FLASH_EXEC_BACKEND STREQUAL "hopper" AND
+     (FLASH_EXEC_BUILD_QWEN OR FLASH_EXEC_FLASHINFER_ROOT OR FLASH_EXEC_TEST_ATTENTION))
     include(cmake/Hopper.cmake)
   endif()
 elseif(NOT FLASH_EXEC_BACKEND STREQUAL "cpu")
