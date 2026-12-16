@@ -86,6 +86,9 @@ An HTTP success does not establish that the model reached EOS.
 Whisper transcripts check word content on three recurring prompts.
 They cannot establish naturalness or voice quality.
 
+These runs predate [graceful truncation](../../benchmarks/speech/README.md#what-happens-at-the-frame-limit).
+The current server delivers the remaining audio and reports truncation.
+
 ## Reproduce
 
 Use [the same snapshots and server environments](reproduce.md#environment).

@@ -3,14 +3,68 @@
   <img src="docs/senders.svg" alt="Flash Exec. After draft verification the host publishes tokens while the GPU prepares the next draft. The frame can be reused when both finish.">
 </picture>
 
-**Flash Exec is a C++20 engine for streaming text and speech on one GPU.**
-We use [NVIDIA/stdexec](https://github.com/NVIDIA/stdexec) to explore
-how C++26 [`std::execution`](https://eel.is/c++draft/exec) can express
-dependencies across CPU threads, CUDA streams and model stages.
+**Flash Exec explores structured concurrency for GPU inference with
+C++26 [`std::execution`](https://eel.is/c++draft/exec).** A single
+spoken reply can involve a text decoder, a speech model and a diffusion
+loop. We compose them into one operation. If one stage fails, the others
+get a stop request. The engine keeps their buffers alive until they all
+finish.
+
+The engine runs on one GPU and builds as C++20 with
+[NVIDIA/stdexec](https://github.com/NVIDIA/stdexec). We measured the
+cost of the `when_all` in the diagram against two completion flags.
+At 64 clients the [difference in wall time per token](#h100-results)
+was **+0.05%** (95% interval −0.09% to +0.20%).
 
 **[Building a GPU inference engine with C++ std::execution](https://npuichigo.github.io/flash-exec/)** · [中文版](https://npuichigo.github.io/flash-exec/zh.html) · [Seven runnable examples (ZIP)](https://npuichigo.github.io/flash-exec/examples.zip)
 
 [Run Qwen3 on an H100](docs/guide.md#generate-tokens-on-an-h100) · [CPU quick start](#try-it-on-cpu) · [Models](#run-with-real-models) · [H100 results](#h100-results) · [Design](docs/design.md) · [Apache 2.0](LICENSE)
+
+## Can a CPU stop request reach a running CUDA Graph?
+
+In [Qwen2.5-Omni](src/models/qwen25_omni/pipeline.hpp), `think()`
+generates text and features. `talk()` consumes those features to predict
+speech codes. As soon as there are enough codes, `render()` starts
+turning them into audio. All three can be in flight at once.
+
+Each coroutine returns a **sender**, a description of an asynchronous
+operation. `when_all` combines the three into one sender for the reply.
+
+```cpp
+namespace ex = stdexec;
+
+return ex::when_all(
+    until_finished(features_, think()),
+    until_finished(codes_, talk()),
+    render());
+```
+
+`until_finished` tells the next stage when its input ends, so it can
+process a final partial chunk. The tensors stay on the GPU. The host
+tracks how much input is ready.
+
+Now suppose `talk()` reaches its speech limit while `render()` is
+suspended, waiting for a graph that runs nine diffusion steps.
+`when_all` requests stop on the other branches. How does the GPU find out?
+
+The [renderer](src/models/qwen25_omni/pipeline.hpp) registers a callback
+on its stop token **before** it submits the graph. The callback writes
+a flag in pinned memory. With the optional
+[conditional graph](docs/omni.md#put-an-entire-window-in-one-graph),
+the GPU reads that flag after each step and can skip the rest.
+The host waits for completion before releasing the buffers.
+
+In a [single-request H100 test](https://github.com/npuichigo/flash-exec/blob/main/results/omni-graphs-20261215/README.md)
+we triggered the limit during the first step. The ordinary full graph
+ran all nine steps. The conditional graph ran **one** in all 12 trials.
+Median time to return the error fell from **545.5 to 310.4 ms**.
+The default implementation submits one step at a time and took 311.0 ms.
+
+With [continuous batching](docs/omni.md#continuous-batching), a stopped
+request drops out of delivery. A shared graph keeps running while
+another request still needs it. The [planner](src/speech/plan.hpp) groups
+ready work across requests, and the [backend](docs/omni.md#choose-where-work-runs)
+can place the same three branches on one, two or three CUDA streams.
 
 ## A slow client, a busy GPU
 
@@ -19,8 +73,9 @@ we blocked the first write to a client, then submitted another question.
 **The model finished the second answer while the first write was still
 blocked.** The first client received every token in order.
 
-Each `co_await` below starts a **sender**, an object describing an
-asynchronous operation. `io` schedules the write on an I/O worker.
+In the text engine, the same sender interface connects a stream of GPU
+results to a CPU worker. Each `co_await` starts a sender. `io` schedules
+the write on the worker.
 
 ```cpp
 namespace ex = stdexec;
@@ -137,6 +192,11 @@ can keep two decode batches in flight. Each uses a **frame**, a
 If the first step produces a stop token, the engine discards later IDs
 and holds the slot until its outstanding work finishes.
 
+The text worker checks CUDA events as it plans batches. If it has
+nothing else to do while the GPU is busy, it starts a 50 µs interruptible
+wait. Speech stages can take longer, so a CUDA host function
+[wakes their worker](docs/design.md#how-the-worker-wakes-up).
+
 ### Publish now, reuse later
 
 With [Qwen3.5 multi-token prediction](docs/design.md#publish-verified-tokens-while-the-next-draft-runs)
@@ -159,26 +219,12 @@ the frame only after `when_all` completes. Move `then(publish)` after
 [Try both schedules](https://npuichigo.github.io/flash-exec/#try-it)
 with either completion order. The CUDA kernels stay the same.
 
-### From tokens to speech
+### Scheduling speech around playback
 
-In [Qwen2.5-Omni](src/models/qwen25_omni/pipeline.hpp), one coroutine
-generates text and features, another turns features into speech codes,
-and a third renders audio. Their combined sender describes one reply.
-
-```cpp
-return ex::when_all(
-    until_finished(features_, think()),
-    until_finished(codes_, talk()),
-    render());
-```
-
-`talk()` waits for features and `render()` waits for speech codes.
-`until_finished` signals the end of input so a consumer can process
-the last partial chunk. The tensors stay on the GPU. The host tracks
-how much input is ready.
-The [batch planner](src/speech/plan.hpp) groups compatible work across
-requests, and the [backend](docs/omni.md#choose-where-work-runs) can
-place the same three branches on one, two or three CUDA streams.
+For [Qwen3-TTS](docs/tts.md#continuous-batching), a listener can have
+plenty of audio buffered while another is about to run out. A coroutine
+can ask for the next chunk early. The planner can then give that
+listener priority without changing the CUDA kernels.
 
 <details>
 <summary>Qwen3-TTS · How a playback deadline changes the next batch</summary>
@@ -228,16 +274,16 @@ models with contiguous storage [skip page-table preparation](https://npuichigo.g
 
 | Model | Streaming interface |
 | --- | --- |
-| [Qwen3](docs/guide.md#generate-tokens-on-an-h100) | Token IDs in and out, with contiguous or paged KV storage |
+| [Qwen3](docs/guide.md#generate-tokens-on-an-h100) | Token IDs in and out, with contiguous KV storage or [pages allocated on demand](https://github.com/npuichigo/flash-exec/blob/main/results/kv-growth-20261216/README.md) |
 | [Qwen3.5](docs/guide.md#qwen35-with-multi-token-prediction) | Token IDs in and out, with optional MTP |
 | [Qwen3-TTS](docs/tts.md) | Text to 24 kHz audio with a choice of voices |
 | [Qwen2.5-Omni](docs/omni.md) | Text, audio or an image to streaming text and speech |
 
 [Qwen3-TTS](docs/tts.md#continuous-batching) can run native CUDA kernels
-or replay graphs captured with PyTorch. In [Omni](docs/omni.md#continuous-batching),
-a speech budget error requests cancellation of the other branches.
-Even a [single diffusion graph](docs/omni.md#put-an-entire-window-in-one-graph)
-can check for cancellation between steps.
+or replay graphs captured with PyTorch. If speech reaches the default
+[256-frame limit](benchmarks/speech/README.md#what-happens-at-the-frame-limit)
+before EOS, it delivers the last audio chunk and reports `truncated=true`.
+The recording can end mid-sentence.
 
 [Add a model](src/README.md) · [Embed in C++](docs/guide.md#c-embedding) · [Python streaming](docs/guide.md#python-streaming) · [Install or build offline](cmake/README.md) · [Text and diffusion together](benchmarks/pipeline.md)
 
@@ -269,27 +315,50 @@ FIFO.
   A fixed second small chunk worked too. The default four-frame
   refill already avoided gaps here.
 * [Qwen2.5-Omni](https://github.com/npuichigo/flash-exec/blob/main/results/speech-20261215/streams.md), 16 clients.
-  Overlapping stages on one stream cut median first audio from
-  5.61 to 1.67 s. Giving them three streams brought it to 1.44 s.
+  With the same overlapping stages, moving from one CUDA stream to
+  three cut median time to first audio from 1.67 to 1.44 s. Audio
+  throughput rose from 9.60 to 11.81 seconds per wall second.
 
-**How fast is the whole engine?** Each client sends a new GSM8K
-question as soon as its reply ends. The timer covers pretokenized
-input through streamed text and IDs. We count correct answers
-per second across all 1,319 questions.
+### How fast is the whole engine?
+
+**The ranking changes with model size.** These rates include differences
+in kernels, scheduling, caching and answer quality. Only the controlled
+join comparison above isolates the cost of `when_all`.
+
+At 64 clients on [Qwen3-8B BF16](https://github.com/npuichigo/flash-exec/blob/main/results/qwen3-8b-20261216/README.md),
+**vLLM led on throughput**. Flash Exec had a shorter p95 gap between
+tokens and used less CPU time. The first timed passes gave the following
+results on one H100.
+
+| Engine | Correct/s | Token gap p95 | CPU s/pass |
+| --- | ---: | ---: | ---: |
+| Flash Exec | 37.30 | 10.23 ms | 7.82 |
+| vLLM | 38.57 | 13.00 ms | 30.62 |
+| SGLang | 33.06 | 21.71 ms | 47.70 |
+
+Each client sends a new GSM8K question as soon as its reply ends.
+We count correct answers per second across all 1,319 questions, from
+pretokenized inputs through streamed text and IDs. Each process warms
+up twice on 128 questions. CPU seconds include the local client and
+engine workers.
+
+The earlier **0.6B and 4B** runs below used active polling. Bars show
+the first timed pass and white marks show repeats. The current
+[50 µs interruptible wait](https://github.com/npuichigo/flash-exec/blob/main/results/progress-20261216/README.md)
+cut CPU time on 4B from 20.31 to 4.43 s/pass in a separate test.
+The p95 token gap rose from 6.706 to 7.035 ms.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/qwen-small.svg">
   <img src="docs/qwen.svg" alt="GSM8K with 64 clients. First-pass Qwen3-0.6B correct answers per second were 132.59 for Flash Exec, 66.72 for vLLM and 58.45 for SGLang. On Qwen3-4B those rates were 65.33, 62.53 and 51.83. On the repeated 4B prompts vLLM led at 66.17.">
 </picture>
 
-We use vLLM 0.34.0 and SGLang 1.0.0 as reference points. Both keep
-their engine defaults except for enabling one draft token in the MTP
-rows. Flash Exec uses a 2,048-token context and no prefix cache.
-Each process warms up twice on 128 questions. Bars show the first
-timed pass. White marks show repeats, where vLLM led on Qwen3-4B.
-
-This comparison includes differences in kernels, caching, scheduling
-and answer quality. It cannot isolate the effect of stdexec.
+vLLM 0.34.0 and SGLang 1.0.0 keep their engine defaults, including
+prefix caching. Flash Exec uses a 2,048-token context and no prefix
+cache. In the separate one-token MTP runs on Qwen3.5-0.8B, Flash Exec
+scored 675/1,319 against vLLM's 686 and 693. The
+[paired replay](https://github.com/npuichigo/flash-exec/blob/main/results/targets-20261216/peers.md)
+shows where the outputs diverge. The accuracy gap remains open.
 
 [8–64 clients and scores](https://github.com/npuichigo/flash-exec/blob/main/results/defaults-20261216/README.md) · [Reproduce](https://github.com/npuichigo/flash-exec/blob/main/results/defaults-20261216/reproduce.md) · [Why MTP answers change](https://github.com/npuichigo/flash-exec/blob/main/results/targets-20261216/README.md) · [Explore offline](https://github.com/npuichigo/flash-exec/blob/main/results/README.md#explore-the-data-offline)
 

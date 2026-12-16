@@ -74,6 +74,9 @@ when playback can start with the same model kernels.
 
 ## How did the servers handle the frame limit?
 
+These runs predate [graceful truncation](../../benchmarks/speech/README.md#what-happens-at-the-frame-limit).
+The original results below retain the transport failures.
+
 At 64 clients the mixed profile hit the 256-frame budget before EOS on
 **11 of 2,304 requests**. The client recorded `IncompleteRead` for
 those streams. The separate profile had 10 such errors. All the peer

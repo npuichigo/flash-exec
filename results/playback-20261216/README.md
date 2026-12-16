@@ -145,6 +145,9 @@ and excluded its partial audio from throughput. Four passes and
 three prompts are too few to establish a general reliability or
 speech quality difference.
 
+These runs predate [graceful truncation](../../benchmarks/speech/README.md#what-happens-at-the-frame-limit).
+The original counts include all incomplete reads.
+
 We verified the PCM length, digest and timing of every complete reply,
 then transcribed it with Whisper base.en. 105,166 transcripts matched
 after normalization. Pooled WER was 0.388%. This is a content check.
