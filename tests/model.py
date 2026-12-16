@@ -61,3 +61,23 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert len(row["ms"]) == 3-j and row["ms"] == sorted(row["ms"])
             print(f"{path_name} copy task passed for {slots} slots, {budget} rows, "
                   f"depth {depth}, graphs flag {graphs}, {len(got)} requests")
+
+    # Rotate only lm_head. Reusing the embedding at sample time would
+    # silently return the unshifted tokens above. Keep the prompt unchanged.
+    state = model.state_dict()
+    state["lm_head.weight"] = state["lm_head.weight"].roll(1, dims=0)
+    export(dict(cfg.to_dict(), tie_word_embeddings=False), state.__getitem__, path)
+    assert path.read_bytes()[:4] == b"FXQ2"
+    data = "".join("1 " + " ".join(map(str, row.tolist())) + "\n" for row in prompts) + "\n"
+    for path_name in ("raw", "sender"):
+        result = subprocess.run([sys.argv[1], path, "4", "6", "32"], input=data, text=True,
+                                env=dict(os.environ, FLASH_OPS=path_name), check=True,
+                                stdout=subprocess.PIPE, timeout=90)
+        ids = [json.loads(line)["ids"] for line in result.stdout.splitlines()]
+        assert ids == (prefixes[:, :1] + 1).tolist(), ids
+
+    # Labelling a tied image as untied must fail before the weights are used.
+    path.write_bytes(path.read_bytes()[:-cfg.vocab_size * cfg.hidden_size * 2])
+    result = subprocess.run([sys.argv[1], path, "4", "6", "32"], input=data,
+                            text=True, capture_output=True, timeout=90)
+    assert result.returncode and "wrong checkpoint length" in result.stderr, result

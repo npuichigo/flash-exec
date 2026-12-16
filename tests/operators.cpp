@@ -34,9 +34,9 @@ struct FusedLog : Log {
 
 // Verify every weight boundary without deriving the offsets from Bindings.
 // The next input norm belongs to the preceding fused MLP, except for
-// the last layer. Sampling owns the final norm and the tied vocabulary.
-void projection_weights(Path path) {
-    Shape shape{1024, 3072, 16, 8, 2, 151936};
+// the last layer. Sampling owns the final norm and vocabulary projection.
+void projection_weights(Path path, bool tied) {
+    Shape shape{1024, 3072, 16, 8, 2, 151936, tied};
     FusedLog record;
     run(path, record, shape, 17, 3);
     Log expected;
@@ -58,7 +58,7 @@ void projection_weights(Path path) {
         expected.add(9, gate, down, i == 0 ? cursor : 0, 17);
     }
     expected.final_norm(cursor, 3);
-    expected.linear(Log::x, base, Log::logits, 3, 1024, 151936);
+    expected.linear(Log::x, tied ? base : cursor + 1024, Log::logits, 3, 1024, 151936);
     expected.sample_tokens(3);
     assert(record.calls == expected.calls);
 }
@@ -98,10 +98,13 @@ void compare(Shape s, int n, int count) {
 }
 
 int main() {
-    projection_weights(Path::raw);
-    projection_weights(Path::sender);
+    for (bool tied : {true, false}) {
+        projection_weights(Path::raw, tied);
+        projection_weights(Path::sender, tied);
+    }
     Shape qwen{1024, 3072, 16, 8, 28, 151936};
-    for (auto shape : {qwen, Shape{128, 256, 2, 1, 2, 64}}) {
+    for (auto shape :
+         {qwen, Shape{128, 256, 2, 1, 2, 64}, Shape{4096, 12288, 32, 8, 36, 151936, false}}) {
         compare(shape, 8, 8);
         compare(shape, 41, 3);
         compare(shape, 23, 0);

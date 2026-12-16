@@ -1,4 +1,4 @@
-"""Pack the tied-embedding, BF16 Qwen3 checkpoint for flash-exec."""
+"""Pack BF16 Qwen3 checkpoints with shared or separate vocabulary weights."""
 import argparse
 import json
 import struct
@@ -11,21 +11,23 @@ def export(config, get, target):
 
     c = config
     rope = c.get("rope_parameters") or {}
-    if (c["model_type"] != "qwen3" or not c["tie_word_embeddings"] or
+    tied = c["tie_word_embeddings"]
+    if (c["model_type"] != "qwen3" or not isinstance(tied, bool) or
             c["head_dim"] != 128 or c["hidden_act"] != "silu" or
             c.get("attention_bias") or c["rms_norm_eps"] != 1e-6 or
             c.get("sliding_window") or c.get("rope_scaling") or
             rope.get("rope_type", "default") != "default" or
             rope.get("rope_theta", c.get("rope_theta")) != 1_000_000):
-        raise ValueError("expected Qwen3 with tied embeddings, full attention and default 1M RoPE")
+        raise ValueError("expected Qwen3 with full attention and default 1M RoPE")
     h, f, a, k, layers, v = (c[key] for key in (
         "hidden_size", "intermediate_size", "num_attention_heads",
         "num_key_value_heads", "num_hidden_layers", "vocab_size"))
     with open(target, "wb") as out:
-        out.write(struct.pack("<4s6I", b"FXQ1", h, f, a, k, layers, v))
+        out.write(struct.pack("<4s6I", b"FXQ1" if tied else b"FXQ2", h, f, a, k, layers, v))
 
         def put(name, *shape):
-            w = get("model." + name + ".weight")
+            prefix = "" if name == "lm_head" else "model."
+            w = get(prefix + name + ".weight")
             if tuple(w.shape) != shape or w.dtype != torch.bfloat16:
                 raise ValueError(f"{name} expected BF16 {shape}, got {w.dtype} {w.shape}")
             w.detach().cpu().contiguous().view(torch.int16).numpy().tofile(out)
@@ -44,6 +46,8 @@ def export(config, get, target):
                 put(p + f"mlp.{name}_proj", f, h)
             put(p + "mlp.down_proj", h, f)
         put("norm", h)
+        if not tied:
+            put("lm_head", v, h)
 
 
 def export_snapshot(snapshot, target):
